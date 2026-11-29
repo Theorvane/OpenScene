@@ -9,7 +9,7 @@ import { writeExportFramePreference } from './exportFramePreference';
 const labels: Readonly<Record<ShortsJob['stage'], string>> = { selecting: '구간 분석 중', transcribing: '음성 전사 중', review: '구간 검토 대기 · 채팅에서 계속 진행', creating: '편집 결과 생성 중', exporting: 'MP4 내보내는 중', completed: '완료', partial: '일부 완료', failed: '실패', cancelling: '중지 중', cancelled: '중지됨' };
 
 /** Observe existing jobs only. Mounting this list never starts a workflow or calls a model. */
-export function VideoResultsList({ editor, active, onSelectProject, onInspectAsset }: { readonly editor: TimelineEditorController; readonly active: boolean; readonly onSelectProject?: ((id: string) => void) | undefined; readonly onInspectAsset: (id: string) => void }): ReactElement {
+export function VideoResultsList({ editor, active, onSelectProject, onInspectAsset, onReviewShorts }: { readonly editor: TimelineEditorController; readonly active: boolean; readonly onSelectProject?: ((id: string) => void) | undefined; readonly onInspectAsset: (id: string) => void; readonly onReviewShorts?: (sourceProjectId: string, jobId: string) => void }): ReactElement {
   const projectId = editor.project?.id ?? null;
   const [snapshot, setSnapshot] = useState<{ projectId: string; jobs: readonly ShortsJob[]; exports: ReadonlyMap<string, LocalExportJob> } | null>(null);
   const [issue, setIssue] = useState<{ projectId: string | null; message: string } | null>(null);
@@ -55,12 +55,12 @@ export function VideoResultsList({ editor, active, onSelectProject, onInspectAss
   const openResult = async (id: string): Promise<void> => {
     const scopedProject = projectId;
     try {
-      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+      if (editor.hasUnsavedTimeline) { setError('현재 편집을 저장한 뒤 결과 프로젝트를 여세요. 자동 저장하지 않습니다.'); return; }
       if (owner.current !== scopedProject) return;
       await editor.refreshProjects();
       if (owner.current !== scopedProject) return;
       writeExportFramePreference(id, 'portrait');
-      await editor.openProject(id);
+      await editor.openProject(id, { isCurrent: () => owner.current === scopedProject });
     } catch { if (owner.current === scopedProject) setError('편집 결과 프로젝트를 열지 못했습니다.'); }
   };
   return <section className="video-results" aria-label="영상 목록">
@@ -71,6 +71,7 @@ export function VideoResultsList({ editor, active, onSelectProject, onInspectAss
     {(editor.project?.assets.filter(asset => asset.kind === 'video').length ?? 0) === 0 && <p>영상을 추가하고 아래 채팅에서 편집을 요청하세요.</p>}
     {jobs.some(job => shouldPollShortsJob(job) || job.stage === 'review' || job.stage === 'failed' || job.stage === 'partial') && <h3>요청한 작업</h3>}
     {jobs.filter(job => shouldPollShortsJob(job) || job.stage === 'review' || job.stage === 'failed' || job.stage === 'partial').map(job => <div key={job.id} className="video-results__job"><span>{labels[job.stage]}</span>{job.error && <p>{job.error}</p>}{shouldPollShortsJob(job) && <button type="button" disabled={job.stage === 'cancelling'} onClick={() => { void cancel(job.id); }}>이 작업 중지</button>}</div>)}
+    {jobs.filter(job => !job.parentJobId && (job.recipes?.length ?? 0) > 0).map(job => <button type="button" key={`review-${job.id}`} onClick={() => onReviewShorts?.(job.sourceProjectId, job.id)}>쇼츠 후보 검토 · 선택 일괄 내보내기 ({job.id})</button>)}
     {results.length > 0 && <h3>편집 결과</h3>}
     {results.map(item => {
       const exported = item.exportJobId ? snapshot?.exports.get(item.exportJobId) : undefined;

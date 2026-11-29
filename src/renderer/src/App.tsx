@@ -4,7 +4,7 @@ import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
 import { ProjectSidebar } from './ProjectSidebar';
-import { VideoResultsList } from './editor/VideoResultsList';
+import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
 import { SettingsWorkspace } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
@@ -202,7 +202,7 @@ export function App(): ReactElement {
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
-          {editor.project && <VideoResultsList editor={editor} active={workspaceIsVisible} onSelectProject={id => { void selectProjectTab(id); }} onInspectAsset={id => { editor.setSelectedAssetId(id); setSourcePreview(true); navigateToPage('edit'); }} />}
+          {editor.project && <RequestedShortsWorkflow editor={editor} active={workspaceIsVisible} onSelectProject={id => { void selectProjectTab(id); }} onInspectAsset={id => { editor.setSelectedAssetId(id); setSourcePreview(true); navigateToPage('edit'); }} onEdit={() => { setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }} />}
         </>}
         inlineAgentChat={editorView === 'shorts'}
         activePage={activePage}

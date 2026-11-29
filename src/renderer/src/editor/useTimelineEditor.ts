@@ -70,6 +70,7 @@ export function useTimelineEditor() {
   const projectRef = useRef<LocalProjectSnapshot | null>(null);
   const projectGenerationRef = useRef(0);
   const projectLoadEpochRef = useRef(0);
+  const projectOpenRequestRef = useRef(0);
   const manualSaveRef = useRef<object | null>(null);
   // Update request ownership synchronously, including edits batched before render.
   const setProject: typeof setProjectState = useCallback((update) => {
@@ -204,8 +205,24 @@ export function useTimelineEditor() {
     }
   }, []);
 
-  const openProject = useCallback(async (projectId: string): Promise<boolean> => {
-    const response = await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.');
+  const openProject = useCallback(async (projectId: string, guard?: { readonly isCurrent: () => boolean }): Promise<boolean> => {
+    const request = ++projectOpenRequestRef.current;
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const current = (): boolean => guard === undefined || (request === projectOpenRequestRef.current &&
+      generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current && guard.isCurrent());
+    // Requested-shorts navigation must not install a reply over another project,
+    // request or local edit. Existing callers keep their established behavior.
+    const guardedOpen = async () => {
+      setIsBusy(true);
+      try { return await window.videoTool.openProject({ projectId }); }
+      catch { if (current()) setStatusMessage({ tone: 'danger', text: 'The project could not be opened.' }); return null; }
+      finally { if (request === projectOpenRequestRef.current) setIsBusy(false); }
+    };
+    const response = guard === undefined
+      ? await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.')
+      : await guardedOpen();
+    if (!current()) return false;
     if (response === null) return false;
     if (response.ok) {
       setLoadedProject(response.value);
