@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { REA_GENERATION_CHANNELS, type ReaGenerationApi } from '../shared/reaGenerationApi';
 
 import type {
   AgentChatApprovalInput,
@@ -67,7 +68,7 @@ type AssetPlaybackUrl = {
   readonly url: string;
 };
 
-export interface VideoToolApi extends JevCredentialApi, JevConfigApi {
+export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerationApi {
   discoverOllama(input: { readonly baseUrl: string }): Promise<ApiResponse<import('../shared/ollamaModels').OllamaDiscovery>>;
   reaAnalysisRuntime(): Promise<ApiResponse<ReaAnalysisRuntime>>;
   reaAnalysisStart(input: ReaAnalysisInput): Promise<ApiResponse<ReaAnalysisJob>>;
@@ -166,6 +167,17 @@ function parseUpdaterSnapshot(payload: unknown): UpdaterSnapshot | null {
 const videoTool: VideoToolApi = {
   discoverOllama: (input) => ipcRenderer.invoke(IPC_CHANNELS.ollamaDiscover, input),
   reaAnalysisRuntime: () => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.runtime),
+  reaGenerationStatus: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.status),
+  reaGenerationSetCredential: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.setCredential, input),
+  reaGenerationClearCredential: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.clearCredential),
+  reaGenerationPrepare: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepare, input),
+  reaGenerationGet: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.get, input),
+  reaGenerationCancel: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.cancel, input),
+  reaGenerationGetResult: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.getResult, input),
+  reaGenerationAssemble: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.assemble, input),
+  reaGenerationPrepareImport: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepareImport, input),
+  reaGenerationReference: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.reference, input),
+  reaGenerationSubmit: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.submit, input),
   reaAnalysisStart: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.start, input),
   reaAnalysisGet: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.get, input),
   reaAnalysisCancel: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.cancel, input),
