@@ -1,6 +1,6 @@
 # REA generation integration status
 
-Snapshot: 2026-11-28. This is the desktop offline implementation chain, not a live
+Snapshot: 2026-11-29. This is the desktop offline implementation chain, not a live
 generation receipt, production-quality assessment or authorization to spend.
 The coordinator authorized consolidating the four stages into representative
 PR #590 against `dev`, with normal integration, fresh CI and renewed independent
@@ -8,6 +8,27 @@ approval before an exact-head squash. The initial base was `origin/dev` at
 `199565aff4249873b4ffded9974409b2d93d12a9`; the original stages were stacked.
 The former prohibition on owner readiness/merge was explicitly superseded by
 this conditional authorization; no bypass, force push or branch deletion is allowed.
+
+## Post-599 compatibility integration
+
+Primary tracking: [THE-5](https://linear.app/theorvane/issue/THE-5).
+The current integration incorporates dev
+`10ac627fdcb23abfb0c6a1a1d9c994a386f00bdd` (#599). That dev revision deliberately
+removes mobile and CUA. This branch preserves those removals, including their
+modules, IPC, scripts, tests and obsolete editor freeze/settlement contracts.
+The merge conflicts in main/preload/editor are resolved by retaining current
+dev behavior and adding only REA registration, shutdown, typed API and ordinary
+history import. Current Ollama discovery and Jev configuration are preserved.
+
+The deleted `jevIndexWiring.test.ts` remains deleted. Its relevant REA generic
+credential denial regression now lives in `reaGenerationIpc.test.ts`, exercising
+the actual current main handler with fake credentials and no store reads.
+No OpenCut internals are modified. Mobile checks and four-platform CI receipts
+below are historical evidence, not applicable checks for the post-599 product.
+Fresh root checks, current required CI and a new exact-head independent integrated
+review are required; neither the old 9459 CI nor the 2cfe review approves this merge.
+Paid execution remains frozen false; no real key/status query, provider transfer,
+paid call, GUI or deployment is part of this integration.
 
 ## Consolidated integration gate
 

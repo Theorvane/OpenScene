@@ -4,8 +4,28 @@ import { REA_GENERATION_CHANNELS, REA_VIDEO_CREDENTIAL_SLOT } from '../src/share
 import { registerReaGenerationIpc } from '../src/main/reaGenerationIpc';
 import { ReaGenerationService } from '../src/main/reaGenerationService';
 import type { ReaGenerationJobStore } from '../src/main/reaGenerationJobStore';
+import { readFileSync } from 'node:fs';
+import { transformWithEsbuild } from 'vite';
+import { fail, ok } from '../src/main/ipcResponses';
 
 describe('dedicated video credentials and caller authorization', () => {
+  it('rejects video slot writes through the current generic main handler before store access', async () => {
+    const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+    const start = source.indexOf('  ipcMain.handle(IPC_CHANNELS.setProviderCredential,');
+    const end = source.indexOf('\n  });', start) + '\n  });'.length;
+    expect(start).toBeGreaterThan(0);
+    const { code } = await transformWithEsbuild(source.slice(start, end), 'rea-credential-handler.ts', { loader: 'ts', target: 'es2022' });
+    let handler: (...args: unknown[]) => Promise<unknown> = async () => { throw new Error('not registered'); };
+    const store = { setCredential: vi.fn(async () => {}) };
+    new Function('ipcMain', 'IPC_CHANNELS', 'credentialStore', 'ok', 'fail', 'REA_VIDEO_CREDENTIAL_SLOT', code)(
+      { handle: (_channel: string, callback: typeof handler) => { handler = callback; } },
+      { setProviderCredential: 'credentials:set' }, store, ok, fail, REA_VIDEO_CREDENTIAL_SLOT);
+    expect(await handler({}, REA_VIDEO_CREDENTIAL_SLOT, 'fake-video-key')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    for (const provider of [[REA_VIDEO_CREDENTIAL_SLOT], null, {}, { toString: () => REA_VIDEO_CREDENTIAL_SLOT }]) {
+      expect(await handler({}, provider, 'fake-video-key')).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    }
+    expect(store.setCredential).not.toHaveBeenCalled();
+  });
   it('denies every foreign/subframe caller before touching any service or payload', async () => {
     const frame = {}, contents = { mainFrame: frame, isDestroyed: () => false }, own = { webContents: contents, isDestroyed: () => false };
     const service = { status: vi.fn(), setCredential: vi.fn(), clearCredential: vi.fn(), prepare: vi.fn(), get: vi.fn(), cancel: vi.fn(), getResult: vi.fn(), assemble: vi.fn(), prepareImport: vi.fn(), reference: vi.fn(), submit: vi.fn() };
