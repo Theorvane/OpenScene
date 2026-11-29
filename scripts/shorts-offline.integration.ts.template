@@ -82,7 +82,7 @@ it('four authored candidates use actual approval, review edits, saved projects a
     const asset = await assets.updateMetadata({ projectId: source.id, assetId: imported.id, durationMs: 24000, width: 640, height: 360 });
     await projects.saveAiProjectDocument(source.id, { ...source.ai, transcriptionDraft: { id: 'authored-fixture', sourceAssetId: asset.id, cues, language: 'en', status: 'approved', engine: 'whisper.cpp', modelName: 'AUTHORED-NO-ASR', createdAt: new Date().toISOString() } });
     const before = (await projects.open(source.id))!;
-    const sourceProjectBefore = createHash('sha256').update(JSON.stringify(before)).digest('hex');
+    const sourceProjectBefore = await checksum(join(projectsRoot, source.id, 'project.json'));
     const review = await approved('startShortsSelection', { projectId: source.id, assetId: asset.id, requestedCount: 4, minDurationMs: 1000, maxDurationMs: 6000 });
     expect(review.stage).toBe('review'); expect(review.selection.candidates).toHaveLength(4); expect(providerCalls).toBe(1);
     expect((await projects.list())).toHaveLength(1); // Review has not materialized anything.
@@ -94,7 +94,7 @@ it('four authored candidates use actual approval, review edits, saved projects a
       const p = (await projects.open(ids[n]))!, clip = getPrimaryShortsClip(p.timeline)!;
       const start = n * 6000 + 1000, end = n * 6000 + 5000;
       const timeline = updateShortsTitle(updateShortsClipTransform(updateShortsClipSourceRange(p.timeline, { clipId: clip.id, sourceStartMs: start, sourceEndMs: end })!, clip.id,
-        { positionX: n % 2 ? 30 : -30, positionY: 0, scale: 2 })!, p.timeline.titles![0]!.id, { text: `Reviewed fixture ${n + 1}`, timelineStartMs: 0, timelineEndMs: 4000, positionY: 400 })!;
+        { positionX: n % 2 ? 30 : -30, positionY: 0, scale: 2 })!, p.timeline.titles![0]!.id, { text: `Reviewed fixture ${n + 1}`, timelineStartMs: 0, timelineEndMs: 4000, positionY: -100 })!;
       const saved = await projects.saveTimeline(ids[n], timeline); expect(saved.timeline).toEqual(timeline);
       edits.push({ projectId: ids[n], sourceRange: [start, end], timeline });
     }
@@ -129,10 +129,10 @@ it('four authored candidates use actual approval, review edits, saved projects a
     expect(value(await restored.list({ projectId: source.id })).filter((j: any) => j.id === batch.id)).toHaveLength(1);
     expect(providerCalls).toBe(1); expect(children.size).toBe(0); await restored.shutdown();
     const sourceHashAfter = await checksum(sourcePath), after = await projects.open(source.id);
-    const sourceProjectAfter = createHash('sha256').update(JSON.stringify(after)).digest('hex');
+    const sourceProjectAfter = await checksum(join(projectsRoot, source.id, 'project.json'));
     expect(sourceHashAfter).toBe(sourceHashBefore); expect(sourceProjectAfter).toBe(sourceProjectBefore); expect(networkAttempts).toEqual([]);
     await writeFile(join(root, 'acceptance.json'), JSON.stringify({ paidExecutionAllowed: false, approvals, review, materialized, edits, batch, outputs,
-      preservation: { sourceHashBefore, sourceHashAfter, sourceProjectBefore, sourceProjectAfter, projectHashBasis: 'Canonical JSON returned by ProjectStore.open; not raw saved file bytes' },
+      preservation: { sourceHashBefore, sourceHashAfter, sourceProjectBefore, sourceProjectAfter, projectHashBasis: 'Raw saved project.json bytes' },
       lifecycle: { launched, remainingChildren: [...children], networkAttempts, networkGuardScope: 'In-process fetch/http/https/socket tripwires, not OS firewall' },
       restart: { kind: 'Graceful service reconstruction after explicit saves; not app/profile restart or crash recovery', persistedBatch: true, persistedEdits: true, noRerun: true, missingExportIds },
       matrix: { actualFourExports: 'pass', agentApproval: 'pass (scripted model with actual graph approval response)', authoredCaptionRasterSamples: 'pass (text identity from saved timeline; raster pixels, no OCR)',
