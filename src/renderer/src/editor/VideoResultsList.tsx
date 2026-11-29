@@ -17,6 +17,13 @@ export function VideoResultsList({ editor, active, onSelectProject, onInspectAss
   const setError = (message: string | null) => setIssue(message === null ? null : { projectId, message });
   const [revision, setRevision] = useState(0);
   const owner = useRef(projectId); owner.current = projectId;
+  const latest = useRef(editor); latest.current = editor;
+  const navigationEpoch = useRef(0);
+  const lifecycle = useRef({ projectId, active });
+  if (lifecycle.current.projectId !== projectId || lifecycle.current.active !== active) {
+    lifecycle.current = { projectId, active }; navigationEpoch.current += 1;
+  }
+  useEffect(() => () => { navigationEpoch.current += 1; }, []);
   useEffect(() => {
     if (!active || projectId === null) return;
     let live = true;
@@ -54,14 +61,17 @@ export function VideoResultsList({ editor, active, onSelectProject, onInspectAss
   };
   const openResult = async (id: string): Promise<void> => {
     const scopedProject = projectId;
+    const epoch = ++navigationEpoch.current;
+    const navigation = editor.prepareProjectNavigation();
+    const isCurrent = (): boolean => epoch === navigationEpoch.current && owner.current === scopedProject;
     try {
       if (editor.hasUnsavedTimeline) { setError('현재 편집을 저장한 뒤 결과 프로젝트를 여세요. 자동 저장하지 않습니다.'); return; }
-      if (owner.current !== scopedProject) return;
+      if (!active || !isCurrent()) return;
       await editor.refreshProjects();
-      if (owner.current !== scopedProject) return;
+      if (!isCurrent() || !navigation.isCurrent() || latest.current.hasUnsavedTimeline) return;
       writeExportFramePreference(id, 'portrait');
-      await editor.openProject(id, { isCurrent: () => owner.current === scopedProject });
-    } catch { if (owner.current === scopedProject) setError('편집 결과 프로젝트를 열지 못했습니다.'); }
+      await navigation.openProject(id, isCurrent);
+    } catch { if (isCurrent()) setError('편집 결과 프로젝트를 열지 못했습니다.'); }
   };
   return <section className="video-results" aria-label="영상 목록">
     <header><h2>영상 목록</h2><button type="button" onClick={() => setRevision(n => n + 1)} aria-label="영상 목록 새로고침">↻</button></header>

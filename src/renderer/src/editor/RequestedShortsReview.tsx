@@ -25,7 +25,7 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [pendingProject, setPendingProject] = useState<string | null>(null);
-  const [savedNavigation, setSavedNavigation] = useState<{ target: string; epoch: number; fingerprint: string } | null>(null);
+  const [savedNavigation, setSavedNavigation] = useState<{ target: string; epoch: number; activation: number; fingerprint: string } | null>(null);
   const latest = useRef(editor); latest.current = editor;
   const enabled = useRef(active); enabled.current = active;
   const live = useRef(false);
@@ -35,11 +35,16 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
   const runs = jobs.filter(item => item.parentJobId === context.jobId);
   const ownedProjects = new Set([context.sourceProjectId, ...(job?.items.flatMap(item => item.resultProjectId ? [item.resultProjectId] : []) ?? [])]);
   const inScope = editor.project !== null && ownedProjects.has(editor.project.id);
+  const activationEpoch = useRef(0);
+  const previousActivation = useRef(active && inScope);
+  if (previousActivation.current !== (active && inScope)) {
+    previousActivation.current = active && inScope; activationEpoch.current += 1;
+  }
   const projectId = editor.project?.id;
   const projectEpoch = useRef(0);
   const previousProject = useRef(projectId);
   if (previousProject.current !== projectId) { previousProject.current = projectId; projectEpoch.current += 1; }
-  useEffect(() => { live.current = true; return () => { live.current = false; generation.current += 1; }; }, []);
+  useEffect(() => { live.current = true; return () => { live.current = false; generation.current += 1; activationEpoch.current += 1; }; }, []);
   useEffect(() => { setPendingProject(null); }, [projectId]);
 
   useEffect(() => {
@@ -79,25 +84,31 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
     if (actionLock.current || locked) return;
     actionLock.current = true;
     const token = ++generation.current;
+    const activation = activationEpoch.current;
+    const epoch = projectEpoch.current;
+    const ownsAction = (): boolean => live.current && token === generation.current && activation === activationEpoch.current && epoch === projectEpoch.current;
     setBusy(true); setError(null);
     try {
       const result = await start();
-      if (!live.current || token !== generation.current) return;
+      if (!ownsAction()) return;
       if (!result.ok) setError(result.error?.message ?? '작업을 시작하지 못했습니다.');
       setRevision(value => value + 1);
-    } catch (cause) { if (live.current && token === generation.current) setError(cause instanceof Error ? cause.message : '작업 실패'); }
+    } catch (cause) { if (ownsAction()) setError(cause instanceof Error ? cause.message : '작업 실패'); }
     finally { actionLock.current = false; if (live.current && token === generation.current) setBusy(false); }
   };
   const navigate = async (target: string): Promise<void> => {
     if (locked || busy || !ownedProjects.has(target)) return;
     if (editor.hasUnsavedTimeline) { setPendingProject(target); return; }
     const epoch = projectEpoch.current;
+    const activation = activationEpoch.current;
+    const navigation = editor.prepareProjectNavigation();
+    const isCurrent = (): boolean => live.current && enabled.current && activation === activationEpoch.current && epoch === projectEpoch.current;
     await action(async () => {
       await editor.refreshProjects();
-      if (!live.current || !enabled.current || epoch !== projectEpoch.current || latest.current.hasUnsavedTimeline) return { ok: false, error: { message: '프로젝트 또는 편집이 변경되었습니다. 다시 선택하세요.' } };
+      if (!isCurrent() || !navigation.isCurrent() || latest.current.hasUnsavedTimeline) return { ok: false, error: { message: '프로젝트 또는 편집이 변경되었습니다. 다시 선택하세요.' } };
       if (target !== context.sourceProjectId) writeExportFramePreference(target, 'portrait');
-      const opened = await latest.current.openProject(target, { isCurrent: () => live.current && enabled.current && epoch === projectEpoch.current });
-      if (live.current && opened) { setPendingProject(null); if (target !== context.sourceProjectId) onEdit(); }
+      const opened = await navigation.openProject(target, isCurrent);
+      if (live.current && activation === activationEpoch.current && opened) { setPendingProject(null); if (target !== context.sourceProjectId) onEdit(); }
       return { ok: opened };
     });
   };
@@ -106,22 +117,23 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
     if (!target || locked || actionLock.current) return;
     actionLock.current = true;
     const epoch = projectEpoch.current;
+    const activation = activationEpoch.current;
     const fingerprint = editor.contentFingerprint;
     setBusy(true); setError(null);
     try {
       const saved = await editor.saveTimeline();
-      if (!live.current || epoch !== projectEpoch.current) return;
+      if (!live.current || activation !== activationEpoch.current || epoch !== projectEpoch.current) return;
       // Save owns only its submitted revision. Never navigate past a newer local edit.
       if (!saved) { setError('저장 후에도 미저장 편집이 있습니다. 확인하고 다시 저장하세요.'); return; }
       // Continue from a committed render, never the pre-Save dirty closure.
-      setSavedNavigation({ target, epoch, fingerprint });
-    } catch { if (live.current && epoch === projectEpoch.current) setError('저장하거나 프로젝트를 열지 못했습니다. 편집은 유지됩니다.'); }
+      setSavedNavigation({ target, epoch, activation, fingerprint });
+    } catch { if (live.current && activation === activationEpoch.current && epoch === projectEpoch.current) setError('저장하거나 프로젝트를 열지 못했습니다. 편집은 유지됩니다.'); }
     finally { actionLock.current = false; if (live.current) setBusy(false); }
   };
   useEffect(() => {
     if (!savedNavigation) return;
     setSavedNavigation(null);
-    if (!active || savedNavigation.epoch !== projectEpoch.current) return;
+    if (!active || savedNavigation.activation !== activationEpoch.current || savedNavigation.epoch !== projectEpoch.current) return;
     if (editor.hasUnsavedTimeline || editor.contentFingerprint !== savedNavigation.fingerprint) {
       setError('새 편집이 있습니다. 저장 후 다시 이동하세요.'); return;
     }
@@ -136,7 +148,7 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
   };
 
   return <section className="shorts-section" aria-label="요청한 쇼츠 검토" hidden={!active || !inScope}>
-    <header><h2>요청한 쇼츠 검토</h2><button type="button" onClick={onClose}>검토 닫기</button></header>
+    <header><h2>요청한 쇼츠 검토</h2><button type="button" onClick={() => { activationEpoch.current += 1; onClose(); }}>검토 닫기</button></header>
     <p>원본 작업 {context.jobId} · 후보를 선택해 별도 프로젝트를 만든 후 기존 편집기에서 수정하고 저장하세요.</p>
     {error && <p role="alert">{error}</p>}
     {job === null ? <p role="status">저장된 작업을 확인하는 중</p> : <>

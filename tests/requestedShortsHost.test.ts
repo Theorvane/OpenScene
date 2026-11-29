@@ -9,7 +9,9 @@ import type { ShortsJob } from '../src/shared/shortsTypes';
 let App: import('react').ComponentType;
 
 vi.mock('../src/renderer/src/editor/useTimelineEditor', async importOriginal => { const mod = await importOriginal<{ useTimelineEditor: () => EditorProbe }>(); return { ...mod, useTimelineEditor: () => { editor = mod.useTimelineEditor(); return editor; } }; });
-vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => createElement('div', {}, sidebar, children) }));
+vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) => createElement('div', {},
+  createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
+  createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'), sidebar, children) }));
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
 vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
@@ -216,5 +218,82 @@ describe('requested shorts in the actual mounted desktop host + shared timeline 
     expect(bridge.shortsExport).toHaveBeenLastCalledWith({ jobId: 'review', resultProjectIds: ['r2', 'r3'] });
     expect(bridge.shortsExport).toHaveBeenCalledTimes(2);
     expect(bridge.shortsStart).not.toHaveBeenCalled();
+  });
+  it("REVIEW: ordinary result opening preserves edit made during list refresh", async () => {
+    await materialize(); await refresh();
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot[]>>>();
+    bridge.listProjects.mockReturnValueOnce(pending.promise);
+    await click("결과 c1 · 편집 열기");
+    act(() => editor.addTimelineTrack("audio"));
+    const draft = editor.project;
+    expect(editor.hasUnsavedTimeline).toBe(true);
+    await act(async () => pending.resolve(ok([...disk.values()])));
+    expect(editor.project).toBe(draft);
+    expect(editor.hasUnsavedTimeline).toBe(true);
+    expect(bridge.saveTimeline).not.toHaveBeenCalled();
+  });
+
+  it("REVIEW: closing and reopening review invalidates pending navigation", async () => {
+    await materialize();
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot>>>();
+    bridge.openProject.mockReturnValueOnce(pending.promise);
+    await click("c1 · 공유 편집기");
+    await click("검토 닫기");
+    await click("요청한 쇼츠 검토 다시 열기");
+    const before = editor.project;
+    await act(async () => pending.resolve(ok(project("r1"))));
+    expect(editor.project).toBe(before);
+  });
+
+  it.each(['close/reopen', 'hide/show'])('invalidates review navigation across %s during refresh', async lifecycle => {
+    await materialize();
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot[]>>>();
+    bridge.listProjects.mockReturnValueOnce(pending.promise);
+    await click('c1 · 공유 편집기');
+    if (lifecycle === 'close/reopen') { await click('검토 닫기'); await click('요청한 쇼츠 검토 다시 열기'); }
+    else { await click('Fixture hide workspace'); await click('Fixture show workspace'); }
+    const calls = bridge.openProject.mock.calls.length;
+    await act(async () => pending.resolve(ok([...disk.values()])));
+    expect(editor.project?.id).toBe('source'); expect(bridge.openProject).toHaveBeenCalledTimes(calls);
+  });
+
+  it('invalidates a pending open across workspace hide/show', async () => {
+    await materialize();
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot>>>();
+    bridge.openProject.mockReturnValueOnce(pending.promise);
+    await click('c1 · 공유 편집기');
+    await click('Fixture hide workspace'); await click('Fixture show workspace');
+    const before = editor.project;
+    await act(async () => pending.resolve(ok(project('r1'))));
+    expect(editor.project).toBe(before);
+  });
+
+  it.each(['close/reopen', 'hide/show'])('never continues a saved navigation after %s during explicit Save', async lifecycle => {
+    await materialize(); await click('c1 · 공유 편집기');
+    act(() => editor.addTimelineTrack('audio'));
+    const submitted = editor.project!;
+    await click('원본 작업으로 돌아가기');
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot>>>();
+    bridge.saveTimeline.mockReturnValueOnce(pending.promise);
+    await click('저장 후 이동');
+    if (lifecycle === 'close/reopen') { await click('검토 닫기'); await click('요청한 쇼츠 검토 다시 열기'); }
+    else { await click('Fixture hide workspace'); await click('Fixture show workspace'); }
+    const calls = bridge.openProject.mock.calls.length;
+    await act(async () => pending.resolve(ok(submitted)));
+    expect(editor.project?.id).toBe('r1'); expect(bridge.openProject).toHaveBeenCalledTimes(calls);
+    expect(editor.project!.timeline).toEqual(submitted.timeline);
+  });
+
+  it.each(['edit', 'new request', 'hide/show'])('invalidates ordinary result navigation during refresh after %s', async reason => {
+    await materialize(); await refresh();
+    const pending = deferred<ReturnType<typeof ok<LocalProjectSnapshot[]>>>();
+    bridge.listProjects.mockReturnValueOnce(pending.promise);
+    await click('결과 c1 · 편집 열기');
+    if (reason === 'edit') act(() => editor.addTimelineTrack('audio'));
+    if (reason === 'new request') await click('결과 c2 · 편집 열기');
+    if (reason === 'hide/show') { await click('Fixture hide workspace'); await click('Fixture show workspace'); }
+    const before = editor.project;
+    await act(async () => pending.resolve(ok([...disk.values()])));
+    expect(editor.project).toBe(before); expect(bridge.saveTimeline).not.toHaveBeenCalled();
   });
 });

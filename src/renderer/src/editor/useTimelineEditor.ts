@@ -236,6 +236,23 @@ export function useTimelineEditor() {
     return false;
   }, [invokeWhileBusy, setLoadedProject]);
 
+  // Capture before any prerequisite IPC (for example refreshing the project
+  // inventory). A late refresh must not bless a newer dirty revision as safe.
+  const prepareProjectNavigation = useCallback(() => {
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const request = projectOpenRequestRef.current;
+    const ownsState = (): boolean => generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current;
+    const isCurrent = (): boolean => ownsState() && request === projectOpenRequestRef.current;
+    return {
+      isCurrent,
+      openProject: (projectId: string, isActive: () => boolean): Promise<boolean> => {
+        if (!isCurrent() || !isActive()) return Promise.resolve(false);
+        return openProject(projectId, { isCurrent: () => ownsState() && isActive() });
+      }
+    };
+  }, [openProject]);
+
   const createProjectForImport = useCallback(async (name = newProjectName): Promise<LocalProjectSnapshot | null> => {
     const response = await invokeWhileBusy(() => window.videoTool.createProject({ name }), 'The project could not be created.');
     if (response === null) return null;
@@ -890,7 +907,7 @@ export function useTimelineEditor() {
       (timeline) => connectVideoClips(timeline, fromId, toId),
       'Connected clips. The video track now plays continuously in the new order.'
     ),
-    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, createProject, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
+    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
