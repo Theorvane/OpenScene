@@ -121,11 +121,21 @@ it('four authored candidates use actual approval, review edits, saved projects a
     expect(summary.completedCount).toBe(4); expect(summary.items.every(i => i.canOpen)).toBe(true);
     await service.shutdown(); expect(children.size).toBe(0);
     const restoredProjects = new ProjectStore(projectsRoot), restoredJobs = new ExportJobStore();
-    const restored = new ShortsService({ ...deps, projects: restoredProjects });
+    const restoredAssets = new AssetLibraryStore(projectsRoot, restoredProjects);
+    const openActions: string[] = [];
+    const restoredExports = new ExportIpcService({ projects: restoredProjects, assets: restoredAssets, jobs: restoredJobs, exportsRoot,
+      startProcess: () => { throw new Error('Restoration must not render'); }, openPath: async path => { openActions.push(path); return ''; } });
+    const restored = new ShortsService({ ...deps, projects: restoredProjects, assets: restoredAssets, exports: restoredExports });
     const restoredBatch = value(await restored.get({ jobId: batch.id })); expect(restoredBatch).toEqual(batch);
     for (const edit of edits) expect((await restoredProjects.open(edit.projectId))!.timeline).toEqual(edit.timeline);
-    const missingExportIds = batch.items.map((i: any) => i.exportJobId).filter((id: string) => restoredJobs.get(id) === null);
-    expect(missingExportIds).toHaveLength(4); // Measured product gap, never manufacture restored records.
+    const recoveredExportIds: string[] = [];
+    for (const item of batch.items) {
+      const recovered = value(await restoredExports.getExportJob({ jobId: item.exportJobId }));
+      expect(recovered).toMatchObject({ id: item.exportJobId, projectId: item.resultProjectId, state: { kind: 'completed' } });
+      expect(value(await restoredExports.openExportResult({ jobId: item.exportJobId }))).toEqual({ opened: true });
+      recoveredExportIds.push(recovered.id);
+    }
+    expect(recoveredExportIds).toHaveLength(4); expect(openActions).toHaveLength(4);
     expect(value(await restored.list({ projectId: source.id })).filter((j: any) => j.id === batch.id)).toHaveLength(1);
     expect(providerCalls).toBe(1); expect(children.size).toBe(0); await restored.shutdown();
     const sourceHashAfter = await checksum(sourcePath), after = await projects.open(source.id);
@@ -134,9 +144,9 @@ it('four authored candidates use actual approval, review edits, saved projects a
     await writeFile(join(root, 'acceptance.json'), JSON.stringify({ paidExecutionAllowed: false, approvals, review, materialized, edits, batch, outputs,
       preservation: { sourceHashBefore, sourceHashAfter, sourceProjectBefore, sourceProjectAfter, projectHashBasis: 'Raw saved project.json bytes' },
       lifecycle: { launched, remainingChildren: [...children], networkAttempts, networkGuardScope: 'In-process fetch/http/https/socket tripwires, not OS firewall' },
-      restart: { kind: 'Graceful service reconstruction after explicit saves; not app/profile restart or crash recovery', persistedBatch: true, persistedEdits: true, noRerun: true, missingExportIds },
+      restart: { kind: 'Graceful service reconstruction after explicit saves; not app/profile restart or crash recovery', persistedBatch: true, persistedEdits: true, noRerun: true, recoveredExportIds, openActionScope: 'Injected OS shell callback only; no native playback launched' },
       matrix: { actualFourExports: 'pass', agentApproval: 'pass (scripted model with actual graph approval response)', authoredCaptionRasterSamples: 'pass (text identity from saved timeline; raster pixels, no OCR)',
-        durableExportJobRestore: 'fail: ExportJobStore in-memory only', nativeQA: 'blocked: app launch eligibility/isolation not established', wholeAppRestart: 'unrun',
+        durableExportJobRestore: 'pass: public ExportIpcService provenance recovery, stable IDs and validated output actions', nativeQA: 'blocked: app launch eligibility/isolation not established', wholeAppRestart: 'unrun',
         cancellationPartialRetry: 'separate existing verify-shorts-product integration; not this four-output fixture', resultUndoSaveRaces: 'separate existing renderer contract tests; not native evidence', realModelASRQuality: 'unverified by design' } }, null, 2));
   } finally { await service.shutdown(); vi.restoreAllMocks(); }
 }, 120000);
