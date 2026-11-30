@@ -2,7 +2,7 @@
 
 On Windows, initialize with `git -c core.autocrlf=false submodule update --init --recursive` so the pinned upstream files retain the byte-level line endings checked by the manifest. If the submodule already has local edits, preserve them before changing checkout settings; never overwrite them just to satisfy hashes.
 
-OpenScene includes the MIT skill through the pinned `external/ffmpeg-skill` Git submodule, from https://github.com/kajisho5/ffmpeg-skill.git, just like `external/opencut`. Initialize all submodules with `git submodule update --init --recursive`. The discoverable `.agents/skills/ffmpeg-skill/SKILL.md` adapter points to the complete external skill. Its `UPSTREAM.json` records the revision and source-file checksums; tools are not duplicated in the adapter directory.
+OpenScene includes the MIT skill through the pinned `external/ffmpeg-skill` Git submodule, from https://github.com/kajisho5/ffmpeg-skill.git. Initialize all submodules with `git submodule update --init --recursive`. The discoverable `.agents/skills/ffmpeg-skill/SKILL.md` adapter points to the complete external skill. Its `UPSTREAM.json` records the revision and source-file checksums; tools are not duplicated in the adapter directory.
 
 Use the original [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) upstream. The former organization fork had no independent commits; see `docs/fork-cleanup-556.md` for the audit. This URL change preserves reviewed commit `3145261a1c19f399b9520fad7fdac741871e1426` (3.13.1) and every manifest checksum. Upstream main is not silently adopted. For an upgrade, review the diff, run upstream checks and OpenScene integration tests, then update the gitlink, manifest and pins together.
 

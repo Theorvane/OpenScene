@@ -23,7 +23,7 @@ history import. Current Ollama discovery and Jev configuration are preserved.
 The deleted `jevIndexWiring.test.ts` remains deleted. Its relevant REA generic
 credential denial regression now lives in `reaGenerationIpc.test.ts`, exercising
 the actual current main handler with fake credentials and no store reads.
-No OpenCut internals are modified. Mobile checks and four-platform CI receipts
+No external editor submodule internals were modified (the former `external/opencut` submodule was subsequently retired in ADR 0002). Mobile checks and four-platform CI receipts
 below are historical evidence, not applicable checks for the post-599 product.
 Fresh root checks, current required CI and a new exact-head independent integrated
 review are required; neither the old 9459 CI nor the 2cfe review approves this merge.

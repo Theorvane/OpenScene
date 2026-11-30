@@ -27,11 +27,10 @@ extraResources:
   # The window icon is read from resources/ at runtime on platforms that take one.
   - from: resources/icon.png
     to: icon.png
-  # OpenCut editor source is compiled into out/; ship its MIT text beside the
-  # inventory so redistributed desktop packages retain the upstream notice.
+  # Ship third-party notices and retained upstream MIT license texts beside resources.
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
-  - from: external/opencut/LICENSE
+  - from: resources/licenses/OpenCut-LICENSE.txt
     to: licenses/OpenCut-LICENSE.txt
   - from: external/autoclip/LICENSE
     to: licenses/AutoClip-LICENSE.txt

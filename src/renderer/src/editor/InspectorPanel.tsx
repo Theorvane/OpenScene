@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
 import type { TransitionType } from '../../../shared/timelineTypes';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
+import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { STILL_DEFAULT_HOLD_MS } from '../../../shared/timelineStills';
 import { formatDuration, formatTimestamp } from '../format';
 import { Button, MetadataList, PanelHeading, TabPanel, Tabs } from '../ui';
@@ -106,6 +107,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
   const scalePercent = effectUnitToPercent(effects.scale);
   const volumeDb = effectVolumeToDb(effects.volume);
   const canCut = clip !== null && editor.playheadMs > clip.clip.timelineStartMs && editor.playheadMs < clipTimelineEndMs(clip.clip);
+  const projectTimelineDurationMs = editor.project === null ? 0 : timelineDurationMs(editor.project.timeline);
   useEffect(() => {
     if (((section === 'video' || section === 'effects') && clip?.asset?.kind === 'audio') || (section === 'audio' && clip?.asset?.kind === 'image')) setSection('edit');
   }, [clip?.asset?.kind, section]);
@@ -132,6 +134,17 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           <div hidden={section !== 'edit'}>
           <PropertyGroup title="Cut & trim">
             <p className="inspector-help">Cuts use the playhead position. Move it inside the selected clip.</p>
+            <PropertyRow label="Playhead (s)">
+              <TimingInput
+                label="Playhead position in seconds"
+                valueMs={editor.playheadMs}
+                minMs={0}
+                maxMs={projectTimelineDurationMs}
+                disabled={editor.isBusy}
+                resetKey={editor.project.id}
+                onCommit={editor.setPlayheadMs}
+              />
+            </PropertyRow>
             <div className="inspector-action-grid" role="toolbar" aria-label="Selected clip trim controls">
               <Button className="inspector-action inspector-action--wide" disabled={!canCut} onClick={editor.splitAtPlayhead}>Split at playhead</Button>
               <Button className="inspector-action" disabled={!canCut} onClick={() => editor.trimClipTo(clip.clip.id, 'left', editor.playheadMs)}>Trim start here</Button>
@@ -142,8 +155,8 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           </PropertyGroup>
 
           <PropertyGroup title="Timing">
-            <PropertyRow label="Start (s)"><TimingInput label="Clip timeline start in seconds" valueMs={clip.clip.timelineStartMs} onCommit={ms => editor.moveSelectedClip(ms - clip.clip.timelineStartMs)} /></PropertyRow>
-            <PropertyRow label="End (s)"><TimingInput label="Clip timeline end in seconds" valueMs={clipTimelineEndMs(clip.clip)} onCommit={ms => editor.trimClipTo(clip.clip.id, 'right', ms)} /></PropertyRow>
+            <PropertyRow label="Start (s)"><TimingInput key={`clip-start-${clip.clip.id}`} resetKey={clip.clip.id} disabled={editor.isBusy} label="Clip timeline start in seconds" valueMs={clip.clip.timelineStartMs} onCommit={ms => editor.moveSelectedClip(ms - clip.clip.timelineStartMs)} /></PropertyRow>
+            <PropertyRow label="End (s)"><TimingInput key={`clip-end-${clip.clip.id}`} resetKey={clip.clip.id} disabled={editor.isBusy} label="Clip timeline end in seconds" valueMs={clipTimelineEndMs(clip.clip)} onCommit={ms => editor.trimClipTo(clip.clip.id, 'right', ms)} /></PropertyRow>
             <MetadataList
               className="editor-meta"
               items={[
