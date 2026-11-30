@@ -167,8 +167,10 @@ describe('requested shorts in the actual mounted desktop host + shared timeline 
     await entry();
     await act(async () => { await editor.openProject('other'); });
     await act(async () => pending.resolve(ok([review()])));
-    expect(node.querySelector('[aria-label="요청한 쇼츠 검토"]')?.hasAttribute('hidden')).toBe(true);
+    expect(node.querySelector('[aria-label="요청한 쇼츠 검토"]')).toBeNull();
+    expect([...node.querySelectorAll('button')].some(item => item.textContent?.includes('요청한 쇼츠 검토 다시 열기'))).toBe(false);
     await act(async () => { await editor.openProject('source'); });
+    expect(node.querySelector('[aria-label="요청한 쇼츠 검토"]')).toBeNull();
     await refresh(); await entry(); await click('검토 닫기'); await click('요청한 쇼츠 검토 다시 열기');
     expect(bridge.shortsStart).not.toHaveBeenCalled(); expect(bridge.shortsExport).not.toHaveBeenCalled(); expect(bridge.shortsMaterialize).not.toHaveBeenCalled();
   });

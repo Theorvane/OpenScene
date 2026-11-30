@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { createContext, useContext, type ReactElement, type ReactNode } from 'react';
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
 import {
@@ -6,6 +6,7 @@ import {
   parseAgentChatMarkdown,
   type AgentChatInline
 } from './agentChatTranscript';
+import { extractRequestedShortsCards } from './editor/requestedShortsCard';
 
 const ROLE_LABELS: Readonly<Record<'user' | 'assistant', string>> = {
   user: 'You',
@@ -65,15 +66,39 @@ function AgentChatMarkdown({ text }: { readonly text: string }): ReactElement {
   );
 }
 
+export type AgentChatShortsReviewScope = {
+  readonly activeProjectId: string | null;
+  readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
+};
+
+export const AgentChatShortsReviewContext = createContext<AgentChatShortsReviewScope>({
+  activeProjectId: null,
+  onOpenShortsReview: undefined
+});
+
+type AgentChatMessageViewProps = {
+  readonly message: AgentChatDisplayMessage;
+  readonly activeProjectId?: string | null;
+  readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
+};
+
 /**
  * One transcript row. Assistant and user turns render the agent's markdown as
  * real structure; tool turns collapse to a single status row so a JSON payload
  * never floods the conversation, and expand on demand.
  */
-export function AgentChatMessageView({ message }: { readonly message: AgentChatDisplayMessage }): ReactElement {
+export function AgentChatMessageView({
+  message,
+  activeProjectId,
+  onOpenShortsReview
+}: AgentChatMessageViewProps): ReactElement {
+  const shortsReviewScope = useContext(AgentChatShortsReviewContext);
   if (message.role === 'tool') {
+    const resolvedProjectId = activeProjectId !== undefined ? activeProjectId : shortsReviewScope.activeProjectId;
+    const resolvedOpenShortsReview = onOpenShortsReview ?? shortsReviewScope.onOpenShortsReview;
     const result = describeAgentChatToolResult(message.text);
-    return (
+    const shortsCards = extractRequestedShortsCards(message, resolvedProjectId);
+    const details = (
       <details className={`agent-chat-tool agent-chat-tool--${result.status}`}>
         <summary className="agent-chat-tool__summary">
           <span aria-hidden="true" className="agent-chat-tool__status">
@@ -84,6 +109,36 @@ export function AgentChatMessageView({ message }: { readonly message: AgentChatD
         </summary>
         <pre className="agent-chat-tool__payload">{result.detail}</pre>
       </details>
+    );
+    if (shortsCards.length === 0) return details;
+    return (
+      <>
+        {details}
+        {shortsCards.map((card) => (
+          <section
+            key={`${card.sourceProjectId}:${card.jobId}`}
+            className="status-card agent-chat-shorts-card"
+            data-testid="agent-chat-shorts-card"
+            data-shorts-job-id={card.jobId}
+            data-source-project-id={card.sourceProjectId}
+            aria-label={`요청한 쇼츠 작업 ${card.jobId}`}
+          >
+            <p>
+              <strong>요청한 쇼츠 작업</strong> · {card.stageLabel}
+              {card.candidateCount > 0 ? ` · 후보 ${card.candidateCount}개` : ''}
+              {card.resultCount > 0 ? ` · 결과 ${card.resultCount}개` : ''}
+            </p>
+            {resolvedOpenShortsReview && (
+              <button
+                type="button"
+                onClick={() => resolvedOpenShortsReview(card.sourceProjectId, card.jobId)}
+              >
+                요청한 쇼츠 검토 열기
+              </button>
+            )}
+          </section>
+        ))}
+      </>
     );
   }
 
