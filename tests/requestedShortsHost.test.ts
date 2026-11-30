@@ -63,6 +63,10 @@ async function entry() { await click('쇼츠 후보 검토 · 선택 일괄'); }
 async function materialize() { await entry(); for (const n of [1, 2, 3, 4]) await check(`후보 c${n} 선택`); await click('선택 후보 승인'); }
 async function refresh() { await click('영상 목록 새로고침'); }
 beforeEach(async () => {
+  const values = new Map<string, string>();
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); }, clear: () => values.clear() };
+  vi.stubGlobal('localStorage', storage);
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
   const appPath = '../src/renderer/src/App'; ({ App } = await import(appPath));
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
   jobs = [review()]; disk = new Map(['source', 'other', 'r1', 'r2', 'r3', 'r4'].map(id => [id, project(id)]));
