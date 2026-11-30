@@ -2,7 +2,7 @@
 
 OpenScene is a local video editor with Timeline, a node Canvas and an editing agent over one project. The product starts with imported media and ends with a reviewed export.
 
-- Timeline uses pinned OpenCut presentation with OpenScene's controller, shared rules and FFmpeg export.
+- Timeline uses OpenScene-owned workbench presentation (`src/renderer/src/editor/workbench/`) with OpenScene's controller, shared rules and FFmpeg export.
 - Canvas has 12 block types, four quick starts, typed connections, inline settings and final-output application to tracks.
 - Node layout supports flow, grid, alignment and spacing. Source/block positions are saved and undoable.
 - Processing preserves original inputs. Refresh inputs explicitly adopts the current timeline.

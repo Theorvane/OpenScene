@@ -7,11 +7,9 @@ https://github.com/JuneYaooo/rea-video at exact commit
 bytes and SHA-256 are recorded in `resources/rea-video/UPSTREAM.json`.
 This is an attribution/dependency snapshot, not an installed upstream Python runtime.
 
-## OpenCut
+## Editor presentation (OpenScene-owned)
 
-The editor presentation submodule is external/opencut from https://github.com/Theorvane/OpenCut.git at commit 56fd309f648b129db3348728ba90a825cbaebc04.
-
-OpenScene owns the timeline model, editing rules, project storage, source inspection, assistant and FFmpeg export. Updates to OpenCut are reviewed before changing the pinned submodule.
+The former `external/opencut` submodule has been removed. OpenScene owns its editor workbench layout and accessible presentation components in `src/renderer/src/editor/workbench/`, as well as the timeline model, editing rules, project storage, source inspection, assistant, and FFmpeg export. See `docs/adr/0002-openscene-owned-editor-surface.md`.
 
 ## FFmpeg skill
 

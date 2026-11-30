@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
+
+import { TimingCommitField, type TimingCommitFieldProps } from './workbench/TimingCommitField';
 
 type PropertyGroupProps = {
   readonly title: string;
@@ -29,17 +31,8 @@ export function PropertyGroup({ title, children, defaultExpanded = true, onReset
     </div>
   );
 }
-export function TimingInput({ label, valueMs, onCommit }: { readonly label: string; readonly valueMs: number; readonly onCommit: (ms: number) => void }): ReactElement {
-  const [draft, setDraft] = useState((valueMs / 1000).toFixed(3));
-  useEffect(() => setDraft((valueMs / 1000).toFixed(3)), [valueMs]);
-  return <input type="number" className="property-number-input" aria-label={label} min={0} step={0.001} value={draft}
-    onChange={event => setDraft(event.currentTarget.value)}
-    onBlur={() => {
-      const ms = Math.round(Number(draft) * 1000);
-      if (draft.trim() && Number.isFinite(ms) && ms >= 0 && ms !== valueMs) onCommit(ms);
-      setDraft((valueMs / 1000).toFixed(3));
-    }}
-    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft((valueMs / 1000).toFixed(3)); } }} />;
+export function TimingInput(props: TimingCommitFieldProps): ReactElement {
+  return <TimingCommitField {...props} />;
 }
 
 type PropertyRowProps = {

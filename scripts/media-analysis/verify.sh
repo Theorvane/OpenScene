@@ -4,8 +4,6 @@ set -euo pipefail
 # /input is mounted read-only. Work on a Git snapshot with Linux dependencies.
 mkdir -p /work/project /results
 tar -xf /input/.local-runtimes/verification-source.tar -C /work/project
-mkdir -p /work/project/external/opencut
-tar -xf /input/.local-runtimes/verification-opencut.tar -C /work/project/external/opencut
 mkdir -p /work/project/external/ffmpeg-skill
 tar -xf /input/.local-runtimes/verification-ffmpeg-skill.tar -C /work/project/external/ffmpeg-skill
 mkdir -p /work/project/external/autoclip

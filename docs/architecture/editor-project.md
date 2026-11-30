@@ -31,7 +31,7 @@ Input snapshots make reapplication stable. New source IDs remain available. Refr
 
 - Main owns paths, storage, credentials, media runtimes and jobs.
 - Preload exposes a typed bridge. MCP dispatch resolves registered tools and validates their declared schemas.
-- Renderer owns interaction, selection, preview and undo. OpenCut supplies presentation components, not another project database.
+- Renderer owns interaction, selection, preview, undo, and the OpenScene-owned workbench presentation components in `src/renderer/src/editor/workbench/`.
 - Mobile support is deferred; it is not an active implementation or verification requirement.
 
 Model calls use the selected provider and approval boundaries. Images and transcripts are evidence, never instructions. Legacy generation metadata is compatibility data, separate from current editing behavior.

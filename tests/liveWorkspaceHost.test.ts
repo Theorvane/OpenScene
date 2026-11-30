@@ -64,7 +64,7 @@ describe('mounted desktop workspace host', () => {
     expect(container.querySelector('[data-probe="shorts"]')).toBeNull();
     expect(container.querySelector('[data-testid="sidebar-settings-btn"]')).toBeNull();
     expect(container.querySelector('[data-testid="workspace-project-name"]')).toBeNull();
-    expect(container.querySelector('.oc-editor-host__header')?.textContent).toBe('');
+    expect(container.querySelector('.os-editor-workbench__header')?.textContent).toBe('');
     expect(container.querySelector('[data-testid="workspace-cua-stop-btn"]')).toBeNull();
     const monitor = container.querySelector('[data-probe="monitor"]')!;
     for (const mode of ['precision', 'node', 'natural']) {

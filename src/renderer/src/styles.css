@@ -3831,16 +3831,16 @@ button {
   box-shadow: var(--shadow-editorial);
 }
 
-.oc-editor-host__header .export-popover {
+.os-editor-workbench__header .export-popover {
   top: calc(100% + 6px);
   bottom: auto;
   max-height: min(55vh, 480px);
 }
 
-.oc-editor-host__left .editor-tool-rail,
-.oc-editor-host__left .project-rail,
-.oc-editor-host__left .asset-bin,
-.oc-editor-host__left .title-tool-panel {
+.os-editor-workbench__left .editor-tool-rail,
+.os-editor-workbench__left .project-rail,
+.os-editor-workbench__left .asset-bin,
+.os-editor-workbench__left .title-tool-panel {
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -6899,7 +6899,7 @@ button {
 
 /* Creation keeps one next action visible; production evidence stays reachable on demand. */
 
-/* OpenCut edit-point control, hosted by the OpenScene timeline. */
+/* OpenScene edit-point control on the timeline toolbar. */
 .edit-point-navigation { display: inline-flex; align-items: center; gap: var(--space-1); }
 .edit-point-navigation__button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-weak); cursor: pointer; }
 .edit-point-navigation__button:hover:not(:disabled) { background: var(--surface-control-hover); }

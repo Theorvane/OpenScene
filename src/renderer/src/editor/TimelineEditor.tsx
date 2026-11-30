@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { ReaEditorAnalysisHost } from "./ReaEditorAnalysisHost";
-import { EditorWorkspace } from '../../../../external/opencut/apps/web/src/components/editor/editor-workspace';
+import { EditorWorkbenchShell } from './workbench/EditorWorkbenchShell';
 
 import { AssetMetadataProbeHost } from './AssetMetadataProbeHost';
 import { EDITOR_INSPECTOR_DOCK_TAB_IDS, getDefaultEditorDockTabs, getDefaultEditorLeftDockTabId } from './dockTabs';
@@ -181,12 +181,12 @@ export function TimelineEditor({ sourcePreview, onSourcePreviewChange, editorVie
   };
 
   const workspaceClassName = [
-    'oc-editor-host--unified',
-    canvasMode ? 'oc-editor-host--canvas' : null,
-    shortsMode ? 'oc-editor-host--shorts' : null,
-    fullStageMode || !layoutPreference.leftDockVisible ? 'oc-editor-host--left-hidden' : null,
-    layoutPreference.inspectorVisible ? null : 'oc-editor-host--inspector-hidden',
-    `oc-editor-host--inspector-${layoutPreference.inspectorPlacement}`
+    'os-editor-workbench--unified',
+    canvasMode ? 'os-editor-workbench--canvas' : null,
+    shortsMode ? 'os-editor-workbench--shorts' : null,
+    fullStageMode || !layoutPreference.leftDockVisible ? 'os-editor-workbench--left-hidden' : null,
+    layoutPreference.inspectorVisible ? null : 'os-editor-workbench--inspector-hidden',
+    `os-editor-workbench--inspector-${layoutPreference.inspectorPlacement}`
   ].filter((className): className is string => className !== null).join(' ');
 
   const workspaceStyle: EditorWorkspaceStyle = {
@@ -304,8 +304,7 @@ export function TimelineEditor({ sourcePreview, onSourcePreviewChange, editorVie
       safety={{ sourcePreserved: editor.project !== null, dirty: editor.hasUnsavedTimeline, saving: editor.isSavingTimeline,
         pendingApprovalCount: pendingApproval === null ? 0 : 1 }}
     >
-    <EditorWorkspace
-      mode="host"
+    <EditorWorkbenchShell
       className={workspaceClassName}
       style={workspaceStyle}
       labelledBy="timeline-editor-title"
@@ -328,7 +327,7 @@ export function TimelineEditor({ sourcePreview, onSourcePreviewChange, editorVie
       />}
 
       program={<main className="editor-program-region" id="editor-program-panel" aria-labelledby="timeline-editor-title">
-        {/* Keep the monitor's accessible heading while OpenCut renders the visible project header. */}
+        {/* Keep the monitor's accessible heading while the workspace shell renders the visible project header. */}
         <div className="visually-hidden">
           <p className="section-kicker">Local studio</p>
           <h1 id="timeline-editor-title">OpenScene</h1>

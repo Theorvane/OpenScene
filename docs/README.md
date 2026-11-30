@@ -19,7 +19,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Editor design](../DESIGN.md): interaction and processing semantics.
 - [Shared project architecture](architecture/editor-project.md): timeline, graph and platform ownership.
 - [Agent capabilities and boundaries](hybrid-ai-editor-direction.md): discovery, atomic edits and multimodal evidence.
-- [OpenCut integration](opencut-integration.md) and [architecture decision](adr/0001-opencut-presentation-boundary.md): presentation boundary and submodule maintenance.
+- [OpenScene-owned editor surface](adr/0002-openscene-owned-editor-surface.md) and [OpenCut retirement note](opencut-integration.md): workbench ownership and superseded [ADR 0001](adr/0001-opencut-presentation-boundary.md).
 - [FFmpeg integration](ffmpeg-skill-integration.md): coding-agent skill versus in-app tools.
 - [Legacy metadata](architecture/ai-project-domain.md): compatibility with earlier projects.
 - [Contributing](../CONTRIBUTING.md) and [agent guide](../AGENTS.md): development requirements.

@@ -363,7 +363,7 @@
 }
 
 /* Live desktop host fits below the application chrome and beside the agent. */
-.os-ws-tabpanel > .oc-editor-host { flex: 1; min-width: 0; }
+.os-ws-tabpanel > .os-editor-workbench { flex: 1; min-width: 0; }
 .os-ws-live-natural, .os-ws-live-stage, .os-ws-node__viewport > .video-canvas {
   width: 100%;
   height: 100%;
@@ -372,20 +372,20 @@
   overflow: hidden;
 }
 .os-ws-node { height: 100%; }
-.os-ws-shell .oc-editor-header__brand,
-.os-ws-shell .oc-editor-header__project { display: none; }
-.os-ws-shell .oc-editor-host__header { justify-content: flex-end; }
-.os-ws-shell .oc-editor-host__header > * { font-size: var(--os-font-size-xs); }
-.os-ws-shell .oc-editor-host { background: var(--os-ui-canvas); }
-.os-ws-shell .oc-editor-host--shorts {
+.os-ws-shell .os-editor-header__brand,
+.os-ws-shell .os-editor-header__project { display: none; }
+.os-ws-shell .os-editor-workbench__header { justify-content: flex-end; }
+.os-ws-shell .os-editor-workbench__header > * { font-size: var(--os-font-size-xs); }
+.os-ws-shell .os-editor-workbench { background: var(--os-ui-canvas); }
+.os-ws-shell .os-editor-workbench--shorts {
   display: grid;
   grid-template-areas: "header" "program";
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 42px minmax(0, 1fr);
   overflow: hidden;
 }
-.os-ws-shell .oc-editor-host--shorts > .oc-editor-host__inspector,
-.os-ws-shell .oc-editor-host--shorts > .oc-editor-host__timeline { display: none; }
+.os-ws-shell .os-editor-workbench--shorts > .os-editor-workbench__inspector,
+.os-ws-shell .os-editor-workbench--shorts > .os-editor-workbench__timeline { display: none; }
 .live-workspace-timeline > .timeline-canvas { height: 100%; }
 .os-ws-shell .canvas-library { gap: 8px; padding: 10px 8px; }
 .os-ws-shell .canvas-stage > .video-canvas__toolbar,

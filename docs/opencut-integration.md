@@ -1,29 +1,24 @@
-# OpenCut presentation integration
+# OpenScene-owned editor presentation (OpenCut retirement)
 
-OpenScene uses the MIT-licensed [Theorvane/OpenCut](https://github.com/Theorvane/OpenCut) fork at `external/opencut` as a pinned Git submodule. Initialize it with `git submodule update --init external/opencut`. Pins advance through reviewed fork changes; upstream updates are not automatic.
+OpenScene previously imported editor presentation components from the pinned `external/opencut` Git submodule (formerly pinned at `56fd309f648b129db3348728ba90a825cbaebc04`). The `external/opencut` submodule, remote fork dependency, `tsconfig.web.json` external include, and archive verification steps have been removed; OpenScene owns and maintains its workbench presentation modules under `src/renderer/src/editor/workbench/`.
 
-## Ownership
+Because those workbench modules replaced and adapted presentation interfaces and layout patterns previously hosted from the MIT-licensed OpenCut component boundary, OpenScene retains the OpenCut copyright and MIT permission notice in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and packages the local tracked [resources/licenses/OpenCut-LICENSE.txt](../resources/licenses/OpenCut-LICENSE.txt) as `licenses/OpenCut-LICENSE.txt`.
+
+See [ADR 0002: Replace pinned OpenCut presentation with an OpenScene-owned editor surface](adr/0002-openscene-owned-editor-surface.md) (which supersedes [ADR 0001](adr/0001-opencut-presentation-boundary.md)) and [shared project architecture](architecture/editor-project.md).
+
+## Current Ownership
 
 | Responsibility | Owner |
 | --- | --- |
-| Imported editor workspace, header, tool rail, media list and edit-point presentation | Pinned OpenCut components. |
-| Project identity, timeline state, graph, processing and editing decisions | OpenScene controller and shared core. |
+| Editor workbench shell, tool rail, media library, edit-point navigation, accessible timing commit fields, and native playhead scrubber | OpenScene (`src/renderer/src/editor/workbench/`). |
+| Project identity, timeline state, graph, processing and editing decisions | OpenScene controller (`useTimelineEditor`) and shared core (`src/shared/`). |
 | Canvas library, blocks, node layout and workflow application | OpenScene UI and shared rules. |
-| Local files, credentials, FFmpeg, transcription and agent tools | OpenScene main process. |
-| Mobile interface and native export | Mobile host over shared editing rules. |
-
-Adapters in `src/renderer/src/editor/` supply live panels, state and callbacks. Imported `EditorWorkspace`, `EditorHeader`, `EditorToolRail`, `MediaLibrary` and `EditPointNavigation` components do not become another authority for the desktop project. OpenCut's standalone web route has its own browser session; that session and WebM behavior are not OpenScene project state or export capabilities.
+| Local files, credentials, FFmpeg, transcription and agent tools | OpenScene main process (`src/main/`). |
 
 ## Editing surfaces
 
-Timeline combines the hosted workbench with OpenScene's media dock, Program Monitor, Inspector, timeline, splitters and panel preferences. Project/View/Appearance controls and Windows custom menus route to existing host actions. OpenScene theme tokens style the whole interface.
+Timeline combines `EditorWorkbenchShell` with OpenScene's left dock (`EditorToolRail` + `EditorMediaLibrary`), Program Monitor, Inspector (`TimingCommitField` + `Playhead (s)` jump), and multitrack `TimelineCanvas` (`PlayheadScrubber` + `EditorEditPointNavigation`). OpenScene theme tokens style the entire interface.
 
-Canvas switches the central workspace to OpenScene's graph. Its catalog, templates, settings, source snapshots, node coordinates and evaluation belong to the shared core. Applying a graph updates the same timeline used by the hosted editor and FFmpeg export.
+Canvas switches the central workspace to OpenScene's node graph. Applying a graph updates the same authoritative timeline used by preview and FFmpeg export.
 
-Agent tools save current project edits before execution and notify the host after mutations. They operate on shared timeline/graph data without OpenCut browser storage or Electron internals. Filmstrips and waveforms use validated `video-tool-asset:` URLs, never exposed filesystem paths.
-
-## Development
-
-Keep the submodule initialized before root typecheck, tests and build; renderer TypeScript includes imported presentation components. Update the fork through its own review before advancing the OpenScene pin. Preserve main/preload/renderer isolation and mobile parity for editing rules. A newer presentation pin does not by itself migrate the project model or introduce another render engine.
-
-See the [architecture decision](adr/0001-opencut-presentation-boundary.md) and [shared project model](architecture/editor-project.md).
+Agent tools save pending project edits before execution and notify the host after mutations. Filmstrips and waveforms use validated `video-tool-asset:` URLs, never exposed filesystem paths.

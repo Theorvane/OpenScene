@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-import { MediaLibrary, type MediaLibraryAsset } from '../../../../external/opencut/apps/web/src/components/editor/media-library';
+import { EditorMediaLibrary, type MediaLibraryAsset } from './workbench/EditorMediaLibrary';
 import { formatBytes, formatDuration } from '../format';
 import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFiltersActive, mediaLibraryView, MEDIA_LIBRARY_SORTS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
 import type { MediaAsset } from '../../../shared/timelineTypes';
@@ -39,7 +39,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange }: AssetBinP
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
-  return <MediaLibrary
+  return <EditorMediaLibrary
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}
