@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
 import { formatDuration } from '../format';
-import { EditPointNavigation } from '../../../../external/opencut/apps/web/src/components/editor/edit-point-navigation';
+import { EditorEditPointNavigation } from './workbench/EditorEditPointNavigation';
+import { PlayheadScrubber } from './workbench/PlayheadScrubber';
 import { buildTimelineView, clientXToTimelineMs } from './editorTimelineView';
 import { buildRulerTicks } from './timelineRulerTicks';
 import { useClipThumbnails } from './clipThumbnails';
 import { useClipWaveform } from './clipWaveform';
 import type { ThumbnailClip } from '../../../shared/clipThumbnails';
 import { clipDurationMs, playheadForClipSelection } from '../../../shared/timelineClipGeometry';
+import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { nextVisualBoundaryMs, previousVisualBoundaryMs } from '../../../shared/timelinePlayback';
 import { snapTimelinePosition } from '../../../shared/timelineSnapping';
 import {
@@ -281,6 +283,7 @@ function ClipWaveform({
 export function TimelineCanvas({ editor, id, showHistoryControls = true }: TimelineCanvasProps): ReactElement {
   const project = editor.project;
   const view = project === null ? null : buildTimelineView(project.timeline, project.assets);
+  const scrubberDurationMs = project === null ? 0 : timelineDurationMs(project.timeline);
   const playheadPercent = view === null ? 0 : (editor.playheadMs / view.durationMs) * 100;
 
   // UI/UX Enhancements: Zoom level, Track Mute/Solo/Lock, and active tool selection
@@ -550,11 +553,13 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   };
 
   const onRulerPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (editor.isBusy) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     scrubRuler(event);
   };
 
   const onRulerPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (editor.isBusy) return;
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     scrubRuler(event);
   };
@@ -836,9 +841,17 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
           </div>
         </div>
 
-        {/* Right cluster: edit-point navigation, snapping, and zoom */}
+        {/* Right cluster: accessible playhead scrubber, edit-point navigation, snapping, and zoom */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-          <EditPointNavigation disabled={project === null} onPrevious={() => stepToEditPoint('previous')} onNext={() => stepToEditPoint('next')} />
+          <PlayheadScrubber
+            playheadMs={editor.playheadMs}
+            durationMs={scrubberDurationMs}
+            disabled={editor.isBusy || project === null}
+            formatTime={formatDuration}
+            onSeek={editor.setPlayheadMs}
+          />
+          <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
+          <EditorEditPointNavigation disabled={project === null || editor.isBusy} onPrevious={() => stepToEditPoint('previous')} onNext={() => stepToEditPoint('next')} />
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
           <button
             type="button"
@@ -954,20 +967,14 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
               </strong>
 
               {/* Scale cell: same width and left edge as the track lanes; ticks and
-                  labels are real times chosen adaptively from the pixel density. */}
+                  labels are real times chosen adaptively from the pixel density.
+                  Pointer-only visual scrub surface — semantic slider semantics live on PlayheadScrubber. */}
               <div
                 ref={rulerScaleRef}
                 onPointerDown={onRulerPointerDown}
                 onPointerMove={onRulerPointerMove}
-                role="slider"
-                aria-label="Timeline playhead position"
-                aria-valuemin={0}
-                aria-valuemax={view.durationMs}
-                aria-valuenow={editor.playheadMs}
-                aria-valuetext={`Playhead at ${formatDuration(editor.playheadMs)}`}
-                tabIndex={-1}
                 style={{
-                  cursor: 'ew-resize',
+                  cursor: editor.isBusy ? 'not-allowed' : 'ew-resize',
                   position: 'relative',
                   minWidth: 0,
                   // Visible so the scrub dot can hang below the ruler and meet

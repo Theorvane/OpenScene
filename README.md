@@ -54,7 +54,7 @@ Connect a supported chat provider in Settings or configure a local Ollama model.
 
 ## Run from source
 
-Use Node.js 22 or newer and initialize the pinned OpenCut submodule.
+Use Node.js 22 or newer and initialize the pinned skill submodules (`external/ffmpeg-skill` and `external/autoclip`).
 
 ```sh
 git -c core.autocrlf=false submodule update --init --recursive
@@ -64,7 +64,7 @@ npm run dev
 
 FFmpeg is required for desktop export and source analysis. The Windows setup executable installs it through WinGet when no existing copy is found. Other packages and source builds use `ffmpeg` on `PATH` or an absolute `VIDEO_TOOL_FFMPEG_PATH`.
 
-Keep the pinned skill submodule's original line endings when initializing on Windows; its manifest verifies exact bytes. The command above initializes both OpenCut and the FFmpeg skill without CRLF conversion.
+Keep the pinned skill submodule's original line endings when initializing on Windows; its manifest verifies exact bytes. The command above initializes the pinned submodules without CRLF conversion.
 
 For local transcription, explicitly run `npm run setup:transcription`. This downloads pinned whisper.cpp binaries and a model into ignored local storage and verifies checksums. See [.env.example](.env.example) for runtime settings.
 
@@ -94,6 +94,6 @@ Earlier projects retain their assets, timelines and legacy metadata. The current
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md), [editor design](DESIGN.md), [shared project architecture](docs/architecture/editor-project.md), [OpenCut integration](docs/opencut-integration.md), and [FFmpeg integration](docs/ffmpeg-skill-integration.md).
+Start with the [documentation index](docs/README.md), [editor design](DESIGN.md), [shared project architecture](docs/architecture/editor-project.md), [OpenScene-owned editor surface ADR](docs/adr/0002-openscene-owned-editor-surface.md), and [FFmpeg integration](docs/ffmpeg-skill-integration.md).
 
-OpenScene and its pinned OpenCut source use MIT licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).
+OpenScene uses the MIT License. See [third-party notices](THIRD_PARTY_NOTICES.md).

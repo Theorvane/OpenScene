@@ -23,20 +23,7 @@ OpenScene is used as the application base under the MIT License.
 - Pinned source: see `UPSTREAM_PINS.md`
 - License text: `LICENSE`
 
-No source from CutAgent, Weave, AutoVio, Velorn, Milimo Video, ComfyUI, Wan, whisper.cpp or LTX-Video has been copied into this repository.
-
-## OpenCut editor source
-
-OpenScene compiles editor components from the pinned OpenCut submodule into its desktop renderer.
-
-- Upstream project: https://github.com/OpenCut-app/OpenCut
-- Maintained fork: https://github.com/Theorvane/OpenCut
-- Copyright: 2026 OpenCut
-- License: MIT
-- Pinned source and full license text: `external/opencut/LICENSE`
-- Desktop package license text: `licenses/OpenCut-LICENSE.txt`
-
-Keep the OpenCut copyright and MIT permission notice with redistributed copies of the desktop app. The packaged `THIRD_PARTY_NOTICES.md` and license text are included as resources.
+No source from OpenCut, CutAgent, Weave, AutoVio, Velorn, Milimo Video, ComfyUI, Wan, whisper.cpp or LTX-Video is compiled into or distributed with this repository. The former `external/opencut` submodule was removed and replaced with OpenScene-owned workbench presentation components in `src/renderer/src/editor/workbench/` (see `docs/adr/0002-openscene-owned-editor-surface.md`).
 
 ## Direct JavaScript dependencies
 

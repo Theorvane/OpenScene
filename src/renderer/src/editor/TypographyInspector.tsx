@@ -109,8 +109,8 @@ export function TypographyInspector({ editor }: { readonly editor: TimelineEdito
             onChange={event => editor.editTitle(title.id, { positionX: Number(event.currentTarget.value) })} /></PropertyRow>
           <PropertyRow label="Position Y"><input className="property-number-input" type="number" aria-label="Title position Y" value={title.positionY}
             onChange={event => editor.editTitle(title.id, { positionY: Number(event.currentTarget.value) })} /></PropertyRow>
-          <PropertyRow label="Start (s)"><TimingInput label="Title start in seconds" valueMs={title.timelineStartMs} onCommit={ms => editor.editTitle(title.id, { timelineStartMs: ms })} /></PropertyRow>
-          <PropertyRow label="End (s)"><TimingInput label="Title end in seconds" valueMs={title.timelineEndMs} onCommit={ms => editor.editTitle(title.id, { timelineEndMs: ms })} /></PropertyRow>
+          <PropertyRow label="Start (s)"><TimingInput key={`title-start-${title.id}`} resetKey={title.id} disabled={editor.isBusy} label="Title start in seconds" valueMs={title.timelineStartMs} onCommit={ms => editor.editTitle(title.id, { timelineStartMs: ms })} /></PropertyRow>
+          <PropertyRow label="End (s)"><TimingInput key={`title-end-${title.id}`} resetKey={title.id} disabled={editor.isBusy} label="Title end in seconds" valueMs={title.timelineEndMs} onCommit={ms => editor.editTitle(title.id, { timelineEndMs: ms })} /></PropertyRow>
         </PropertyGroup>
         <Button className="inspector-action caption-style-apply" disabled={automaticCount === 0} onClick={() => editor.applyTitleStyleToAutomaticCaptions(title.id)}>
           Apply appearance to {automaticCount} automatic caption{automaticCount === 1 ? '' : 's'}

@@ -289,7 +289,7 @@ const heldInputs = () => {
   return [...held];
 };
 async function saveThroughUi() {
-  const button = await pointFor('.oc-editor-host__save');
+  const button = await pointFor('.os-editor-workbench__save, [data-testid="workspace-save-btn"]');
   if (!button) {
     evidence.scenarios.push({ kind: 'explicit-save', required: false, at: performance.now() });
     return;
