@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactElement } from 'react';
 
 export type TimingCommitFieldProps = {
   readonly label: string;
@@ -10,14 +10,16 @@ export type TimingCommitFieldProps = {
   readonly onCommit: (ms: number) => void;
 };
 
+const OUTSIDE_GESTURE_EVENTS = ['focusin', 'pointerdown', 'mousedown', 'click', 'keydown'] as const;
+
 function formatSecondsFromMs(ms: number): string {
   return (ms / 1000).toFixed(3);
 }
 
 /**
  * Accessible seconds input with explicit Apply commit button and committed-value readout.
- * Deduplicates gesture-paired commits (blur -> Apply, Enter -> blur) without blocking retries
- * when the host rejects a requested timing edit.
+ * Deduplicates gesture-paired commits (paired blur -> Apply, Enter -> blur) without swallowing
+ * subsequent independent Apply retries when the host rejects a requested timing edit.
  */
 export function TimingCommitField({
   label,
@@ -41,14 +43,71 @@ export function TimingCommitField({
   const formattedCommitted = formatSecondsFromMs(committedMs);
 
   const [draft, setDraft] = useState(formattedCommitted);
+  const applyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pointerDownOnApplyRef = useRef(false);
   const blurCommittedMsRef = useRef<number | null>(null);
   const enterCommittedMsRef = useRef<number | null>(null);
+  const detachOutsideListenersRef = useRef<(() => void) | null>(null);
+
+  const detachOutsideListeners = useCallback((): void => {
+    detachOutsideListenersRef.current?.();
+    detachOutsideListenersRef.current = null;
+  }, []);
+
+  const clearBlurGesture = useCallback((): void => {
+    blurCommittedMsRef.current = null;
+    pointerDownOnApplyRef.current = false;
+    detachOutsideListeners();
+  }, [detachOutsideListeners]);
+
+  const clearAllGestureRefs = useCallback((): void => {
+    clearBlurGesture();
+    enterCommittedMsRef.current = null;
+  }, [clearBlurGesture]);
+
+  const armBlurCommittedGesture = useCallback((committedDraftMs: number): void => {
+    detachOutsideListeners();
+    blurCommittedMsRef.current = committedDraftMs;
+
+    const onDocumentCapture = (event: Event): void => {
+      const applyButton = applyButtonRef.current;
+      const target = event.target;
+      const isInsideApply = applyButton !== null && target instanceof Node && applyButton.contains(target);
+
+      if (event.type === 'keydown') {
+        clearBlurGesture();
+        return;
+      }
+
+      if (event.type === 'focusin') {
+        if (isInsideApply && pointerDownOnApplyRef.current) return;
+        clearBlurGesture();
+        return;
+      }
+
+      if (!isInsideApply) {
+        clearBlurGesture();
+      }
+    };
+
+    for (const eventName of OUTSIDE_GESTURE_EVENTS) {
+      document.addEventListener(eventName, onDocumentCapture, true);
+    }
+    detachOutsideListenersRef.current = () => {
+      for (const eventName of OUTSIDE_GESTURE_EVENTS) {
+        document.removeEventListener(eventName, onDocumentCapture, true);
+      }
+    };
+  }, [clearBlurGesture, detachOutsideListeners]);
+
+  useEffect(() => () => {
+    detachOutsideListeners();
+  }, [detachOutsideListeners]);
 
   useEffect(() => {
     setDraft(formattedCommitted);
-    blurCommittedMsRef.current = null;
-    enterCommittedMsRef.current = null;
-  }, [committedMs, formattedCommitted, resetKey]);
+    clearAllGestureRefs();
+  }, [clearAllGestureRefs, committedMs, formattedCommitted, resetKey]);
 
   const parseDraftMs = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -61,15 +120,10 @@ export function TimingCommitField({
   const clampedDraftMs = parseDraftMs(draft);
   const canApply = !disabled && clampedDraftMs !== null && clampedDraftMs !== committedMs;
 
-  const clearGestureRefs = (): void => {
-    blurCommittedMsRef.current = null;
-    enterCommittedMsRef.current = null;
-  };
-
   const handleApply = (): void => {
     if (disabled) return;
     const blurCommittedMs = blurCommittedMsRef.current;
-    clearGestureRefs();
+    clearAllGestureRefs();
     if (clampedDraftMs === null) return;
     if (clampedDraftMs === committedMs) {
       setDraft(formattedCommitted);
@@ -82,18 +136,35 @@ export function TimingCommitField({
     onCommit(clampedDraftMs);
   };
 
-  const handleBlur = (): void => {
+  const handleBlur = (event: FocusEvent<HTMLInputElement>): void => {
     if (disabled) return;
     if (enterCommittedMsRef.current !== null) {
       enterCommittedMsRef.current = null;
+      pointerDownOnApplyRef.current = false;
       return;
     }
-    if (clampedDraftMs === null) return;
+    if (clampedDraftMs === null) {
+      clearBlurGesture();
+      return;
+    }
     if (clampedDraftMs === committedMs) {
+      clearBlurGesture();
       setDraft(formattedCommitted);
       return;
     }
-    blurCommittedMsRef.current = clampedDraftMs;
+
+    const relatedTarget = event.relatedTarget;
+    const isPairedPointerApplyBlur =
+      relatedTarget !== null
+        ? pointerDownOnApplyRef.current && relatedTarget === applyButtonRef.current
+        : true;
+
+    if (isPairedPointerApplyBlur) {
+      armBlurCommittedGesture(clampedDraftMs);
+    } else {
+      clearBlurGesture();
+    }
+
     setDraft(formatSecondsFromMs(clampedDraftMs));
     onCommit(clampedDraftMs);
   };
@@ -102,7 +173,7 @@ export function TimingCommitField({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      clearGestureRefs();
+      clearAllGestureRefs();
       setDraft(formattedCommitted);
       return;
     }
@@ -110,10 +181,11 @@ export function TimingCommitField({
       event.preventDefault();
       if (disabled || clampedDraftMs === null) return;
       if (clampedDraftMs === committedMs) {
+        clearAllGestureRefs();
         setDraft(formattedCommitted);
         return;
       }
-      blurCommittedMsRef.current = null;
+      clearBlurGesture();
       enterCommittedMsRef.current = clampedDraftMs;
       setDraft(formatSecondsFromMs(clampedDraftMs));
       onCommit(clampedDraftMs);
@@ -132,19 +204,27 @@ export function TimingCommitField({
         step={0.001}
         disabled={disabled}
         value={draft}
-        onFocus={clearGestureRefs}
+        onFocus={clearAllGestureRefs}
         onChange={(event) => {
-          clearGestureRefs();
+          clearAllGestureRefs();
           setDraft(event.currentTarget.value);
         }}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
       />
       <button
+        ref={applyButtonRef}
         type="button"
         className="os-timing-commit__apply"
         aria-label={`Apply ${label}`}
         disabled={!canApply}
+        onPointerDown={() => {
+          if (!disabled) pointerDownOnApplyRef.current = true;
+        }}
+        onMouseDown={() => {
+          if (!disabled) pointerDownOnApplyRef.current = true;
+        }}
+        onBlur={clearBlurGesture}
         onClick={handleApply}
       >
         Apply

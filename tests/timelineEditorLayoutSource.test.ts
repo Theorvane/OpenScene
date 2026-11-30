@@ -224,5 +224,9 @@ describe('timeline editor layout source contract', () => {
     }
 
     expect(matches).toEqual([]);
+
+    const electronBuilderConfig = await readFile(join(REPO_ROOT, 'electron-builder.yml'), 'utf8');
+    expect(electronBuilderConfig).toContain('from: resources/licenses/OpenCut-LICENSE.txt');
+    expect(electronBuilderConfig).toContain('to: licenses/OpenCut-LICENSE.txt');
   });
 });

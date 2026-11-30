@@ -531,40 +531,150 @@ describe('OpenScene-owned accessible editor presentation', () => {
     try {
       const renderField = (props: Partial<TimingCommitFieldPropsLike> = {}) => {
         act(() => {
-          fieldRoot.render(createElement(TimingCommitField, {
-            label: 'Test timing',
-            valueMs: 1_000,
-            minMs: 500,
-            maxMs: 4_000,
-            onCommit,
-            ...props
-          }));
+          fieldRoot.render(createElement(
+            'div',
+            null,
+            createElement(TimingCommitField, {
+              label: 'Test timing',
+              valueMs: 1_000,
+              minMs: 500,
+              maxMs: 4_000,
+              onCommit,
+              ...props
+            }),
+            createElement('button', { type: 'button', 'data-testid': 'unrelated-button' }, 'Other action')
+          ));
         });
       };
 
       renderField();
       const input = fieldHost.querySelector<HTMLInputElement>('input[aria-label="Test timing"]')!;
       const apply = fieldHost.querySelector<HTMLButtonElement>('button[aria-label="Apply Test timing"]')!;
+      const otherButton = fieldHost.querySelector<HTMLButtonElement>('[data-testid="unrelated-button"]')!;
 
-      // Blur + Apply invokes onCommit once; host leaves valueMs at 1000 (rejection).
+      // A. Paired pointer click on Apply (pointerdown/mousedown -> blur(relatedTarget=apply) -> click)
+      // commits once; subsequent explicit Apply click after host rejection retries (count = 2).
       act(() => {
         input.focus();
         setInputValue(input, '3.000');
+      });
+      act(() => {
+        apply.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: apply }));
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenLastCalledWith(3_000);
+      expect(apply.disabled).toBe(false);
+      act(() => {
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(2);
+      expect(onCommit).toHaveBeenLastCalledWith(3_000);
+
+      // B. Synthetic blur(relatedTarget=null) immediately followed by Apply click commits once;
+      // subsequent explicit Apply click after host rejection retries (count = 2).
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.800');
       });
       act(() => {
         input.blur();
         apply.click();
       });
       expect(onCommit).toHaveBeenCalledTimes(1);
-      expect(onCommit).toHaveBeenLastCalledWith(3_000);
+      expect(onCommit).toHaveBeenLastCalledWith(2_800);
       expect(apply.disabled).toBe(false);
-
-      // Subsequent explicit Apply click retries (never silently inert).
       act(() => {
         apply.click();
       });
       expect(onCommit).toHaveBeenCalledTimes(2);
-      expect(onCommit).toHaveBeenLastCalledWith(3_000);
+      expect(onCommit).toHaveBeenLastCalledWith(2_800);
+
+      // C. Reviewer repro 1: blur to an unrelated button (explicit relatedTarget) after host
+      // rejection must NOT swallow the next Apply click (count immediately becomes 2).
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.000');
+      });
+      act(() => {
+        otherButton.focus();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenLastCalledWith(2_000);
+      act(() => {
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(2);
+      expect(onCommit).toHaveBeenLastCalledWith(2_000);
+
+      // D. Reviewer repro 2: synthetic blur (relatedTarget=null) -> interact with unrelated button
+      // -> click Apply must NOT swallow the independent Apply retry (count immediately becomes 2).
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.400');
+      });
+      act(() => {
+        input.blur();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenLastCalledWith(2_400);
+      act(() => {
+        otherButton.click();
+      });
+      act(() => {
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(2);
+      expect(onCommit).toHaveBeenLastCalledWith(2_400);
+
+      // E. Keyboard Tab from input to Apply button (no pointerdown on Apply) after host rejection:
+      // explicit Apply activation retries immediately (count = 2) in both real relatedTarget and
+      // synthetic blur+focus sequences.
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.600');
+      });
+      act(() => {
+        apply.focus();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      act(() => {
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(2);
+
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.700');
+      });
+      act(() => {
+        input.blur();
+        apply.focus();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      act(() => {
+        apply.click();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(2);
+
+      // F. Enter immediately followed by blur commits at most once.
+      onCommit.mockClear();
+      act(() => {
+        input.focus();
+        setInputValue(input, '2.900');
+      });
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        input.blur();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenLastCalledWith(2_900);
 
       // Finite clamping to maxMs (4000ms).
       onCommit.mockClear();

@@ -23,7 +23,22 @@ OpenScene is used as the application base under the MIT License.
 - Pinned source: see `UPSTREAM_PINS.md`
 - License text: `LICENSE`
 
-No source from OpenCut, CutAgent, Weave, AutoVio, Velorn, Milimo Video, ComfyUI, Wan, whisper.cpp or LTX-Video is compiled into or distributed with this repository. The former `external/opencut` submodule was removed and replaced with OpenScene-owned workbench presentation components in `src/renderer/src/editor/workbench/` (see `docs/adr/0002-openscene-owned-editor-surface.md`).
+No source from CutAgent, Weave, AutoVio, Velorn, Milimo Video, ComfyUI, Wan, whisper.cpp or LTX-Video has been copied into this repository.
+
+## OpenCut presentation attribution (MIT notice retained)
+
+OpenScene previously compiled editor presentation components from a pinned `external/opencut` Git submodule. The `external/opencut` submodule, remote fork dependency, TypeScript external include, and submodule archive steps have been removed; OpenScene now owns and maintains its workbench presentation modules directly under `src/renderer/src/editor/workbench/` (see `docs/adr/0002-openscene-owned-editor-surface.md`).
+
+Because those workbench modules (`EditorWorkbenchShell`, `EditorToolRail`, `EditorMediaLibrary`, `EditorEditPointNavigation`, `editorWorkbenchLayout.css`) replaced and adapted presentation interfaces and layout patterns previously hosted across the MIT-licensed OpenCut component boundary, OpenScene retains the OpenCut copyright and MIT permission notice in this inventory and in packaged builds:
+
+- Upstream project: https://github.com/OpenCut-app/OpenCut
+- Former pinned revision: `56fd309f648b129db3348728ba90a825cbaebc04`
+- Copyright: 2026 OpenCut
+- License: MIT
+- Tracked repository license text: `resources/licenses/OpenCut-LICENSE.txt`
+- Desktop package license text: `licenses/OpenCut-LICENSE.txt`
+
+Keep the OpenCut copyright and MIT permission notice with redistributed copies of the desktop app. The packaged `THIRD_PARTY_NOTICES.md` and `licenses/OpenCut-LICENSE.txt` are included as resources.
 
 ## Direct JavaScript dependencies
 
