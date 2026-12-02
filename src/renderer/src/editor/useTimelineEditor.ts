@@ -70,6 +70,7 @@ export function useTimelineEditor() {
   const projectRef = useRef<LocalProjectSnapshot | null>(null);
   const projectGenerationRef = useRef(0);
   const projectLoadEpochRef = useRef(0);
+  const projectOpenRequestRef = useRef(0);
   const manualSaveRef = useRef<object | null>(null);
   // Update request ownership synchronously, including edits batched before render.
   const setProject: typeof setProjectState = useCallback((update) => {
@@ -204,8 +205,24 @@ export function useTimelineEditor() {
     }
   }, []);
 
-  const openProject = useCallback(async (projectId: string): Promise<boolean> => {
-    const response = await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.');
+  const openProject = useCallback(async (projectId: string, guard?: { readonly isCurrent: () => boolean }): Promise<boolean> => {
+    const request = ++projectOpenRequestRef.current;
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const current = (): boolean => guard === undefined || (request === projectOpenRequestRef.current &&
+      generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current && guard.isCurrent());
+    // Requested-shorts navigation must not install a reply over another project,
+    // request or local edit. Existing callers keep their established behavior.
+    const guardedOpen = async () => {
+      setIsBusy(true);
+      try { return await window.videoTool.openProject({ projectId }); }
+      catch { if (current()) setStatusMessage({ tone: 'danger', text: 'The project could not be opened.' }); return null; }
+      finally { if (request === projectOpenRequestRef.current) setIsBusy(false); }
+    };
+    const response = guard === undefined
+      ? await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.')
+      : await guardedOpen();
+    if (!current()) return false;
     if (response === null) return false;
     if (response.ok) {
       setLoadedProject(response.value);
@@ -218,6 +235,23 @@ export function useTimelineEditor() {
     setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
     return false;
   }, [invokeWhileBusy, setLoadedProject]);
+
+  // Capture before any prerequisite IPC (for example refreshing the project
+  // inventory). A late refresh must not bless a newer dirty revision as safe.
+  const prepareProjectNavigation = useCallback(() => {
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const request = projectOpenRequestRef.current;
+    const ownsState = (): boolean => generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current;
+    const isCurrent = (): boolean => ownsState() && request === projectOpenRequestRef.current;
+    return {
+      isCurrent,
+      openProject: (projectId: string, isActive: () => boolean): Promise<boolean> => {
+        if (!isCurrent() || !isActive()) return Promise.resolve(false);
+        return openProject(projectId, { isCurrent: () => ownsState() && isActive() });
+      }
+    };
+  }, [openProject]);
 
   const createProjectForImport = useCallback(async (name = newProjectName): Promise<LocalProjectSnapshot | null> => {
     const response = await invokeWhileBusy(() => window.videoTool.createProject({ name }), 'The project could not be created.');
@@ -873,7 +907,7 @@ export function useTimelineEditor() {
       (timeline) => connectVideoClips(timeline, fromId, toId),
       'Connected clips. The video track now plays continuously in the new order.'
     ),
-    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, createProject, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
+    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
