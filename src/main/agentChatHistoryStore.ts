@@ -25,6 +25,7 @@ type PersistedHistoryFile = {
 
 export type RecordAgentChatInput = {
   readonly projectId: string;
+  readonly chatTab?: AgentChatStoredConversation['chatTab'];
   readonly conversationId: string;
   readonly messages: readonly AgentChatDisplayMessage[];
 };
@@ -54,8 +55,10 @@ export class AgentChatHistoryStore {
     return this.enqueue(input.projectId, async (directory) => {
       const conversations = await readHistoryFile(directory);
       const existing = conversations.find((conversation) => conversation.id === conversationId);
+      const chatTab = existing?.chatTab ?? input.chatTab;
       const updated: AgentChatStoredConversation = {
         id: conversationId,
+        ...(chatTab === 'original' || chatTab === 'edit' ? { chatTab } : {}),
         title,
         createdAt: existing?.createdAt ?? timestamp,
         updatedAt: timestamp,
@@ -80,6 +83,7 @@ export class AgentChatHistoryStore {
         for (const conversation of conversations) {
           entries.push({
             projectId: summary.id,
+            ...(conversation.chatTab === undefined ? {} : { chatTab: conversation.chatTab }),
             projectName: summary.name,
             conversationId: conversation.id,
             title: conversation.title,
@@ -141,7 +145,8 @@ function sanitizeMessages(messages: readonly AgentChatDisplayMessage[]): readonl
       id: `msg-${index}`,
       role: message.role,
       text: message.text,
-      ...(message.toolName === undefined ? {} : { toolName: message.toolName })
+      ...(message.toolName === undefined ? {} : { toolName: message.toolName }),
+      ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs })
     }));
 }
 
@@ -190,11 +195,14 @@ function parseConversation(value: unknown): AgentChatStoredConversation | null {
       id: messageCandidate.id,
       role: messageCandidate.role as AgentChatMessageRole,
       text: messageCandidate.text,
-      ...(messageCandidate.toolName === undefined ? {} : { toolName: messageCandidate.toolName })
+      ...(messageCandidate.toolName === undefined ? {} : { toolName: messageCandidate.toolName }),
+      ...(typeof messageCandidate.durationMs === 'number' && Number.isSafeInteger(messageCandidate.durationMs) &&
+        messageCandidate.durationMs >= 0 ? { durationMs: messageCandidate.durationMs } : {})
     });
   }
   return {
     id: candidate.id,
+    ...(candidate.chatTab === 'original' || candidate.chatTab === 'edit' ? { chatTab: candidate.chatTab } : {}),
     title: candidate.title,
     createdAt: candidate.createdAt,
     updatedAt: candidate.updatedAt,

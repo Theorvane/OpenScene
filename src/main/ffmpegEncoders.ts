@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
+import { localProcesses } from './localProcesses';
 
 /** Bounded preparation subprocess; successful spawn settles only after process exit. */
 export function runFfmpegPreparationProbe(executablePath: string, args: readonly string[], timeoutMs = 5000): Promise<{ stdout: string; exitCode: number | null }> {
   return new Promise(resolve => {
     let child: ReturnType<typeof spawn>;
-    try { child = spawn(executablePath, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); }
+    try { child = localProcesses.launch(() => spawn(executablePath, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); }
     catch { resolve({ stdout: '', exitCode: null }); return; }
     let listing = '';
     let stopped = false;

@@ -9,16 +9,26 @@ import type { ShortsJob } from '../src/shared/shortsTypes';
 let App: import('react').ComponentType;
 
 vi.mock('../src/renderer/src/editor/useTimelineEditor', async importOriginal => { const mod = await importOriginal<{ useTimelineEditor: () => EditorProbe }>(); return { ...mod, useTimelineEditor: () => { editor = mod.useTimelineEditor(); return editor; } }; });
-vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) => createElement('div', {},
-  createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
-  createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'), sidebar, children) }));
+vi.mock('../src/renderer/src/AppShell', async () => {
+  const applicationMenuContextPath = '../src/renderer/src/ApplicationMenuContext';
+  const { ApplicationMenuProvider } = await import(applicationMenuContextPath);
+  const applicationMenuBarPath = '../src/renderer/src/ApplicationMenuBar';
+  const { ApplicationMenuBar } = await import(applicationMenuBarPath);
+  return {
+    AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) =>
+      createElement(ApplicationMenuProvider, { children: createElement('div', {},
+        createElement(ApplicationMenuBar, { editorActive: true, onProjects: () => {}, onSettings: () => {}, onToggleAssistant: () => {}, assistantVisible: false, canToggleAssistant: false }),
+        createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
+        createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'),
+        sidebar, children) })
+  };
+});
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
 vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 
-vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null }) }));
+vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: () => {} }));
-vi.mock('../src/renderer/src/editor/useEditorNativeMenuCommands', () => ({ useEditorNativeMenuCommands: () => {} }));
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetadataProbeHost: () => null }));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/InspectorPanel', () => ({ InspectorPanel: () => null }));
@@ -47,7 +57,7 @@ let root: Root;
 let node: HTMLDivElement;
 let jobs: ShortsJob[];
 let disk: Map<string, LocalProjectSnapshot>;
-let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
+let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'onTimelineMenuCommand' | 'updateTimelineMenuState' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 const fail = () => ({ ok: false as const, error: { code: 'STORAGE_FAILED', message: 'Fixture write failed' } });
 function button(text: string): HTMLButtonElement {
@@ -75,6 +85,8 @@ beforeEach(async () => {
     openProject: vi.fn(async ({ projectId }: { projectId: string }) => ok(disk.get(projectId)!)),
     saveTimeline: vi.fn(async ({ projectId, timeline }) => { const value = { ...disk.get(projectId)!, timeline }; disk.set(projectId, value); return ok(value); }),
     onProjectTimelineChanged: vi.fn(() => () => {}),
+    onTimelineMenuCommand: vi.fn(() => () => {}),
+    updateTimelineMenuState: vi.fn(),
     shortsStart: vi.fn(),
     shortsList: vi.fn(async ({ projectId }) => ok(jobs.filter(job => job.sourceProjectId === projectId))),
     shortsMaterialize: vi.fn(async ({ candidateIds }) => { jobs = [{ ...jobs[0]!, stage: 'completed', items: candidateIds.map((id: string) => ({ candidateId: id, resultProjectId: `r${id.slice(1)}`, status: 'ready' })) }]; return ok(jobs[0]); }),
@@ -110,8 +122,8 @@ describe('requested shorts in the actual mounted desktop host + shared timeline 
     act(() => editor.updateSelectedClipEffects({ positionX: 30 }));
     expect(editor.hasUnsavedTimeline).toBe(true);
     const edited = editor.project!.timeline;
-    await click('실행 취소'); expect(editor.project!.timeline).toEqual(before);
-    await click('다시 실행'); expect(editor.project!.timeline).toEqual(edited);
+    await click('Application menu'); await click('File'); await click('Undo'); expect(editor.project!.timeline).toEqual(before);
+    await click('Application menu'); await click('File'); await click('Redo'); expect(editor.project!.timeline).toEqual(edited);
     await click('원본 작업으로 돌아가기');
     expect(editor.project?.id).toBe('r1'); expect(bridge.saveTimeline).not.toHaveBeenCalled();
     await click('저장 후 이동'); expect(editor.project?.id).toBe('source');
@@ -142,8 +154,8 @@ describe('requested shorts in the actual mounted desktop host + shared timeline 
     act(() => editor.trimSelectedClip('right', -500));
     const baseline = editor.project!.timeline;
     act(() => editor.updateSelectedClipEffects({ positionX: 42 }));
-    await click('실행 취소'); expect(editor.project!.timeline).toEqual(baseline); expect(editor.hasUnsavedTimeline).toBe(true);
-    await click('다시 실행');
+    await click('Application menu'); await click('File'); await click('Undo'); expect(editor.project!.timeline).toEqual(baseline); expect(editor.hasUnsavedTimeline).toBe(true);
+    await click('Application menu'); await click('File'); await click('Redo');
     let title: string | null = null;
     act(() => { title = editor.addTitleAtPlayhead(); });
     expect(title).not.toBeNull(); act(() => editor.editTitle(title!, { text: 'Reviewed authored caption' }));

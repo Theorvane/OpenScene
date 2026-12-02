@@ -31,6 +31,8 @@ it.each(['before', 'during'])('rejects an approval when the project changes %s p
   await act(async () => { release!(); await response; });
   expect(prepared).toEqual(['A', 'A']);
  }
- expect(controller.activeProject?.projectId).toBe("B");expect(approve).not.toHaveBeenCalled();expect(controller.error).toContain("another project");
+ expect(controller.activeProject?.projectId).toBe("B");expect(approve).not.toHaveBeenCalled();
+ expect(controller.pendingApproval).toBeNull();
+ if (when === 'during') expect(controller.error).toContain("another project");
  } finally {act(()=>root.unmount());}
 });

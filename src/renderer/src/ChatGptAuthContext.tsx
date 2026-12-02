@@ -80,9 +80,8 @@ export function ChatGptAuthProvider({ children }: { readonly children: ReactNode
 
   const cancel = useCallback(async (): Promise<void> => {
     await window.videoTool.cancelChatGptOAuth();
-    setState('disconnected');
-    setDeviceAuthorization(undefined);
-  }, []);
+    await refresh();
+  }, [refresh]);
 
   const disconnect = useCallback(async (): Promise<void> => {
     const response = await window.videoTool.logoutChatGptOAuth();

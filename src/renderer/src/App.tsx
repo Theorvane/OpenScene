@@ -1,9 +1,14 @@
+import { useI18n } from './i18n';
+import { readActiveVideo, writeActiveVideo } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
 import { ProjectSidebar } from './ProjectSidebar';
+import { SidebarIcon } from './SidebarIcon';
+import { EditVersionTabs } from './EditVersionTabs';
+import { Button } from '../components/ui';
 import type { RequestedShortsContext } from './editor/RequestedShortsReview';
 import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
@@ -19,13 +24,66 @@ import { readFirstRunOnboardingCompletion, resetFirstRunOnboardingCompletion, wr
 import { closeProjectTab, openProjectTab, pruneProjectTabs, type ProjectTab } from './projectTabs';
 
 const [EDIT_WORKSPACE] = APP_WORKSPACES;
+const CLOSED_EDIT_TABS_KEY = 'openscene-closed-edit-version-tabs';
+
+function readClosedEditTabs(): readonly string[] {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(CLOSED_EDIT_TABS_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+const EDITOR_MODES = [
+  { view: 'shorts', label: '채팅' },
+  { view: 'timeline', label: '편집' },
+  { view: 'canvas', label: '노드' }
+] as const satisfies readonly { view: EditorViewMode; label: string }[];
 
 export function App(): ReactElement {
+  const { t } = useI18n();
   const editor = useTimelineEditor();
-  const [editorView, setEditorView] = useState<EditorViewMode>('shorts');
-  const [sourcePreview, setSourcePreview] = useState(false);
+  const [savedVideo] = useState(readActiveVideo);
+  const [restoringVideo, setRestoringVideo] = useState(savedVideo !== null);
+  const [editorView, setEditorView] = useState<EditorViewMode>(savedVideo?.view ?? 'shorts');
+  const projectId = editor.project?.id ?? null;
+  const [previewSelection, setPreviewSelection] = useState<{ projectId: string; source: boolean } | null>(null);
+  const reopenProject = useRef(editor.openProject);
+  reopenProject.current = editor.openProject;
+  useEffect(() => {
+    if (savedVideo === null) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      try {
+        await reopenProject.current(savedVideo.projectId, { isCurrent: () => active });
+      } finally {
+        if (active) setRestoringVideo(false);
+      }
+    });
+    return () => { active = false; };
+  }, [savedVideo]);
+  const currentPreview = previewSelection?.projectId === projectId ? previewSelection.source : undefined;
+  const sourcePreview = currentPreview === true;
+  const rootEditId = editor.project?.editVersion?.rootProjectId ?? projectId;
+  useEffect(() => {
+    if (!restoringVideo) writeActiveVideo(projectId === null ? null : { projectId, source: false, view: editorView });
+  }, [restoringVideo, projectId, editorView]);
+  const setSourcePreview = useCallback((source: boolean) => {
+    setPreviewSelection(projectId !== null ? { projectId, source } : null);
+  }, [projectId]);
+  const [closedEditTabs, setClosedEditTabs] = useState(readClosedEditTabs);
+  const editTabNavigation = useRef(false);
+  const [editTabPending, setEditTabPending] = useState(false);
   const [navigationError, setNavigationError] = useState('');
-  useEffect(() => setSourcePreview(false), [editor.project?.id]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CLOSED_EDIT_TABS_KEY, JSON.stringify(closedEditTabs));
+    } catch {
+      // Tab visibility remains usable when local storage is unavailable.
+    }
+  }, [closedEditTabs]);
   const projectPickerPending = useRef(false);
   const [activePageId, setActivePageId] = useState<AppPageId>(() => getDefaultAppPageId());
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<AppWorkspaceId>(() => getDefaultAppWorkspaceId());
@@ -49,6 +107,7 @@ export function App(): ReactElement {
 
     return {
       projectId: editor.project.id,
+      chatTab: 'edit',
       name: editor.project.name,
       assetCount: editor.project.assets.length,
       trackCount: editor.project.timeline.tracks.length
@@ -107,7 +166,7 @@ export function App(): ReactElement {
         try {
           if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
           const opened = await editor.openProjectFolder('editing');
-          if (opened) navigateToPage('edit');
+          if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
         } finally { projectPickerPending.current = false; }
       })();
       return;
@@ -218,10 +277,10 @@ export function App(): ReactElement {
    * than dropping it on a tab click.
    */
   const selectProjectTab = useCallback(async (projectId: string): Promise<void> => {
-    if (editor.project?.id === projectId) { navigateToPage('edit'); return; }
+    if (editor.project?.id === projectId) { setPreviewSelection(null); navigateToPage('edit'); return; }
     if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
     const opened = await editor.openProject(projectId);
-    if (opened) navigateToPage('edit');
+    if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
   }, [editor, navigateToPage]);
 
   const closeProjectTabById = useCallback(async (projectId: string): Promise<void> => {
@@ -236,11 +295,85 @@ export function App(): ReactElement {
     }
     await editor.openProject(next.activeId);
   }, [editor, navigateToPage, projectTabs]);
+  const editVersions = editor.projects
+    .filter(item => item.id === rootEditId || item.editVersion?.rootProjectId === rootEditId)
+    .map(item => ({ id: item.id, number: item.editVersion?.number ?? 1, label: item.editVersion === undefined ? t('편집 1') : item.name }));
+  if (editor.project && !editVersions.some(item => item.id === projectId)) {
+    editVersions.push({ id: editor.project.id, number: editor.project.editVersion?.number ?? 1, label: editor.project.editVersion ? editor.project.name : t('편집 1') });
+  }
+  editVersions.sort((left, right) => left.number - right.number || left.id.localeCompare(right.id));
+
+  const withEditTabNavigation = async (navigate: () => Promise<void>): Promise<void> => {
+    if (editTabNavigation.current || editor.isBusy || editor.isSavingTimeline) return;
+    editTabNavigation.current = true;
+    setEditTabPending(true);
+    try {
+      setNavigationError('');
+      await navigate();
+    } catch {
+      setNavigationError('편집본을 열거나 저장하지 못했습니다.');
+    } finally {
+      editTabNavigation.current = false;
+      setEditTabPending(false);
+    }
+  };
+
+  const openEditTab = async (id: string): Promise<boolean> => {
+    if (editor.hasUnsavedTimeline && projectId !== id && !await editor.saveTimeline()) return false;
+    if (projectId !== id && !await editor.openProject(id)) return false;
+    setPreviewSelection({ projectId: id, source: false });
+    setClosedEditTabs(current => current.filter(closed => closed !== id));
+    navigateToPage('edit');
+    return true;
+  };
+
+  const closeEditTab = async (id: string): Promise<void> => {
+    if (projectId === id) {
+      const next = editVersions.find(version => version.id !== id && !closedEditTabs.includes(version.id));
+      if (next) {
+        if (!await openEditTab(next.id)) return;
+      } else {
+        if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+        editor.closeProject();
+      }
+    }
+    setClosedEditTabs(current => current.includes(id) ? current : [...current, id]);
+  };
+
   return (
       <AppShell
+        exportEditor={editor}
+        editorTabs={workspaceIsVisible && projectId !== null && <EditVersionTabs
+          activeId={projectId} versions={editVersions} closedIds={closedEditTabs}
+          busy={editTabPending || editor.isBusy || editor.isSavingTimeline}
+          onSelect={id => { void withEditTabNavigation(async () => { await openEditTab(id); }); }}
+          onClose={id => { void withEditTabNavigation(() => closeEditTab(id)); }}
+          onCreate={() => { void withEditTabNavigation(async () => {
+            const id = await editor.createEditVersion();
+            if (id !== null) setPreviewSelection({ projectId: id, source: false });
+          }); }}
+        />}
         sidebar={<>
+          <nav className="desktop-editor-modes" aria-label={t("편집 모드")}>
+            {EDITOR_MODES.map(({ view, label }) => (
+              <Button key={view} variant="navigation" size="sm" aria-pressed={workspaceIsVisible && editorView === view}
+                disabled={editor.isBusy} onClick={() => {
+                  if (view === 'timeline' && editorView !== view) setSourcePreview(false);
+                  setEditorView(view);
+                  navigateToPage('edit');
+                }}>
+                <SidebarIcon name={view} />
+                <span>{t(label)}</span>
+              </Button>
+            ))}
+          </nav>
           <ProjectSidebar projects={editor.projects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
+            editTabPending={editTabPending}
+            onOpenVideoChat={tab => { void withEditTabNavigation(async () => {
+              await openEditTab(tab.projectId);
+            }); }}
             onSelect={id => { void selectProjectTab(id); }} onOpen={() => setActivePage('projects')}
+            onOpenChat={() => { setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
@@ -251,17 +384,15 @@ export function App(): ReactElement {
               reviewContext={shortsReview?.context ?? null}
               reviewVisible={shortsReview?.visible ?? false}
               reviewActivationId={shortsReview?.activationId ?? 0}
-              onOpenReview={openShortsReview}
               onCloseReview={closeShortsReview}
               onReopenReview={reopenShortsReview}
               onInvalidateReview={invalidateShortsReview}
-              onSelectProject={id => { void selectProjectTab(id); }}
-              onInspectAsset={id => { editor.setSelectedAssetId(id); setSourcePreview(true); navigateToPage('edit'); }}
               onEdit={() => { setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }}
             />
           )}
         </>}
         inlineAgentChat={editorView === 'shorts'}
+        nodeEditor={editorView === 'canvas'}
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
@@ -285,7 +416,7 @@ export function App(): ReactElement {
           {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}
           <section className="app-stack local-edit-bay" hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
-            <TimelineEditor editor={editor} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
+            <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
               onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />
           </section>
           <section
@@ -297,7 +428,8 @@ export function App(): ReactElement {
             role="region"
             tabIndex={-1}
           >
-            <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding} />
+            <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}
+              onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')} />
           </section>
       </div>
       {showFirstRunOnboarding && <FirstRunOnboarding onComplete={completeFirstRunOnboarding} />}

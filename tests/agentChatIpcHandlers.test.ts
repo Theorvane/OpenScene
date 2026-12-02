@@ -20,6 +20,33 @@ function createFakeIpcMain(): { ipcMain: IpcMain; handlers: Map<string, Listener
 const RESET_STATE: AgentChatTurnState = { conversationId: 'c1', messages: [], pendingApproval: null, status: 'idle' };
 
 describe('registerAgentChatIpcHandlers', () => {
+  it('delivers progress only to the sender while its chat request is pending', async () => {
+    const { ipcMain, handlers } = createFakeIpcMain();
+    const progress = { conversationId: 'c1', messages: [{ id: 'msg-0', role: 'assistant', text: 'Checking' }] };
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const sessions = {
+      sendMessage: vi.fn(async (_request: unknown, emit: (value: typeof progress) => void) => {
+        emit(progress);
+        await pending;
+        return RESET_STATE;
+      })
+    } as unknown as AgentChatSessionManager;
+    const sender = { isDestroyed: () => false, send: vi.fn() };
+    const trusted = { sender };
+    registerAgentChatIpcHandlers(ipcMain, sessions, null, { isTrustedSender: event => Object.is(event, trusted) });
+    const handler = handlers.get(IPC_CHANNELS.agentChatSend)!;
+    expect(await handler({ sender }, { conversationId: 'c1' })).toMatchObject({ ok: false });
+    expect(sender.send).not.toHaveBeenCalled();
+    const response = handler(trusted, { conversationId: 'c1' });
+    try {
+      expect(sender.send).toHaveBeenCalledWith(IPC_CHANNELS.agentChatProgress, progress);
+    } finally {
+      finish();
+    }
+    expect(await response).toEqual({ ok: true, value: RESET_STATE });
+  });
+
   it('checks trusted ownership before cancel or approval and awaits cancellation settlement', async () => {
     const { ipcMain, handlers } = createFakeIpcMain();
     let release!: () => void;

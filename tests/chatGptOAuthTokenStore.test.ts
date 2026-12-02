@@ -55,6 +55,23 @@ describe('ChatGptOAuthTokenStore', () => {
     await expect(credentialStore.getCredentialValue('openaiApiKey')).resolves.toBe('sk-existing-api-key');
   });
 
+  it('migrates the original account and preserves it while adding and switching accounts', async () => {
+    const legacy = { accountId: 'legacy', accessToken: 'first', refreshToken: 'refresh-first', expiresAt: 1_800_000_000_000 };
+    await writeFile(join(tempDir, 'encrypted_chatgpt_oauth.bin'), encryptedStorage.encryptString(JSON.stringify(legacy)));
+    const store = new ChatGptOAuthTokenStore(tempDir, encryptedStorage);
+    const [first] = await store.listAccounts();
+    expect(first?.active).toBe(true);
+    await store.save({ ...legacy, accountId: 'work', accessToken: 'second' });
+
+    const reloaded = new ChatGptOAuthTokenStore(tempDir, encryptedStorage);
+    expect((await reloaded.load())?.accessToken).toBe('second');
+    await reloaded.selectAccount(first!.id);
+    expect(await reloaded.load()).toEqual(legacy);
+    await reloaded.clear();
+    expect(await reloaded.load()).toBeNull();
+    expect(await reloaded.listAccounts()).toEqual([{ id: expect.any(String), label: 'ChatGPT account 1', active: false }]);
+  });
+
   it('fails closed when safeStorage encryption is unavailable', async () => {
     // Given
     const tokenStore = new ChatGptOAuthTokenStore(tempDir, {

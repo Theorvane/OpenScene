@@ -100,10 +100,10 @@ describe('timeline editor layout source contract', () => {
     expect(headerSource).toContain('className="os-editor-header__brand"');
     expect(headerSource).toContain('className="os-editor-header__project"');
     expect(source).toContain('<h1 id="timeline-editor-title">OpenScene</h1>');
-    expect(source).toContain('<span className="editor-program-region__subtitle">Timeline editor</span>');
+    expect(source).toContain('<span className="editor-program-region__subtitle">{t("Timeline editor")}</span>');
     expect(appShellSource).not.toContain('product-chrome__eyebrow');
     expect(appShellSource).not.toContain('<h1 id="app-title">OpenScene</h1>');
-    expect(appShellSource).toContain('aria-label="Application chrome"');
+    expect(appShellSource).toContain('aria-label={t("Application chrome")}');
   });
 
   it('Given the program splitter, When rendered, Then it has the desktop separator accessibility contract', async () => {
@@ -172,8 +172,8 @@ describe('timeline editor layout source contract', () => {
     expect(styles).toContain('.editor-left-dock-splitter');
     expect(styles).toContain('.editor-inspector-splitter');
     expect(workbenchStyles).toContain('@media (max-width: 1120px)');
-    expect(workbenchStyles).toContain('.os-editor-workbench__program { flex: 0 0 300px; order: 1; }');
-    expect(workbenchStyles).toContain('.os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }');
+    expect(workbenchStyles).toContain('.os-editor-workbench__program { flex: 0 0 clamp(360px, 48dvh, 520px); order: 1; }');
+    expect(workbenchStyles).toContain('.os-editor-workbench__timeline { flex: 1 0 280px; order: 2; }');
     expect(workbenchStyles).toContain('.os-editor-workbench > .editor-floating-layer { order: 5; }');
     expect(workbenchStyles).toContain('.os-editor-workbench > [role="separator"] { display: none; }');
     expect(styles).not.toContain('grid-area: command;');

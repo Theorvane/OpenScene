@@ -177,11 +177,27 @@ export class ChatGptOAuthService {
     if (tokens !== stored) {
       await this.serializeCredentialOperation(async () => {
         this.assertCurrentSession(generation);
-        await this.tokenStore.save(tokens);
+        await this.tokenStore.save(tokens, true);
       });
     }
     this.assertCurrentSession(generation);
     return { accessToken: tokens.accessToken, accountId: tokens.accountId };
+  }
+
+  listAccounts() {
+    return this.tokenStore.listAccounts();
+  }
+
+  async selectAccount(id: string): Promise<void> {
+    this.sessionGeneration += 1;
+    this.cancelAuthorization();
+    await this.serializeCredentialOperation(() => this.tokenStore.selectAccount(id));
+  }
+
+  async removeAccount(id: string): Promise<void> {
+    this.sessionGeneration += 1;
+    this.cancelAuthorization();
+    await this.serializeCredentialOperation(() => this.tokenStore.removeAccount(id));
   }
 
   async logout(): Promise<ChatGptOAuthStatus> {

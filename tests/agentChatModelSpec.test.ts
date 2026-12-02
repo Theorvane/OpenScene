@@ -43,6 +43,15 @@ describe('agent chat model provider resolution', () => {
     });
   });
 
+  it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'])(
+    'routes %s through Responses on both OpenAI transports',
+    (rawModelId) => {
+      const modelId = `openai/${rawModelId}`;
+      expect(resolveAgentChatModelSpec(modelId)).toMatchObject({ kind: 'cloud', useResponsesApi: true, rawModelId });
+      expect(resolveAgentChatModelSpec(modelId, 'chatgpt')).toMatchObject({ kind: 'chatgpt-codex', useResponsesApi: true, rawModelId });
+    }
+  );
+
   it('rejects AgentRouter before constructing an Edit Agent client without approval support', () => {
     expect(() => resolveAgentChatModelSpec('agentrouter/gpt-5.6-sol')).toThrow(
       'preserve tool approvals'
@@ -96,7 +105,7 @@ describe('agent chat model provider resolution', () => {
       // LangChain's switch for `store: false`.
       streaming: true,
       zdrEnabled: true,
-      reasoningEffort: 'high',
+      reasoning: { effort: 'high' },
       configuration: {
         baseURL: 'https://chatgpt.com/backend-api/codex',
         defaultHeaders: {

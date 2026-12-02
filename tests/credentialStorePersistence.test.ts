@@ -35,6 +35,24 @@ describe('CredentialStore committed persistence', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('keeps the legacy key and switches between saved accounts after reloading', async () => {
+    await store.setCredential('openaiApiKey', 'synthetic-legacy');
+    await store.updateProviderAccounts('openaiApiKey', { kind: 'add', label: 'Work', key: 'synthetic-work' });
+
+    const reloaded = new CredentialStore(directory);
+    const accounts = await reloaded.listProviderAccounts('openaiApiKey');
+    expect(accounts).toEqual([
+      { id: 'default', label: 'Default API key', active: false },
+      { id: expect.any(String), label: 'Work', active: true }
+    ]);
+    expect(await reloaded.getCredentialValue('openaiApiKey')).toBe('synthetic-work');
+    await reloaded.updateProviderAccounts('openaiApiKey', { kind: 'select', id: 'default' });
+    expect(await reloaded.getCredentialValue('openaiApiKey')).toBe('synthetic-legacy');
+    await reloaded.updateProviderAccounts('openaiApiKey', { kind: 'remove', id: 'default' });
+    expect(await reloaded.getCredentialValue('openaiApiKey')).toBe('');
+    expect(await reloaded.listProviderAccounts('openaiApiKey')).toEqual([{ ...accounts[1], active: false }]);
+  });
+
   it('retains every provider in parallel saves after reload', async () => {
     await store.setCredential('seed', 'synthetic-seed');
     await Promise.all(Array.from({ length: 20 }, (_, index) =>

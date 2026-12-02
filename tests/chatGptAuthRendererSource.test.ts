@@ -38,8 +38,7 @@ describe('unified OpenAI provider renderer contract', () => {
     // OpenAI is one unified provider entry that carries the ChatGPT method.
     expect(settings).toContain('chatGptSignInMethod');
     expect(settings).toContain("connectTarget.id === 'openai' ? { oauthMethod: chatGptSignInMethod } : {}");
-    expect(settings).toContain('ChatGPT Pro/Plus');
-    expect(settings).toContain('Sign out of ChatGPT');
+    expect(settings).toContain('accounts.chatgpt');
     expect(settings).not.toContain('OPENAI_CODEX_PROVIDER');
   });
 
@@ -52,7 +51,7 @@ describe('unified OpenAI provider renderer contract', () => {
     ]);
 
     expect(settings).toContain('isProviderLinked');
-    expect(chatContext).toContain('resolveOpenAiAuthMode(selectedModel.id, chatGptAuth.isConnected)');
+    expect(chatContext).toContain("selectedModel.openAiAuthMode ?? 'api-key'");
     expect(chatContext).toContain('openAiAuthMode,');
     // The picker's list rule lives in a pure, unit-tested module.
     expect(picker).toContain('buildAgentModelGroups');

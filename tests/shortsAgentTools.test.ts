@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { OpenVideoMcpServer, getOpenVideoMcpDefinition } from '../src/main/openVideoMcpServer';
 import { agentChatMutatingToolNames, AGENT_CHAT_READ_ONLY_TOOL_NAMES, createAgentChatTools, AGENT_CHAT_SPEND_TOOL_NAMES } from '../src/main/agentChatTools';
+import type { ExportIpcService } from '../src/main/exportIpcService';
 
 it('registers durable shorts tools with observation read-only and each job/write approved', async () => {
   const names = (getOpenVideoMcpDefinition()?.tools ?? []).map(tool => tool.name);
@@ -33,4 +34,26 @@ it('fails closed without service and returns the durable service job rather than
   expect(service.start).toHaveBeenCalledExactlyOnceWith({ projectId: 'p', assetId: 'a', modelId: 'local_qwen' });
   service.get.mockRejectedValueOnce(new Error('/private/secret-path'));
   expect(JSON.stringify(await server.getShortsJob({ jobId: 'job' }))).not.toContain('secret-path');
+});
+
+it('streams measured FFmpeg progress and returns only after video export finishes', async () => {
+  const server = new OpenVideoMcpServer();
+  const report = vi.fn();
+  let poll = 0;
+  server.setServices(undefined, {
+    startExportJob: async () => ({ ok: true, value: { id: 'export' } }),
+    getExportJob: async () => {
+      poll++;
+      return { ok: true, value: { state: [
+        { kind: 'queued' },
+        { kind: 'running', progress: { processedMs: 1500, durationMs: 5000 } },
+        { kind: 'completed', fileName: 'output.mp4' }
+      ][poll - 1] } };
+    },
+    isSettled: () => poll >= 3
+  } as unknown as ExportIpcService);
+  const exportVideo = (await createAgentChatTools(server)).find(item => item.name === 'exportProjectVideo')!;
+  const result = await exportVideo.invoke({ projectId: 'project' }, { configurable: { reportAgentToolProgress: report } });
+  expect(JSON.parse(result)).toMatchObject({ success: true, fileName: 'output.mp4' });
+  expect(report.mock.calls).toEqual([[{ stage: 'rendering', percent: 30 }]]);
 });

@@ -184,6 +184,37 @@ describe('export IPC service', () => {
     });
   });
 
+  it('retries a failed GPU encode on the CPU after removing its partial output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'export-gpu-fallback-'));
+    const sourcePath = join(root, 'source.webm');
+    await writeFile(sourcePath, 'clip');
+    const backgroundTasks: Promise<void>[] = [];
+    const encoders: string[] = [];
+    const service = new ExportIpcService({
+      projects: { open: async () => SNAPSHOT },
+      assets: { openPlaybackSource: async () => openSource(sourcePath) },
+      jobs: new ExportJobStore({ createId: () => 'export_gpu' }),
+      exportsRoot: join(root, 'exports'),
+      discoverFfmpeg: async () => ({ kind: 'system', executablePath: process.execPath }),
+      selectGpuEncoder: async () => ['-c:v', 'h264_nvenc'],
+      startProcess: input => {
+        const encoder = input.args[input.args.lastIndexOf('-c:v') + 1]!;
+        encoders.push(encoder);
+        const destination = input.args.at(-1)!;
+        const completion = encoder === 'h264_nvenc'
+          ? writeFile(destination, 'partial MP4').then(() => { throw new Error('GPU encoder failed'); })
+          : writeFile(destination, 'fallback MP4', { flag: 'wx' });
+        return { completion, cancel: () => undefined };
+      },
+      runInBackground: task => backgroundTasks.push(task())
+    });
+    expect(await service.startExportJob({ projectId: SNAPSHOT.id })).toMatchObject({ ok: true });
+    await Promise.all(backgroundTasks);
+    expect(encoders).toEqual(['h264_nvenc', 'libx264']);
+    expect(await service.getExportJob({ jobId: 'export_gpu' })).toMatchObject({ ok: true, value: { state: { kind: 'completed' } } });
+    expect(await readFile(join(root, 'exports', 'export_gpu.mp4'), 'utf8')).toBe('fallback MP4');
+  });
+
   it('fails closed and removes every new delivery file when Privacy Clean cannot verify a clean output', async () => {
     const root = await mkdtemp(join(tmpdir(), 'export-service-'));
     const exportsRoot = join(root, 'exports');

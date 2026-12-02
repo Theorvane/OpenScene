@@ -1,6 +1,8 @@
+param([string]$RuntimeParent)
+
 $ErrorActionPreference = 'Stop'
 
-$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$repoRoot = if ($RuntimeParent) { [System.IO.Path]::GetFullPath($RuntimeParent) } else { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')) }
 $localRoot = [System.IO.Path]::GetFullPath((Join-Path $repoRoot '.local-runtimes'))
 if (-not $localRoot.StartsWith($repoRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
   throw 'The managed runtime directory escaped the OpenScene checkout.'

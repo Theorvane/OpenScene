@@ -1,7 +1,7 @@
+import { useI18n } from '../../i18n';
 import { useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 
 import {
-  EDITOR_LEFT_DOCK_TAB_IDS,
   getNextEditorDockTabId,
   type EditorDockNavigationKey,
   type EditorLeftDockTabId
@@ -10,6 +10,7 @@ import {
 export type EditorToolRailProps = {
   readonly activeTabId: EditorLeftDockTabId;
   readonly onActiveTabChange: (tabId: EditorLeftDockTabId) => void;
+  readonly includeProject?: boolean;
 };
 
 type ToolTabSpec = {
@@ -45,7 +46,7 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
   },
   {
     id: 'media',
-    label: 'Media',
+    label: 'Files',
     icon: railIcon(
       <>
         <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -60,15 +61,16 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
   },
   {
     id: 'text',
-    label: 'Text',
+    label: 'Subtitles',
     icon: railIcon(<path d="M5 6V4h14v2M12 4v16m-3 0h6" />)
   }
 ];
 
 const NAVIGATION_KEYS = new Set<string>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
-/** Vertical tool rail for switching between Project, Media, Audio, and Text panels. */
-export function EditorToolRail({ activeTabId, onActiveTabChange }: EditorToolRailProps): ReactElement {
+export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject = true }: EditorToolRailProps): ReactElement {
+  const { t } = useI18n();
+  const visibleTabs = includeProject ? TOOL_TABS : TOOL_TABS.filter(tab => tab.id !== 'project');
   const buttonRefs = useRef<Partial<Record<EditorLeftDockTabId, HTMLButtonElement | null>>>({});
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tabId: EditorLeftDockTabId): void => {
@@ -77,7 +79,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange }: EditorToolRai
     const nextTabId = getNextEditorDockTabId({
       currentTabId: tabId,
       key: event.key as EditorDockNavigationKey,
-      tabs: EDITOR_LEFT_DOCK_TAB_IDS.map((id) => ({ id, label: id }))
+      tabs: visibleTabs
     }) as EditorLeftDockTabId;
     if (nextTabId !== activeTabId) {
       onActiveTabChange(nextTabId);
@@ -86,8 +88,8 @@ export function EditorToolRail({ activeTabId, onActiveTabChange }: EditorToolRai
   };
 
   return (
-    <div className="editor-tool-rail" role="tablist" aria-label="Editor tools" aria-orientation="vertical">
-      {TOOL_TABS.map((tab) => {
+    <div className="editor-tool-rail" role="tablist" aria-label={t("Editor tools")}>
+      {visibleTabs.map((tab) => {
         const isActive = tab.id === activeTabId;
         return (
           <button
@@ -104,7 +106,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange }: EditorToolRai
             onKeyDown={(event) => onKeyDown(event, tab.id)}
           >
             {tab.icon}
-            <span>{tab.label}</span>
+            <span>{t(tab.label)}</span>
           </button>
         );
       })}

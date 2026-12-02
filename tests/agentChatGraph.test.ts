@@ -65,6 +65,99 @@ function buildFailingSession(firstReply: AIMessage, failure: Error): AgentChatSe
 }
 
 describe('agent chat graph', () => {
+  it('passes a failed tool result to the model and ends the turn even if the model requests another tool', async () => {
+    const name = 'runFixtureSkill';
+    let runs = 0;
+    const broken = tool(async () => {
+      runs++;
+      return JSON.stringify({ ok: false, error: { message: 'The timeline has no audible tracks.' } });
+    }, { name, description: 'Run a fixture skill', schema: z.object({}) });
+    const toolCall = { id: 'first', name, args: {} };
+    let calls = 0;
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: [broken],
+      mutatingToolNames: new Set(),
+      createModel: () => ({
+        invoke: async messages => {
+          if (++calls === 1) return new AIMessage({ content: '', tool_calls: [toolCall] });
+          expect(messages.some(message => String(message.content).includes('no audible tracks'))).toBe(true);
+          return new AIMessage({ content: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.', tool_calls: [{ ...toolCall, id: 'retry' }] });
+        }
+      })
+    }));
+    const result = await session.sendMessage({ conversationId: 'failed-skill', text: '쇼츠 만들어줘', modelId: 'qwen2.5-coder' });
+    expect(result).toMatchObject({ status: 'idle', messages: expect.arrayContaining([
+      expect.objectContaining({ text: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.' })
+    ]) });
+    expect(runs).toBe(1);
+  });
+
+  it('auto-approves local edits only for the active project and keeps export gated', async () => {
+    const editName = 'trimTimelineClip';
+    const edit = tool(async () => 'Edited', {
+      name: editName, description: 'Trim the timeline', schema: z.object({ projectId: z.string() })
+    });
+    const activeProject = { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 };
+    const run = (conversationId: string, name: string, projectId: string) => new AgentChatSessionManager(buildAgentChatGraph({
+      tools: [...fakeTools, edit],
+      mutatingToolNames: new Set([editName, MUTATING_TOOL_NAME]),
+      createModel: scriptedModel([
+        new AIMessage({ content: '', tool_calls: [{ id: 'call', name, args: { projectId } }] }),
+        new AIMessage('Finished.')
+      ])
+    })).sendMessage({ conversationId, text: 'Do the requested action', modelId: 'qwen2.5-coder', approvalMode: 'auto-edit', activeProject });
+    expect(await run('local-edit', editName, 'current')).toMatchObject({ status: 'idle',
+      messages: expect.arrayContaining([expect.objectContaining({ toolName: editName, text: 'Edited' })])
+    });
+    expect(await run('other-project', editName, 'other')).toMatchObject({ status: 'awaiting-approval' });
+    expect(await run('export', MUTATING_TOOL_NAME, 'current')).toMatchObject({ status: 'awaiting-approval' });
+  });
+
+  it('delivers partial text and tool results while the same turn is still running', async () => {
+    let release!: () => void;
+    let reportToolResult!: () => void;
+    const finish = new Promise<void>(resolve => { release = resolve; });
+    const sawToolResult = new Promise<void>(resolve => { reportToolResult = resolve; });
+    let call = 0;
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: fakeTools,
+      mutatingToolNames: MUTATING_TOOL_NAMES,
+      createModel: () => ({
+        invoke: async (_messages, options) => {
+          if (++call === 1) {
+            options?.onText?.('Checking');
+            return new AIMessage({
+              content: 'Checking the project.',
+              tool_calls: [{ id: 'read-1', name: READ_ONLY_TOOL_NAME, args: { jobId: 'job-1' } }]
+            });
+          }
+          options?.onText?.('The result');
+          await finish;
+          return new AIMessage('The result is ready.');
+        }
+      })
+    }));
+    const chunks: string[][] = [];
+    const runningTools: string[] = [];
+    const turn = session.sendMessage({ conversationId: 'stream-1', text: 'Check status', modelId: 'qwen2.5-coder' }, progress => {
+      chunks.push(progress.messages.map(message => message.toolName ?? message.text));
+      if (progress.activity) runningTools.push(progress.activity.toolName);
+      if (progress.messages.at(-1)?.text === 'The result') reportToolResult();
+    });
+    try {
+      await Promise.race([sawToolResult, turn]);
+      expect(chunks).toContainEqual(['Check status', 'Checking']);
+      expect(runningTools).toEqual([READ_ONLY_TOOL_NAME]);
+      expect(chunks).toContainEqual(['Check status', 'Checking the project.', READ_ONLY_TOOL_NAME]);
+      expect(chunks.at(-1)).toEqual(['Check status', 'Checking the project.', READ_ONLY_TOOL_NAME, 'The result']);
+    } finally {
+      release();
+    }
+    const finished = await turn;
+    expect(finished.messages.at(-1)?.text).toBe('The result is ready.');
+    expect(finished.messages.find(message => message.toolName === READ_ONLY_TOOL_NAME)?.durationMs).toEqual(expect.any(Number));
+  });
+
 
   it('keeps the conversation visible when a turn fails instead of blanking it', async () => {
     const session = buildFailingSession(new AIMessage('Sure thing.'), new Error('400 status code (no body)'));

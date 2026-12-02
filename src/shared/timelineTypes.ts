@@ -238,7 +238,16 @@ export type TimelineDocument = {
   readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
 };
 
+export type ProjectEditVersion = {
+  readonly kind?: 'shorts';
+  readonly autoClipRunId?: string;
+  readonly rootProjectId: string;
+  readonly parentProjectId?: string;
+  readonly number: number;
+};
+
 export type LocalProjectSnapshot = {
+  readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly schemaVersion: typeof PROJECT_SCHEMA_VERSION;
   readonly id: string;
@@ -261,6 +270,7 @@ export type OpenProjectFolderResult =
   | { readonly cancelled: false; readonly created: boolean; readonly project: LocalProjectSnapshot };
 
 export type LocalProjectSummary = {
+  readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly id: string;
   readonly name: string;

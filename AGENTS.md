@@ -43,6 +43,13 @@ npm run build
 - Desktop has no analytics or general cloud-media storage service. Packaged desktop builds have explicit update checks/download/install controls; do not describe that as background automatic installation.
 - Agent support follows [capabilities and boundaries](docs/hybrid-ai-editor-direction.md): local models are user-configured and connected providers use the app's authorization flow.
 
+## Renderer design system
+
+- Use the theme roles in `src/renderer/src/styles.css` for palette values and the semantic `--os-*` tokens in `src/renderer/styles/ui-tokens.css` in feature styles. Add a reusable role there when an existing role cannot express the design. Keep preset previews in `theme.ts` synchronized with the actual palette.
+- Import shared controls from `src/renderer/components/ui`. Use Button variants for actions, navigation state and compact icons, Input and Textarea for text, Tabs for tab panels, DropdownMenu for menus, and Dialog or Sheet for overlays. Give icon-only actions accessible names and selection controls an appropriate ARIA state.
+- Keep layout in feature CSS. Allow panes to shrink and scroll, keep actions reachable with keyboard and at the minimum desktop window size, and preserve the media aspect ratio. Check light and dark modes and verify focus, hover, disabled and selected states for changed controls.
+- Run the renderer design contract tests in `tests/rendererTheme.test.ts` when changing tokens or shared styles. New palette literals belong in token definitions. Media pixels, user-authored colors, and data visualization have their own color semantics.
+
 ## Compatibility Identifiers
 
 Do not rename these persisted or public identifiers while rebranding docs or UI:
@@ -98,6 +105,12 @@ typecheck/device requirements unless the user explicitly reopens that scope.
 - `getEditingCapabilities`, `getCanvasWorkflow` and atomic `editProject` expose shared block, layout and timeline operations. Keep the advertised catalog derived from implementation and dispatch only registered, schema-validated tools.
 
 ## Required Issue, Branch, And PR Workflow
+
+### Desktop workspace baseline
+
+- While the PR from `feat/desktop-workspace-baseline` is open, start new OpenScene desktop work from that branch and target it for stacked PRs. After it merges, branch from the updated `origin/dev` and target `dev`.
+- Review earlier work against this baseline before carrying it forward. Port compatible changes and preserve the shared design tokens, project/edit tree and per-edit chat, subtitle files, synchronized timeline and node views, AutoClip results, measured task progress, and background-process cleanup. Supersede work that depends on replaced screens or incompatible product flows.
+- Verify the affected workflows on the baseline before requesting merge. Keep historical branches available for reference rather than resetting shared history.
 
 Every change after the initial repository bootstrap follows this sequence. Never commit directly to protected `dev` or `main`.
 

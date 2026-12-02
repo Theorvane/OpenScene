@@ -3,7 +3,7 @@ import { Slot } from '@radix-ui/react-slot';
 
 import { cn } from './cn';
 
-export type ButtonVariant = 'primary' | 'default' | 'ghost' | 'destructive';
+export type ButtonVariant = 'primary' | 'default' | 'ghost' | 'destructive' | 'navigation';
 export type ButtonSize = 'sm' | 'default' | 'icon';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,7 +17,8 @@ const variantClassMap: Readonly<Record<ButtonVariant, string>> = {
   primary: 'os-ui-button--primary',
   default: 'os-ui-button--default',
   ghost: 'os-ui-button--ghost',
-  destructive: 'os-ui-button--destructive'
+  destructive: 'os-ui-button--destructive',
+  navigation: 'os-ui-button--navigation'
 };
 
 const sizeClassMap: Readonly<Record<ButtonSize, string>> = {

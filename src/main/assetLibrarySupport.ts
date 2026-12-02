@@ -12,6 +12,7 @@ const SUPPORTED_ASSET_FORMATS = [
   { extension: '.wav', kind: 'audio', mimeType: 'audio/wav' },
   { extension: '.mp3', kind: 'audio', mimeType: 'audio/mpeg' },
   { extension: '.m4a', kind: 'audio', mimeType: 'audio/mp4' },
+  { extension: '.opus', kind: 'audio', mimeType: 'audio/ogg' },
   { extension: '.png', kind: 'image', mimeType: 'image/png' },
   { extension: '.jpg', kind: 'image', mimeType: 'image/jpeg' },
   { extension: '.jpeg', kind: 'image', mimeType: 'image/jpeg' },
@@ -29,8 +30,9 @@ export function supportedAssetFormatForExtension(extension: string, kind?: Media
     null;
 }
 
-export function supportedAssetDialogExtensions(): readonly string[] {
-  return [...new Set(SUPPORTED_ASSET_FORMATS.map((format) => format.extension.slice(1)))]
+export function supportedAssetDialogExtensions(kinds?: readonly MediaKind[]): readonly string[] {
+  const formats = kinds === undefined ? SUPPORTED_ASSET_FORMATS : SUPPORTED_ASSET_FORMATS.filter(format => kinds.includes(format.kind));
+  return [...new Set(formats.map((format) => format.extension.slice(1)))]
     .sort((left, right) => left.localeCompare(right));
 }
 

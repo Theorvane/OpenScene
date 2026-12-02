@@ -1,6 +1,10 @@
-import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { chmod, lstat, mkdir, readdir, rm, type FileHandle } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import { measuredToolPercent } from './agentToolProgress';
 
 import { createInitialTimeline } from '../shared/timelineLogic';
 import { PROJECT_SCHEMA_VERSION, resultAssetOriginKey } from '../shared/timelineTypes';
@@ -13,12 +17,14 @@ import type {
   UpdateAssetMetadataInput
 } from '../shared/timelineTypes';
 import { parseCreateProjectInput, parseTimelineDocument, parseUpdateAssetMetadataInput } from '../shared/timelineValidators';
-import { createEmptyAiProjectDocument, parseAiProjectDocument, type AiProjectDocument } from '../shared/aiProjectDomain';
+import { createEmptyAiProjectDocument, parseAiProjectDocument, removeAssetFromAiProjectDocument, type AiProjectDocument } from '../shared/aiProjectDomain';
+import { timelineUsesMediaAsset } from '../shared/mediaLibraryView';
 import { assertAssetImportQuota, DEFAULT_ASSET_IMPORT_LIMITS, type AssetImportLimits } from './assetImportPolicy';
 import {
   ProjectStoreError,
   isOpaqueId,
   projectDirectory,
+  projectAssetPathWithinDirectory,
   readProjectSnapshotAtDirectory,
   writeProjectSnapshotAtDirectory
 } from './projectStoreSupport';
@@ -231,6 +237,114 @@ export class ProjectStore {
     }
   }
 
+  /** Persist an independent edit while retaining the source project's asset identities. */
+  async createEditVersion(
+    projectId: string,
+    openAsset: (projectId: string, assetId: string) => Promise<FileHandle | null>,
+    now = new Date(),
+    editTimeline?: (source: LocalProjectSnapshot) => TimelineDocument,
+    copyOptions?: { readonly signal?: AbortSignal; readonly onProgress?: (percent: number) => void }
+  ): Promise<LocalProjectSnapshot> {
+    const initial = await this.requireProject(projectId);
+    const rootProjectId = initial.editVersion?.rootProjectId ?? initial.id;
+    return this.mutateProject(rootProjectId, async () => {
+      const create = async (): Promise<LocalProjectSnapshot> => {
+        const source = await this.requireProject(projectId);
+        copyOptions?.signal?.throwIfAborted();
+        const timeline = editTimeline ? editTimeline(source) : source.timeline;
+        if (editTimeline) {
+          const invalid = findInvalidAssetRelation(timeline, source.assets);
+          if (invalid) throw new ProjectStoreError(invalidAssetRelationMessage(invalid));
+        }
+        const number = await this.nextEditVersionNumber(rootProjectId);
+        const id = randomUUID();
+        const directory = projectDirectory(this.rootDirectory, id);
+        const timestamp = now.toISOString();
+        const snapshot: LocalProjectSnapshot = {
+          ...source,
+          timeline,
+          id,
+          name: `편집 ${number}`,
+          editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}) },
+          createdAt: timestamp,
+          updatedAt: timestamp
+        };
+
+        await mkdir(directory, { mode: 0o700 });
+        try {
+          const totalBytes = source.assets.reduce((total, asset) => total + asset.byteLength, 0);
+          let copiedBytes = 0;
+          for (const asset of source.assets) {
+            const destination = projectAssetPathWithinDirectory(directory, asset.projectRelativePath);
+            await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
+            const file = await openAsset(source.id, asset.id);
+            if (file === null) throw new ProjectStoreError('A source asset is unavailable.');
+            try {
+              const sourceStream = file.createReadStream({ autoClose: false });
+              const output = createWriteStream(destination, { flags: 'wx', mode: 0o600 });
+              const options = copyOptions?.signal ? { signal: copyOptions.signal } : {};
+              if (copyOptions?.onProgress) {
+                const meter = new Transform({
+                  transform(chunk: Buffer, _encoding, callback) {
+                    copiedBytes += chunk.length;
+                    const percent = measuredToolPercent(copiedBytes, totalBytes);
+                    if (percent !== undefined) copyOptions.onProgress?.(percent);
+                    callback(null, chunk);
+                  }
+                });
+                await pipeline(sourceStream, meter, output, options);
+              } else {
+                await pipeline(sourceStream, output, options);
+              }
+            } finally {
+              await file.close();
+            }
+          }
+          copyOptions?.signal?.throwIfAborted();
+          await writeProjectSnapshotAtDirectory(directory, snapshot);
+          return snapshot;
+        } catch (error) {
+          await rm(directory, { recursive: true, force: true });
+          throw error;
+        }
+      };
+      return projectId === rootProjectId ? create() : this.mutateProject(projectId, create);
+    });
+  }
+
+  private async nextEditVersionNumber(rootProjectId: string): Promise<number> {
+    const projects = await this.list();
+    const number = projects.reduce((maximum, item) =>
+      item.editVersion?.rootProjectId === rootProjectId ? Math.max(maximum, item.editVersion.number) : maximum, 1) + 1;
+    if (!Number.isSafeInteger(number)) throw new ProjectStoreError('No more edit version numbers are available.');
+    return number;
+  }
+
+  /** Publish the rendered recipe as an editable child of the original project's tab group. */
+  async createShortsChild(sourceProjectId: string, name: string, runId: string): Promise<LocalProjectSnapshot> {
+    const source = await this.requireProject(sourceProjectId);
+    if (this.locations === null) return this.create({ name });
+    if (!/^[a-f0-9-]{36}$/u.test(runId)) throw new ProjectStoreError('Invalid AutoClip run.');
+    const root = await this.resolveDirectory(source.editVersion?.rootProjectId ?? source.id);
+    const parentDirectory = join(root, `AutoClip-${runId}`);
+    await mkdir(parentDirectory, { recursive: true });
+    if (!(await lstat(parentDirectory)).isDirectory()) throw new ProjectStoreError('Invalid AutoClip folder.');
+    return this.createInFolder({ name, parentDirectory });
+  }
+
+  async saveShortsEdit(projectId: string, sourceProjectId: string, timeline: TimelineDocument, beforePublish: () => void, autoClipRunId?: string): Promise<LocalProjectSnapshot> {
+    const source = await this.requireProject(sourceProjectId);
+    const rootProjectId = source.editVersion?.rootProjectId ?? source.id;
+    if (rootProjectId === projectId) throw new ProjectStoreError('A shorts edit must use a separate project.');
+    return this.mutateProject(rootProjectId, async () => {
+      const number = await this.nextEditVersionNumber(rootProjectId);
+      return this.saveTimeline(projectId, timeline, new Date(), beforePublish, {
+        name: `쇼츠 ${number - 1}`,
+        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(autoClipRunId ? { autoClipRunId } : {}) }
+      });
+    });
+  }
+
   async list(): Promise<readonly LocalProjectSummary[]> {
     await this.ensureRoot();
     const externalLocations = await this.locations?.entries() ?? new Map<string, string>();
@@ -248,11 +362,12 @@ export class ProjectStore {
     );
     const internalSummaries = internalSnapshots
       .filter((snapshot): snapshot is LocalProjectSnapshot => snapshot !== null)
-      .map(({ id, name, createdAt, updatedAt, projectType }): LocalProjectSummary => ({ id, name, createdAt, updatedAt, ...(projectType === undefined ? {} : { projectType }), storage: 'internal' }));
+      .map(({ id, name, createdAt, updatedAt, projectType, editVersion }): LocalProjectSummary => ({ id, name, createdAt, updatedAt, ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }), storage: 'internal' }));
     const externalSummaries = externalSnapshots
       .filter((entry): entry is { snapshot: LocalProjectSnapshot; directory: string } => entry !== null)
-      .map(({ snapshot: { id, name, createdAt, updatedAt, projectType }, directory }): LocalProjectSummary => ({
+      .map(({ snapshot: { id, name, createdAt, updatedAt, projectType, editVersion }, directory }): LocalProjectSummary => ({
         id,
+        ...(editVersion === undefined ? {} : { editVersion }),
         ...(projectType === undefined ? {} : { projectType }),
         name,
         createdAt,
@@ -284,7 +399,8 @@ export class ProjectStore {
     });
   }
 
-  async saveTimeline(projectId: string, timeline: TimelineDocument, now = new Date(), beforePublish?: (current: LocalProjectSnapshot) => void): Promise<LocalProjectSnapshot> {
+  async saveTimeline(projectId: string, timeline: TimelineDocument, now = new Date(), beforePublish?: (current: LocalProjectSnapshot) => void,
+    edit?: Pick<LocalProjectSnapshot, 'name' | 'editVersion'>): Promise<LocalProjectSnapshot> {
     const parsedTimeline = parseTimelineDocument(timeline);
     if (parsedTimeline === null) {
       throw new ProjectStoreError('Invalid timeline document.');
@@ -295,7 +411,7 @@ export class ProjectStore {
       if (invalidRelation !== null) {
         throw new ProjectStoreError(invalidAssetRelationMessage(invalidRelation));
       }
-      return this.persist({ ...current, updatedAt: now.toISOString(), timeline: parsedTimeline }, () => beforePublish?.(current));
+      return this.persist({ ...current, ...edit, updatedAt: now.toISOString(), timeline: parsedTimeline }, () => beforePublish?.(current));
     });
   }
 
@@ -370,6 +486,23 @@ export class ProjectStore {
       const assets = current.assets.map((candidate) => candidate.id === updatedAsset.id ? updatedAsset : candidate);
       await this.persist({ ...current, updatedAt: timestamp, assets });
       return updatedAsset;
+    });
+  }
+
+  async removeAsset(projectId: string, assetId: string): Promise<LocalProjectSnapshot> {
+    return this.mutateProject(projectId, async () => {
+      const project = await this.requireProject(projectId);
+      if (timelineUsesMediaAsset(project.timeline, assetId)) {
+        throw new ProjectStoreError('Remove the file’s clips from the timeline or canvas first.');
+      }
+      const assets = project.assets.filter(asset => asset.id !== assetId);
+      if (assets.length === project.assets.length) return project;
+      return this.persist({
+        ...project,
+        assets,
+        ai: removeAssetFromAiProjectDocument(project.ai, assetId),
+        updatedAt: new Date().toISOString()
+      });
     });
   }
 

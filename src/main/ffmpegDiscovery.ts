@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { access, realpath, stat } from 'node:fs/promises';
+import { access, readdir, realpath, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 
 export type FfmpegDiscoveryResult =
@@ -70,6 +70,15 @@ export async function discoverFfmpeg(options: FfmpegDiscoveryOptions = {}): Prom
     );
     if (executablePath !== null) {
       return { kind: 'system', executablePath };
+    }
+    // A portable WinGet installation may still be present after its command link is removed.
+    const packageDirectory = join(localAppData, 'Microsoft', 'WinGet', 'Packages', 'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe');
+    const builds = await readdir(packageDirectory, { withFileTypes: true }).catch(() => []);
+    const candidates = builds.filter(entry => entry.isDirectory() && /^ffmpeg-[\d.]+-full_build$/i.test(entry.name))
+      .sort((left, right) => right.name.localeCompare(left.name, 'en', { numeric: true }));
+    for (const entry of candidates) {
+      const installed = await resolveExecutable(join(packageDirectory, entry.name, 'bin', 'ffmpeg.exe'), platform);
+      if (installed !== null) return { kind: 'system', executablePath: installed };
     }
   }
   return { kind: 'unavailable', reason: 'FFmpeg was not configured and was not found on the system PATH.' };

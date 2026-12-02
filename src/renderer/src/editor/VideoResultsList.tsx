@@ -1,3 +1,5 @@
+import { Button } from '../../components/ui';
+import { SidebarIcon } from '../SidebarIcon';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ShortsJob } from '../../../shared/shortsTypes';
 import type { LocalExportJob } from '../../../shared/exportTypes';
@@ -90,14 +92,14 @@ export function VideoResultsList({
     } catch { if (isCurrent()) setError('편집 결과 프로젝트를 열지 못했습니다.'); }
   };
   return <section className="video-results" aria-label="영상 목록">
-    <header><h2>영상 목록</h2><button type="button" onClick={() => setRevision(n => n + 1)} aria-label="영상 목록 새로고침">↻</button></header>
+    <header><h2>영상 목록</h2><Button variant="ghost" size="icon" className="desktop-icon-button" onClick={() => setRevision(n => n + 1)} aria-label="영상 목록 새로고침"><SidebarIcon name="refresh" /></Button></header>
 
     <h3>원본</h3>
-    {editor.project?.assets.filter(asset => asset.kind === 'video').map(asset => <button type="button" className="video-results__source" key={asset.id} aria-pressed={editor.selectedAsset?.id === asset.id} onClick={() => onInspectAsset(asset.id)}>{asset.displayName}</button>)}
+    {editor.project?.assets.filter(asset => asset.kind === 'video').map(asset => <Button variant="navigation" size="sm" className="video-results__source" title={asset.displayName} key={asset.id} aria-pressed={editor.selectedAsset?.id === asset.id} onClick={() => onInspectAsset(asset.id)}><SidebarIcon name="video" /><span>{asset.displayName}</span></Button>)}
     {(editor.project?.assets.filter(asset => asset.kind === 'video').length ?? 0) === 0 && <p>영상을 추가하고 아래 채팅에서 편집을 요청하세요.</p>}
     {jobs.some(job => shouldPollShortsJob(job) || job.stage === 'review' || job.stage === 'failed' || job.stage === 'partial') && <h3>요청한 작업</h3>}
     {jobs.filter(job => shouldPollShortsJob(job) || job.stage === 'review' || job.stage === 'failed' || job.stage === 'partial').map(job => <div key={job.id} className="video-results__job"><span>{labels[job.stage]}</span>{job.error && <p>{job.error}</p>}{shouldPollShortsJob(job) && <button type="button" disabled={job.stage === 'cancelling'} onClick={() => { void cancel(job.id); }}>이 작업 중지</button>}</div>)}
-    {jobs.filter(job => job.sourceProjectId === projectId && !job.parentJobId && (job.recipes?.length ?? 0) > 0).map(job => <button type="button" key={`review-${job.id}`} onClick={() => onReviewShorts?.(job.sourceProjectId, job.id)}>쇼츠 후보 검토 · 선택 일괄 내보내기 ({job.id})</button>)}
+    {jobs.filter(job => job.sourceProjectId === projectId && !job.parentJobId && job.outputMode !== 'edit-tabs' && (job.recipes?.length ?? 0) > 0).map(job => <button type="button" key={`review-${job.id}`} onClick={() => onReviewShorts?.(job.sourceProjectId, job.id)}>쇼츠 후보 검토 · 선택 일괄 내보내기 ({job.id})</button>)}
     {results.length > 0 && <h3>편집 결과</h3>}
     {results.map(item => {
       const exported = item.exportJobId ? snapshot?.exports.get(item.exportJobId) : undefined;

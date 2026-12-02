@@ -73,7 +73,7 @@ function toProviderInfo(provider: LlmCatalogProvider): LlmProviderInfo {
     credentialKey: provider.credentialKey,
     ...(KEY_PLACEHOLDERS[provider.id] === undefined ? {} : { keyPlaceholder: KEY_PLACEHOLDERS[provider.id] }),
     ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
-    description: `${provider.models.length} models over the ${provider.label} API.`
+    description: `Connect an API key to load available models from ${provider.label}.`
   };
 }
 

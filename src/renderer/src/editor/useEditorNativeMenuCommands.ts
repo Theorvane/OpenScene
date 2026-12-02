@@ -20,6 +20,7 @@ type EditorNativeMenuCommandsInput = {
   readonly isAgentBusy: boolean;
   readonly timelinePlaybackAvailable?: boolean;
   readonly canvasMode: boolean;
+  readonly inspectorAvailable?: boolean;
   readonly shortcutPreferences: EditorShortcutPreferences;
   readonly layoutPreference: EditorLayoutPreference;
   readonly onApplyFloatingPreset: (presetId: EditorFloatingPresetId) => void;
@@ -50,6 +51,7 @@ export function useEditorNativeMenuCommands(input: EditorNativeMenuCommandsInput
     hasSelectedClip: editor.selectedClip !== null,
     canDetachAudio: editor.selectedClip?.asset?.kind === 'video',
     canvasMode: input.canvasMode,
+    inspectorAvailable: input.inspectorAvailable !== false,
     canUndoTimeline: editor.canUndoTimeline,
     hasProject: editor.project !== null,
     hasUnsavedTimeline: editor.hasUnsavedTimeline,
@@ -69,6 +71,7 @@ export function useEditorNativeMenuCommands(input: EditorNativeMenuCommandsInput
     editor.selectedClip,
     editor.playheadMs,
     input.canvasMode,
+    input.inspectorAvailable,
     layout
   ]);
 

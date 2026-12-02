@@ -1,4 +1,9 @@
-import type { MediaKind } from './timelineTypes';
+import type { MediaKind, TimelineDocument } from './timelineTypes';
+
+export function timelineUsesMediaAsset(timeline: TimelineDocument, assetId: string): boolean {
+  return timeline.tracks.some(track => track.clips.some(clip => clip.assetId === assetId)) ||
+    timeline.canvas?.sourceTimeline?.tracks.some(track => track.clips.some(clip => clip.assetId === assetId)) === true;
+}
 
 export const MEDIA_LIBRARY_SORTS = ['project', 'name', 'type', 'duration'] as const;
 export type MediaLibrarySort = (typeof MEDIA_LIBRARY_SORTS)[number];

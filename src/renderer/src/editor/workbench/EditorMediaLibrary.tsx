@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { useState, type DragEvent, type ReactElement } from 'react';
 
 import type { MediaLibraryFilters, MediaLibrarySort } from '../../../../shared/mediaLibraryView';
@@ -26,11 +27,16 @@ export type EditorMediaLibraryProps = {
   readonly sortOptions: readonly MediaLibrarySort[];
   readonly selectedAssetId: string;
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
-  readonly onImport: (kind?: MediaKind) => void;
+  readonly onImport: () => void;
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
+  readonly placeLabel?: string;
+  readonly allowUnreadyPlacement?: boolean;
+  readonly allowImportWithoutProject?: boolean;
   readonly onActivateAsset: (assetId: string) => void;
   readonly onRetry: (assetId: string) => void;
+  readonly onRemove?: (assetId: string) => void;
+  readonly removalBlocked?: boolean;
   readonly onAssetDragStart: (event: DragEvent<HTMLButtonElement>, assetId: string) => void;
 };
 
@@ -63,38 +69,41 @@ export function EditorMediaLibrary({
   onImport,
   onSelect,
   onPlace,
+  placeLabel = 'Place on timeline',
+  allowUnreadyPlacement = false,
+  allowImportWithoutProject = false,
   onActivateAsset,
   onRetry,
+  onRemove,
+  removalBlocked = false,
   onAssetDragStart
 }: EditorMediaLibraryProps): ReactElement {
+  const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const title = mode === 'audio' ? 'Audio library' : 'Media library';
+  const title = t(mode === 'audio' ? 'Audio library' : 'Media library');
+  const importLabel = t(mode === 'audio' ? 'Import audio' : 'Import video');
   const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? null;
-  const canPlaceSelected = hasProject && !busy && selectedAsset !== null && selectedAsset.ready;
+  const canPlaceSelected = hasProject && !busy && selectedAsset !== null && (selectedAsset.ready || allowUnreadyPlacement);
 
   return (
     <section className="asset-bin" aria-label={title}>
       <div className="panel-heading asset-bin__header">
         <h2 className="asset-bin__title">{title}</h2>
-        <div className="asset-bin__view-toggle" role="group" aria-label="Library view mode">
+        <div className="asset-bin__view-toggle" role="group" aria-label={t("Library view mode")}>
           <button
             type="button"
             className={`asset-bin__view-button${viewMode === 'grid' ? ' asset-bin__view-button--active' : ''}`}
             aria-pressed={viewMode === 'grid'}
-            aria-label="Grid view"
+            aria-label={t("Grid view")}
             onClick={() => setViewMode('grid')}
-          >
-            Grid
-          </button>
+          >{t("Grid")}</button>
           <button
             type="button"
             className={`asset-bin__view-button${viewMode === 'list' ? ' asset-bin__view-button--active' : ''}`}
             aria-pressed={viewMode === 'list'}
-            aria-label="List view"
+            aria-label={t("List view")}
             onClick={() => setViewMode('list')}
-          >
-            List
-          </button>
+          >{t("List")}</button>
         </div>
       </div>
 
@@ -102,10 +111,10 @@ export function EditorMediaLibrary({
         <button
           type="button"
           className="button asset-bin__toolbar-button"
-          disabled={!hasProject || busy}
-          onClick={() => onImport(mode === 'audio' ? 'audio' : undefined)}
+          disabled={(!hasProject && !allowImportWithoutProject) || busy}
+          onClick={onImport}
         >
-          {mode === 'audio' ? 'Import audio' : 'Import media'}
+          {importLabel}
         </button>
         <button
           type="button"
@@ -113,27 +122,33 @@ export function EditorMediaLibrary({
           disabled={!canPlaceSelected}
           onClick={onPlace}
         >
-          Place on timeline
+          {t(placeLabel)}
         </button>
+        {onRemove && <button type="button" className="button asset-bin__toolbar-button asset-bin__remove"
+          disabled={busy || selectedAsset === null || removalBlocked}
+          title={t(removalBlocked ? 'Remove the file’s clips from the timeline or canvas first.' : 'Remove selected file from project')}
+          onClick={() => { if (selectedAsset) onRemove(selectedAsset.id); }}>
+          {t('Remove from project')}
+        </button>}
       </div>
 
       <div className="asset-bin__find">
         <input
           type="search"
           aria-label={mode === 'audio' ? 'Search audio assets' : 'Search media assets'}
-          placeholder={mode === 'audio' ? 'Search audio…' : 'Search media…'}
+          placeholder={mode === 'audio' ? t("Search audio…") : t("Search media…")}
           value={filters.query}
           disabled={!hasProject}
           onChange={(event) => onFiltersChange({ ...filters, query: event.currentTarget.value })}
         />
         <select
-          aria-label="Sort assets"
+          aria-label={t("Sort assets")}
           value={filters.sort}
           disabled={!hasProject}
           onChange={(event) => onFiltersChange({ ...filters, sort: event.currentTarget.value as MediaLibrarySort })}
         >
           {sortOptions.map((option) => (
-            <option key={option} value={option}>{SORT_LABELS[option]}</option>
+            <option key={option} value={option}>{t(SORT_LABELS[option])}</option>
           ))}
         </select>
       </div>
@@ -146,16 +161,14 @@ export function EditorMediaLibrary({
             disabled={!hasProject}
             onChange={(event) => onFiltersChange({ ...filters, unusedOnly: event.currentTarget.checked })}
           />
-          <span>Unused only</span>
+          <span>{t("Unused only")}</span>
         </label>
         {filtersActive && (
           <button
             type="button"
             className="button button--ghost asset-bin__reset"
             onClick={() => onFiltersChange(defaultFilters)}
-          >
-            Reset
-          </button>
+          >{t("Reset")}</button>
         )}
       </div>
 
@@ -166,10 +179,10 @@ export function EditorMediaLibrary({
           type="button"
           className="asset-bin__dropzone"
           disabled={busy}
-          onClick={() => onImport(mode === 'audio' ? 'audio' : undefined)}
+          onClick={onImport}
         >
           <span className="asset-bin__dropzone-icon" aria-hidden="true">+</span>
-          <strong>{mode === 'audio' ? 'Import audio files' : 'Import local media'}</strong>
+          <strong>{importLabel}</strong>
           <span>Files stay local in the project workspace.</span>
         </button>
       ) : assets.length === 0 ? (
@@ -196,10 +209,10 @@ export function EditorMediaLibrary({
                   }
                   aria-pressed={isSelected}
                   aria-label={`${asset.displayName}, ${KIND_LABELS[asset.kind]}, ${asset.durationLabel}`}
-                  draggable={asset.ready && !busy}
+                  draggable={(asset.ready || allowUnreadyPlacement) && !busy}
                   onClick={() => onSelect(asset.id)}
                   onDoubleClick={() => {
-                    if (asset.ready && !busy) onActivateAsset(asset.id);
+                    if ((asset.ready || allowUnreadyPlacement) && !busy) onActivateAsset(asset.id);
                   }}
                   onDragStart={(event) => onAssetDragStart(event, asset.id)}
                 >

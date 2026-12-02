@@ -5,11 +5,11 @@ import { AiDomainModelProvider } from './AiDomainModelContext';
 import { App } from './App';
 import { ChatGptAuthProvider } from './ChatGptAuthContext';
 import { LlmProvider } from './LlmProviderContext';
-import { ModelVisibilityProvider } from './ModelVisibilityContext';
 import './styles.css';
 import '../styles/ui-tokens.css';
 import '../styles/ui-primitives.css';
 import { bootstrapRendererTheme, ThemeProvider } from './ThemeProvider';
+import { bootstrapLanguage } from './i18n';
 
 const rootElement = document.getElementById('root');
 
@@ -18,6 +18,7 @@ if (rootElement === null) {
 }
 
 bootstrapRendererTheme();
+bootstrapLanguage();
 
 // Platform flag for titlebar layout: macOS reserves room for the traffic lights
 // inside the product chrome when the native titlebar is hidden.
@@ -30,9 +31,7 @@ createRoot(rootElement).render(
       <LlmProvider>
         <ChatGptAuthProvider>
             <AiDomainModelProvider>
-            <ModelVisibilityProvider>
-              <App />
-            </ModelVisibilityProvider>
+            <App />
           </AiDomainModelProvider>
         </ChatGptAuthProvider>
       </LlmProvider>

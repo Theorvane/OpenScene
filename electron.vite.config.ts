@@ -28,6 +28,9 @@ export default defineConfig({
   renderer: {
     root: '.',
     plugins: [react()],
+    server: {
+      headers: { 'Content-Security-Policy': "frame-ancestors 'none'" }
+    },
     build: {
       rollupOptions: {
         input: {

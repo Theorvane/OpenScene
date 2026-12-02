@@ -41,8 +41,6 @@ export function ProjectRail({ editor }: ProjectRailProps): ReactElement {
         <button className="button button--ghost" type="button" onClick={() => void editor.refreshProjects()} disabled={editor.isBusy}>Refresh</button>
       </div>
 
-      <p className="desktop-projects__empty">프로젝트 관리는 왼쪽 사이드바에서 할 수 있습니다.</p>
-
       {editor.project !== null && (
         <div className="runtime-card" role="status">
           Editing <strong>{editor.project.name}</strong>{editor.hasUnsavedTimeline ? ' with unsaved timeline changes.' : '.'}

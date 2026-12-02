@@ -30,3 +30,36 @@ it('keeps the natural chat draft mounted but hides chat and its toggle in detail
     expect(host.querySelector('#desktop-sidebar')?.hasAttribute('inert')).toBe(false);
   } finally { approval.pending = null; act(() => root.unmount()); host.remove(); }
 });
+
+it('keeps settings and menus in the custom title bar while the native overlay owns caption buttons', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPageChange = vi.fn();
+  try {
+    await act(async () => root.render(createElement(AppShell, {
+      activePage: { id: 'edit', chromeLabel: 'Editor' } as any, hasActiveProject: true,
+      onPageChange, activeProjectContext: null, children: 'Workspace'
+    })));
+    const chrome = host.querySelector('.desktop-shell__chrome-content')!;
+    const leading = chrome.querySelector('.desktop-shell__chrome-leading')!;
+    expect(leading.children[0]?.className).toBe('desktop-shell__app-icon');
+    expect(leading.children[1]?.className).toBe('application-menu');
+    expect(leading.children[2]?.getAttribute('aria-controls')).toBe('desktop-sidebar');
+    const menu = chrome.querySelector<HTMLButtonElement>('#application-menu-trigger')!;
+    expect(chrome.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => menu.click());
+    expect(chrome.querySelector('[role="menu"] [aria-label="파일"]')).not.toBeNull();
+    await act(async () => chrome.querySelector<HTMLButtonElement>('[aria-label="파일"]')!.click());
+    expect(chrome.querySelector('[role="menu"][aria-label="파일"] [aria-label="타임라인 저장"]')).not.toBeNull();
+    await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(chrome.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(menu);
+    expect(chrome.querySelector('.desktop-window-controls')).toBeNull();
+    await act(async () => chrome.querySelector<HTMLButtonElement>('[aria-label="설정"]')!.click());
+    expect(onPageChange).toHaveBeenCalledWith('settings');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

@@ -972,8 +972,10 @@ describe('OpenScene-owned accessible editor presentation', () => {
       await Promise.resolve();
     });
 
-    // TimelineCanvas unmounts under sourcePreview; SourceTrackTimeline is the sole scrubber.
-    expect(harness.container.querySelectorAll('[aria-label="Timeline playhead position"]')).toHaveLength(0);
+    // Precision editing stays available alongside the independent source clock.
+    expect(harness.container.querySelectorAll('[aria-label="Timeline playhead position"]')).toHaveLength(1);
+    expect(harness.container.querySelector('#editor-timeline-panel')).not.toBeNull();
+    expect(harness.container.querySelector('[data-source-track]')).toBeNull();
     const sourceSlider = harness.container.querySelector<HTMLInputElement>('input[type="range"][aria-label="원본 영상 재생 위치"]')!;
     expect(sourceSlider).not.toBeNull();
 
@@ -982,6 +984,16 @@ describe('OpenScene-owned accessible editor presentation', () => {
       setInputValue(sourceSlider, '4500');
     });
     expect(harness.getEditor().playheadMs).toBe(2_000);
+
+    harness.setView('shorts');
+    expect(harness.container.querySelector('#editor-timeline-panel')).toBeNull();
+    expect(harness.container.querySelector('[data-source-track="video"]')).not.toBeNull();
+
+    const reviewEditButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="preview-edit"]')!;
+    await act(async () => reviewEditButton.click());
+    expect(harness.container.querySelector('.program-monitor[data-review-mode="true"] input[type="range"]')).not.toBeNull();
+    expect(harness.container.querySelector('#editor-timeline-panel')).toBeNull();
+    harness.setView('timeline');
 
     // Return to edited preview, select clip, and verify real editor.isBusy disables both
     // PlayheadScrubber and TimingCommitField inputs/Apply buttons.

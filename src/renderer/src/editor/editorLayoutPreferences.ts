@@ -76,7 +76,7 @@ export type EditorProgramResizeKeyInput = {
   readonly shiftKey: boolean;
 };
 
-export type EditorSidebarResizeSide = 'left-dock' | 'inspector-left' | 'inspector-right';
+export type EditorSidebarResizeSide = 'left-dock' | 'right-dock' | 'inspector-left' | 'inspector-right';
 
 export type EditorSidebarResizeKeyInput = {
   readonly currentWidth: number;
@@ -115,9 +115,10 @@ export function setEditorInspectorPlacement(preference: EditorLayoutPreference, 
 
 export function getNextEditorSidebarWidthFromKey({ currentWidth, key, shiftKey, side }: EditorSidebarResizeKeyInput): number | null {
   const step = shiftKey ? EDITOR_LAYOUT_SIDEBAR_SHIFT_STEP : EDITOR_LAYOUT_SIDEBAR_ARROW_STEP;
-  const clampWidth = side === 'left-dock' ? clampEditorLeftDockWidth : clampEditorInspectorWidth;
-  const defaultWidth = side === 'left-dock' ? EDITOR_LAYOUT_DEFAULT_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_DEFAULT_INSPECTOR_WIDTH;
-  const direction = side === 'inspector-right' ? -1 : 1;
+  const toolsDock = side === 'left-dock' || side === 'right-dock';
+  const clampWidth = toolsDock ? clampEditorLeftDockWidth : clampEditorInspectorWidth;
+  const defaultWidth = toolsDock ? EDITOR_LAYOUT_DEFAULT_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_DEFAULT_INSPECTOR_WIDTH;
+  const direction = side === 'inspector-right' || side === 'right-dock' ? -1 : 1;
 
   switch (key) {
     case 'ArrowLeft':
@@ -125,9 +126,9 @@ export function getNextEditorSidebarWidthFromKey({ currentWidth, key, shiftKey, 
     case 'ArrowRight':
       return clampWidth(currentWidth + step * direction);
     case 'Home':
-      return side === 'left-dock' ? EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_MIN_INSPECTOR_WIDTH;
+      return toolsDock ? EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_MIN_INSPECTOR_WIDTH;
     case 'End':
-      return side === 'left-dock' ? EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH;
+      return toolsDock ? EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH;
     case 'Enter':
       return defaultWidth;
     default:

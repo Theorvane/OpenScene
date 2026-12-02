@@ -1,5 +1,5 @@
 /*
- * OpenScene Phase 0 Design System Tokens (Orca-aligned neutral desktop workbench).
+ * OpenScene semantic design tokens for the desktop workbench.
  *
  * Semantic aliases of the app-wide theme. Shell, popovers and editor views use
  * the same document preset; spacing/typography tokens remain scoped under --os-*.
@@ -28,6 +28,28 @@
   --os-ui-hover: var(--surface-control-hover);
   --os-ui-active: var(--surface-control-selected);
   --os-ui-scrim: rgba(0, 0, 0, 0.64);
+
+  /* Desktop component roles */
+  --os-shell-chrome-height: 38px;
+  --os-shell-sidebar-width: 248px;
+  --os-shell-sidebar-width-compact: 212px;
+  --os-shell-chat-share: 0.46;
+  --os-shell-chat-min-height: 260px;
+  --os-shell-chat-input-height: 64px;
+  --os-shell-conversation-width: 780px;
+  --os-ui-conversation-surface: var(--os-ui-bg);
+  --os-ui-composer-surface: var(--os-ui-surface-elevated);
+  --os-ui-user-message-surface: var(--os-ui-canvas);
+  --os-ui-sidebar-surface: color-mix(in srgb, var(--os-ui-bg) 55%, var(--os-ui-surface));
+  --os-ui-nav-selected: var(--os-ui-active);
+  --os-ui-nav-indicator: var(--os-ui-cta-bg);
+  --os-ui-icon-size: 18px;
+  --os-ui-list-icon-size: 15px;
+  --os-ui-control-motion: 110ms ease;
+  --os-ui-navigation-inset: 2px;
+
+  --os-ui-media-surface: #08090b;
+  --os-ui-media-fg: #b7bdc9;
 
   /* Foreground hierarchy */
   --os-ui-fg: var(--foreground);
@@ -122,4 +144,11 @@
   --os-z-popover: 700;
   --os-z-dropdown: 700;
   --os-z-tooltip: 750;
+}
+
+:root[data-preset="obsidian-pro"][data-theme="dark"] {
+  --os-ui-sidebar-surface: #252833;
+  --os-ui-conversation-surface: #2d313c;
+  --os-ui-composer-surface: #363b48;
+  --os-ui-user-message-surface: #3b414f;
 }

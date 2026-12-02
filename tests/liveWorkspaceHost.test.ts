@@ -20,7 +20,7 @@ vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => nu
 vi.mock('../src/renderer/src/editor/InspectorPanel', () => ({ InspectorPanel: () => null }));
 vi.mock('../src/renderer/src/editor/ProjectRail', () => ({ ProjectRail: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
-vi.mock('../src/renderer/src/editor/ProgramMonitor', () => ({ ProgramMonitor: ({ editor }: { editor: Record<string, unknown> }) => createElement('div', { 'data-probe': 'monitor' }, `${editor.playheadMs}:${editor.isPlaying}`) }));
+vi.mock('../src/renderer/src/editor/ProgramMonitor', () => ({ ProgramMonitor: ({ editor, reviewMode }: { editor: Record<string, unknown>; reviewMode: boolean }) => createElement('div', { 'data-probe': 'monitor', 'data-review-mode': reviewMode }, `${editor.playheadMs}:${editor.isPlaying}`) }));
 vi.mock('../src/renderer/src/editor/TimelineCanvas', () => ({ TimelineCanvas: () => createElement('div', { 'data-probe': 'timeline', 'data-cua-safe-surface': 'timeline' }) }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => createElement('div', { 'data-probe': 'canvas' }) }));
 vi.mock('../src/renderer/src/editor/shorts/ShortsReviewWorkspace', () => ({ ShortsReviewWorkspace: () => {
@@ -42,7 +42,7 @@ beforeAll(() => {
 afterEach(() => { act(() => unmount?.()); unmount = undefined; vi.clearAllMocks(); });
 
 describe('mounted desktop workspace host', () => {
-  it('uses one shared monitor and visible timeline across modes, with one project toolbar and no default shorts workflow', async () => {
+  it('uses one shared monitor with the editing timeline reserved for precision, with one project toolbar and no default shorts workflow', async () => {
     const modulePath = '../src/renderer/src/editor/TimelineEditor.tsx';
     const { TimelineEditor } = await import(modulePath) as { TimelineEditor: ComponentType<Record<string, unknown>> };
     const editor = {
@@ -72,9 +72,9 @@ describe('mounted desktop workspace host', () => {
       expect(container.querySelector('[data-probe="monitor"]')).toBe(monitor);
       expect(monitor.textContent).toBe('1234:true');
       const visibleTimelines = [...container.querySelectorAll('[data-probe="timeline"]')].filter(node => node.closest('[hidden]') === null);
-      expect(visibleTimelines).toHaveLength(mode === 'node' ? 0 : 1);
+      expect(visibleTimelines).toHaveLength(mode === 'precision' ? 1 : 0);
       expect(container.querySelector('[data-probe="shorts"]')).toBeNull();
-      expect(container.querySelector('[aria-label="Local analysis tools"]') !== null).toBe(mode === 'precision');
+      expect(container.querySelector('[aria-label="Local analysis tools"]')).toBeNull();
     }
     expect(editor.setIsPlaying).toHaveBeenCalledWith(false);
     fixture.cuaPhase = 'acting';
@@ -85,5 +85,9 @@ describe('mounted desktop workspace host', () => {
     expect(container.querySelector('[data-testid="workspace-cua-stop-btn"]')).toBeNull(); // AppShell owns the single protected emergency stop.
     expect(container.textContent).toContain('저장되지 않은 변경 있음');
     expect(fixture.shortcuts).toHaveBeenLastCalledWith(expect.objectContaining({ isLocked: true }));
+    await act(async () => root.render(createElement(TimelineEditor, { editor, useDesktopChrome: true, editorView: 'timeline' })));
+    expect(container.querySelector('.editor-preview__toolbar')).toBeNull();
+    expect(container.querySelector('.os-editor-workbench__inspector')).toBeNull();
+    expect(container.querySelector('[data-probe="monitor"]')).not.toBeNull();
   });
 });

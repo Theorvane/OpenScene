@@ -24,6 +24,23 @@ const TRANSCRIPT: readonly AgentChatDisplayMessage[] = [
 ];
 
 describe('agent chat history store', () => {
+  it('keeps original and edited chats distinct in the same project after reopening', async () => {
+    await withTempDirectory(async (root) => {
+      const projects = new ProjectStore(root);
+      const project = await projects.create({ name: 'Chat project' });
+      const history = new AgentChatHistoryStore(projects);
+      await history.record({ projectId: project.id, conversationId: 'original-chat', chatTab: 'original', messages: TRANSCRIPT });
+      await history.record({ projectId: project.id, conversationId: 'edit-chat', chatTab: 'edit', messages: TRANSCRIPT });
+      await history.record({ projectId: project.id, conversationId: 'original-chat', messages: TRANSCRIPT });
+      const reopened = new AgentChatHistoryStore(projects);
+      await expect(reopened.get(project.id, 'original-chat')).resolves.toMatchObject({ chatTab: 'original' });
+      await expect(reopened.listAllProjects()).resolves.toEqual(expect.arrayContaining([
+        expect.objectContaining({ conversationId: 'original-chat', chatTab: 'original' }),
+        expect.objectContaining({ conversationId: 'edit-chat', chatTab: 'edit' })
+      ]));
+    });
+  });
+
   it('given a recorded conversation, when listed and fetched, then the transcript round-trips from the project folder', async () => {
     await withTempDirectory(async (root) => {
       const projects = new ProjectStore(root);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { connectVideoClips } from '../src/shared/videoCanvas';
-import { DEFAULT_CLIP_EFFECTS, type TimelineDocument } from '../src/shared/timelineTypes';
+import { connectVideoClips, getParallelPlaybackConnections, subtitlePlaybackGroups } from '../src/shared/videoCanvas';
+import { DEFAULT_CLIP_EFFECTS, DEFAULT_TITLE, type TimelineDocument } from '../src/shared/timelineTypes';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { createAgentChatTools, agentChatMutatingToolNames } from '../src/main/agentChatTools';
@@ -20,6 +20,39 @@ function sequence(): TimelineDocument {
 }
 
 describe('connected video canvas', () => {
+  it('keeps each subtitle file in one node and links only the video clips with overlapping cues', () => {
+    const file = '79f56ca1-75e9-447b-9de5-68b4cdd45501';
+    const title = (id: string, start: number, end: number) => ({
+      ...DEFAULT_TITLE, id, timelineStartMs: start, timelineEndMs: end
+    });
+    const groups = subtitlePlaybackGroups([
+      title(`imported-subtitle-${file}-1`, 1000, 2000),
+      title(`imported-subtitle-${file}-2`, 4000, 4500),
+      title('transcript-caption-fixture-1', 2000, 3000),
+      title('auto-caption-fixture-1', 3000, 4000),
+      title('regular-title', 5000, 5500)
+    ], sequence().tracks);
+    expect(groups).toEqual([
+      { id: file, kind: 'file', count: 2, startMs: 1000, endMs: 4500, videoClipIds: ['a', 'c'] },
+      { id: 'captions', kind: 'captions', count: 2, startMs: 2000, endMs: 4000, videoClipIds: ['b'] },
+      { id: 'titles', kind: 'titles', count: 1, startMs: 5000, endMs: 5500, videoClipIds: [] }
+    ]);
+  });
+
+  it('links overlapping audio to each video clip without linking adjoining or out-of-range clips', () => {
+    const pose = sequence();
+    const timeline = { ...pose, tracks: pose.tracks.map(track => track.kind !== 'audio' ? track : {
+      ...track,
+      clips: [
+        { id: 'shared', assetId: 'audio', timelineStartMs: 1500, sourceStartMs: 0, sourceEndMs: 2500, sourceDurationMs: 3000, effects: DEFAULT_CLIP_EFFECTS, keyframes: [] },
+        { id: 'after', assetId: 'audio', timelineStartMs: 5000, sourceStartMs: 0, sourceEndMs: 1000, sourceDurationMs: 3000, effects: DEFAULT_CLIP_EFFECTS, keyframes: [] }
+      ]
+    }) };
+    expect(getParallelPlaybackConnections(timeline.tracks)).toEqual([
+      { audioClipId: 'shared', videoClipId: 'a' }, { audioClipId: 'shared', videoClipId: 'b' }
+    ]);
+  });
+
   it('moves the target after its source, preserves source ranges, respects playback speed and drops obsolete transitions', () => {
     const before = sequence();
     const after = connectVideoClips(before, 'a', 'c')!;
@@ -41,11 +74,11 @@ describe('connected video canvas', () => {
     }, 'a', 'b')).toBeNull();
   });
 
-  it('exposes approved clip connections and removes media generation from Edit Agent', async () => {
+  it('exposes approved child editing and keeps media generation out of Edit Agent', async () => {
     const tools = await createAgentChatTools(new OpenVideoMcpServer());
     const names = tools.map((tool) => tool.name);
-    expect(names).toContain('connectTimelineClips');
-    expect(agentChatMutatingToolNames(tools).has('connectTimelineClips')).toBe(true);
+    expect(names).toContain('createProjectEdit');
+    expect(agentChatMutatingToolNames(tools).has('createProjectEdit')).toBe(true);
     expect(names).not.toContain('createVideoJob');
     expect(names).not.toContain('createImageJob');
     expect(names).not.toContain('createSpeechJob');

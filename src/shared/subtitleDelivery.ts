@@ -1,4 +1,4 @@
-import { isAutomaticCaptionId, resolvedTitleStyle, titleOutputPosition } from './captionStyle';
+import { isSubtitleCaptionId, resolvedTitleStyle, titleOutputPosition } from './captionStyle';
 import type { TimelineDocument, TimelineTitle } from './timelineTypes';
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 
@@ -40,7 +40,7 @@ const DEFAULT_SUBTITLE_FRAME: SubtitleFrame = Object.freeze({ width: 1_920, heig
 
 export function automaticCaptionTitles(timeline: TimelineDocument): readonly TimelineTitle[] {
   return (timeline.titles ?? [])
-    .filter((title) => isAutomaticCaptionId(title.id))
+    .filter((title) => isSubtitleCaptionId(title.id))
     .slice()
     .sort((left, right) => left.timelineStartMs - right.timelineStartMs || left.timelineEndMs - right.timelineEndMs || left.id.localeCompare(right.id));
 }
@@ -48,7 +48,7 @@ export function automaticCaptionTitles(timeline: TimelineDocument): readonly Tim
 /** Manual titles always remain burn-in content; the option controls generated captions only. */
 export function timelineForSubtitleDelivery(timeline: TimelineDocument, delivery: SubtitleDelivery): TimelineDocument {
   if (delivery.burnAutomaticCaptions) return timeline;
-  const titles = (timeline.titles ?? []).filter((title) => !isAutomaticCaptionId(title.id));
+  const titles = (timeline.titles ?? []).filter((title) => !isSubtitleCaptionId(title.id));
   return { ...timeline, ...(titles.length === 0 ? { titles: [] } : { titles }) };
 }
 

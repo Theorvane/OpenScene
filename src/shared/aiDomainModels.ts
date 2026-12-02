@@ -22,6 +22,7 @@ export const AI_DOMAIN_PROVIDERS: readonly AiDomainProvider[] = [
 
 export type AiDomainModelConfig = {
   readonly id: string;
+  readonly openAiAuthMode?: 'chatgpt';
   readonly providerId: string;
   readonly label: string;
   readonly providerLabel: string;

@@ -88,7 +88,7 @@ export function WorkspaceIntakeView({
         <header className="os-ws-intake__header">
           <h1 className="os-ws-intake__title">새 영상 작업 시작</h1>
           <p className="os-ws-intake__subtitle">
-            원본 영상을 불러오고 원하는 편집 결과를 자연어로 설명하세요. 원본 파일은 항상 로컬에 그대로 보존됩니다.
+            원본 영상을 불러오고 채팅에서 원하는 편집 결과를 설명하세요. 원본 파일은 항상 로컬에 그대로 보존됩니다.
           </p>
         </header>
 

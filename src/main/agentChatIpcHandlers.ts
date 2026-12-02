@@ -1,6 +1,6 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
-import type { AgentChatHistoryGetInput, AgentChatTurnState } from '../shared/agentChat';
+import type { AgentChatHistoryGetInput, AgentChatProgress, AgentChatTurnState } from '../shared/agentChat';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { fail, ok } from './ipcResponses';
 import type { AgentChatHistoryStore } from './agentChatHistoryStore';
@@ -15,6 +15,10 @@ export function registerAgentChatIpcHandlers(
     readonly isTrustedSender?: (event: IpcMainInvokeEvent) => boolean;
   } = {}
 ): void {
+  const sendProgress = (event: IpcMainInvokeEvent) => (progress: AgentChatProgress): void => {
+    if (!event.sender.isDestroyed()) event.sender.send(IPC_CHANNELS.agentChatProgress, progress);
+  };
+
   const recordTurn = async (turn: AgentChatTurnState): Promise<void> => {
     if (history === null || turn.messages.length === 0) return;
     const activeProject = sessions.getActiveProject(turn.conversationId);
@@ -22,6 +26,7 @@ export function registerAgentChatIpcHandlers(
     try {
       await history.record({
         projectId: activeProject.projectId,
+        ...(activeProject.chatTab === undefined ? {} : { chatTab: activeProject.chatTab }),
         conversationId: turn.conversationId,
         messages: turn.messages
       });
@@ -33,7 +38,7 @@ export function registerAgentChatIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.agentChatSend, async (_event, request) => {
     if (options.isTrustedSender && !options.isTrustedSender(_event)) return fail('INVALID_INPUT', 'Untrusted agent chat sender');
     try {
-      const turn = await sessions.sendMessage(request);
+      const turn = await sessions.sendMessage(request, sendProgress(_event));
       await recordTurn(turn);
       return ok(turn);
     } catch (err) {
@@ -44,7 +49,7 @@ export function registerAgentChatIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.agentChatApprove, async (_event, request) => {
     if (options.isTrustedSender && !options.isTrustedSender(_event)) return fail('INVALID_INPUT', 'Untrusted approval sender');
     try {
-      const turn = await sessions.respondToApproval(request);
+      const turn = await sessions.respondToApproval(request, sendProgress(_event));
       await recordTurn(turn);
       return ok(turn);
     } catch (err) {

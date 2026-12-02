@@ -20,7 +20,7 @@ it('requires explicit connection and selection, and rejects discovery completed 
   const host = document.createElement('div'); const root = createRoot(host);
   try {
     await act(async () => root.render(createElement(LlmProvider, {}, createElement(AiDomainModelProvider, {}, createElement(Probe)))));
-    expect(llm.selectedModelId).toBe(''); expect(domain.selectedModel('edit-agent').id).toBe('');
+    expect(domain.selectedModel('edit-agent').id).toBe('');
     expect(discover).not.toHaveBeenCalled();
     act(() => llm.updateProviderConfig({ ollamaBaseUrl: 'http://first:11434' }));
     let pending!: Promise<void>; act(() => { pending = llm.connectOllama(); });

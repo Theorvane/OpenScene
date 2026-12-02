@@ -7,6 +7,7 @@ export type EditorNativeMenuStateInput = {
   readonly hasSelectedClip?: boolean;
   readonly canDetachAudio?: boolean;
   readonly canvasMode?: boolean;
+  readonly inspectorAvailable?: boolean;
   readonly canUndoTimeline: boolean;
   readonly hasProject: boolean;
   readonly hasUnsavedTimeline: boolean;
@@ -25,6 +26,7 @@ export function getEditorNativeMenuState(input: EditorNativeMenuStateInput): Tim
   const inspectorVisible = layout.inspectorVisible;
   const canEditClip = (input.hasSelectedClip ?? input.canSplitAtPlayhead) && !input.isBusy;
   const timelinePanels = !input.canvasMode;
+  const inspectorPanels = timelinePanels && input.inspectorAvailable !== false;
   return {
     playPauseLabel: input.isPlaying ? 'Pause' : 'Play',
     commands: {
@@ -43,13 +45,13 @@ export function getEditorNativeMenuState(input: EditorNativeMenuStateInput): Tim
       addVideoTrack: commandState(input.hasProject),
       addAudioTrack: commandState(input.hasProject),
       toggleLeftDock: commandState(timelinePanels, layout.leftDockVisible),
-      toggleInspector: commandState(timelinePanels, inspectorVisible),
-      setInspectorLeft: commandState(timelinePanels, inspectorVisible && layout.inspectorPlacement === 'left'),
-      setInspectorRight: commandState(timelinePanels, inspectorVisible && layout.inspectorPlacement === 'right'),
-      setInspectorFloating: commandState(timelinePanels, inspectorVisible && layout.inspectorPlacement === 'floating'),
+      toggleInspector: commandState(inspectorPanels, inspectorVisible),
+      setInspectorLeft: commandState(inspectorPanels, inspectorVisible && layout.inspectorPlacement === 'left'),
+      setInspectorRight: commandState(inspectorPanels, inspectorVisible && layout.inspectorPlacement === 'right'),
+      setInspectorFloating: commandState(inspectorPanels, inspectorVisible && layout.inspectorPlacement === 'floating'),
       toggleProjectFloating: commandState(timelinePanels, layout.floatingPanels.project.floating),
       toggleProgramFloating: commandState(timelinePanels, layout.floatingPanels.program.floating),
-      toggleInspectorFloating: commandState(timelinePanels, layout.floatingPanels.inspector.floating),
+      toggleInspectorFloating: commandState(inspectorPanels, layout.floatingPanels.inspector.floating),
       toggleExportFloating: commandState(timelinePanels, layout.floatingPanels.export.floating),
       applyCompactReviewPreset: commandState(true),
       applyReviewDeckPreset: commandState(true),

@@ -64,11 +64,11 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: 'Graphite Pro',
     description: 'Unified graphite workbench with blue controls',
     light: {
-      accentColor: '#245bc5',
-      bgPreview: '#e9edf3'
+      accentColor: '#4e52ad',
+      bgPreview: '#eef0f3'
     },
     dark: {
-      accentColor: '#78a9ff',
+      accentColor: '#aeaef5',
       bgPreview: '#191c22'
     }
   }

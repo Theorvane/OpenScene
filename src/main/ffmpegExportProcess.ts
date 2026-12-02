@@ -2,9 +2,17 @@ import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStd
 
 import type { ExportProgress } from '../shared/exportTypes';
 import { FfmpegProgressParser } from './ffmpegProgress';
+import { localProcesses } from './localProcesses';
 
 const MAX_DIAGNOSTIC_CHARACTERS = 8_192;
 const FORCE_KILL_DELAY_MS = 1_000;
+
+export function ffmpegHasNoAudioStream(diagnostics: string): boolean {
+  const normalized = diagnostics.toLowerCase();
+  return normalized.includes('matches no streams') ||
+    normalized.includes('does not contain any stream') ||
+    normalized.includes('stream specifier') && normalized.includes('no stream');
+}
 
 export type SpawnFfmpegProcess = (
   executablePath: string,
@@ -47,7 +55,8 @@ function appendBounded(current: string, chunk: string): string {
 
 export function startFfmpegExportProcess(input: StartFfmpegExportProcessInput): FfmpegExecution {
   const spawnProcess = input.spawnProcess ?? spawn;
-  const child = spawnProcess(input.executablePath, input.args, { shell: false, windowsHide: true });
+  const launch = () => spawnProcess(input.executablePath, input.args, { shell: false, windowsHide: true });
+  const child = input.spawnProcess ? launch() : localProcesses.launch(launch);
   const progressParser = new FfmpegProgressParser(input.durationMs, input.onProgress);
   let diagnostics = '';
   let cancelled = false;

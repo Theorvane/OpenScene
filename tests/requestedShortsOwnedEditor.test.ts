@@ -11,16 +11,26 @@ vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails:
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 
 vi.mock('../src/renderer/src/editor/useTimelineEditor', async importOriginal => { const mod = await importOriginal<{ useTimelineEditor: () => EditorProbe }>(); return { ...mod, useTimelineEditor: () => { editor = mod.useTimelineEditor(); return editor; } }; });
-vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) => createElement('div', {},
-  createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
-  createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'), sidebar, children) }));
+vi.mock('../src/renderer/src/AppShell', async () => {
+  const applicationMenuContextPath = '../src/renderer/src/ApplicationMenuContext';
+  const { ApplicationMenuProvider } = await import(applicationMenuContextPath);
+  const applicationMenuBarPath = '../src/renderer/src/ApplicationMenuBar';
+  const { ApplicationMenuBar } = await import(applicationMenuBarPath);
+  return {
+    AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) =>
+      createElement(ApplicationMenuProvider, { children: createElement('div', {},
+        createElement(ApplicationMenuBar, { editorActive: true, onProjects: () => {}, onSettings: () => {}, onToggleAssistant: () => {}, assistantVisible: false, canToggleAssistant: false }),
+        createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
+        createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'),
+        sidebar, children) })
+  };
+});
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
 vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 
-vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null }) }));
+vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: () => {} }));
-vi.mock('../src/renderer/src/editor/useEditorNativeMenuCommands', () => ({ useEditorNativeMenuCommands: () => {} }));
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetadataProbeHost: () => null }));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
@@ -47,7 +57,7 @@ let root: Root;
 let node: HTMLDivElement;
 let jobs: ShortsJob[];
 let disk: Map<string, LocalProjectSnapshot>;
-let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
+let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'onTimelineMenuCommand' | 'updateTimelineMenuState' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 const fail = () => ({ ok: false as const, error: { code: 'STORAGE_FAILED', message: 'Fixture write failed' } });
 function button(text: string): HTMLButtonElement {
@@ -75,6 +85,8 @@ beforeEach(async () => {
     openProject: vi.fn(async ({ projectId }: { projectId: string }) => ok(disk.get(projectId)!)),
     saveTimeline: vi.fn(async ({ projectId, timeline }) => { const value = { ...disk.get(projectId)!, timeline }; disk.set(projectId, value); return ok(value); }),
     onProjectTimelineChanged: vi.fn(() => () => {}),
+    onTimelineMenuCommand: vi.fn(() => () => {}),
+    updateTimelineMenuState: vi.fn(),
     shortsStart: vi.fn(),
     shortsList: vi.fn(async ({ projectId }) => ok(jobs.filter(job => job.sourceProjectId === projectId))),
     shortsMaterialize: vi.fn(async ({ candidateIds }) => { jobs = [{ ...jobs[0]!, stage: 'completed', items: candidateIds.map((id: string) => ({ candidateId: id, resultProjectId: `r${id.slice(1)}`, status: 'ready' })) }]; return ok(jobs[0]); }),
@@ -126,8 +138,8 @@ describe('actual App requested batch + OpenScene-owned editor controls', () => {
     expect(committed('Clip timeline end in seconds')).toBe('3500');
     expect(editor.project!.timeline.tracks[0]!.clips[0]!.sourceEndMs).toBe(4500);
     const trimmed = editor.project!.timeline;
-    await click('실행 취소'); expect(editor.project!.timeline).not.toEqual(trimmed);
-    await click('다시 실행'); expect(editor.project!.timeline).toEqual(trimmed);
+    await click('Application menu'); await click('File'); await click('Undo'); expect(editor.project!.timeline).not.toEqual(trimmed);
+    await click('Application menu'); await click('File'); await click('Redo'); expect(editor.project!.timeline).toEqual(trimmed);
     expect(editor.project!.timeline).not.toEqual(before);
     await category('Video'); await value('Clip effect position X', '30'); await value('Clip effect scale', '150');
     expect(editor.project!.timeline.tracks[0]!.clips[0]!.effects).toMatchObject({ positionX: 30, scale: 1.5 });

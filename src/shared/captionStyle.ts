@@ -58,6 +58,10 @@ export function isAutomaticCaptionId(id: string): boolean {
   return id.startsWith('auto-caption-') || id.startsWith('transcript-caption-');
 }
 
+export function isSubtitleCaptionId(id: string): boolean {
+  return isAutomaticCaptionId(id) || id.startsWith('imported-subtitle-');
+}
+
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 }

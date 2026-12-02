@@ -4,6 +4,7 @@ import { formatShortsStageLabel } from './shorts/shortsReviewState';
 
 export const SHORTS_CARD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'startShortsSelection',
+  'createAutoClipShorts',
   'createShortsProjects',
   'exportShortsVideos',
   'getShortsJob',
@@ -24,6 +25,7 @@ const VALID_SHORTS_STAGES: ReadonlySet<ShortsJobStage> = new Set([
 ]);
 
 export type RequestedShortsCardSummary = {
+  readonly editTabs?: boolean;
   readonly sourceProjectId: string;
   readonly jobId: string;
   readonly stage: ShortsJobStage;
@@ -35,6 +37,7 @@ export type RequestedShortsCardSummary = {
 };
 
 type ParsedShortsJobRecord = {
+  readonly outputMode?: 'edit-tabs';
   readonly id: string;
   readonly sourceProjectId: string;
   readonly parentJobId?: string;
@@ -59,7 +62,7 @@ function isShortsJobStage(value: unknown): value is ShortsJobStage {
 
 /** True when a durable job is a reviewable source job belonging to `sourceProjectId`. */
 export function isReviewableSourceShortsJob(job: ShortsJob, sourceProjectId: string): boolean {
-  return job.sourceProjectId === sourceProjectId && !job.parentJobId && (job.recipes?.length ?? 0) > 0;
+  return job.sourceProjectId === sourceProjectId && !job.parentJobId && job.outputMode !== 'edit-tabs' && (job.recipes?.length ?? 0) > 0;
 }
 
 /** Returns the source project plus any materialized result project IDs owned by the job. */
@@ -109,6 +112,7 @@ function parseShortsJobRecord(value: unknown): ParsedShortsJobRecord | null {
 
   const createdAt = typeof value['createdAt'] === 'string' ? value['createdAt'] : '';
   return {
+    ...(value['outputMode'] === 'edit-tabs' ? { outputMode: 'edit-tabs' } : {}),
     id: value['id'],
     sourceProjectId: value['sourceProjectId'],
     ...(rawParentJobId === undefined ? {} : { parentJobId: rawParentJobId }),
@@ -159,7 +163,7 @@ export function extractRequestedShortsCards(
 
     const isSource = job.parentJobId === undefined;
     if (isSource) {
-      if (job.candidateCount <= 0) continue;
+      if (job.candidateCount <= 0 && job.outputMode !== 'edit-tabs') continue;
     } else if (job.parentJobId === job.id || (job.candidateCount <= 0 && job.resultProjectIds.length === 0)) {
       continue;
     }
@@ -176,6 +180,7 @@ export function extractRequestedShortsCards(
           isSource: true,
           createdAt: job.createdAt,
           summary: {
+            ...(job.outputMode === 'edit-tabs' ? { editTabs: true } : {}),
             sourceProjectId: job.sourceProjectId,
             jobId: reviewJobId,
             stage: job.stage,
@@ -205,6 +210,7 @@ export function extractRequestedShortsCards(
       isSource,
       createdAt: job.createdAt,
       summary: {
+        ...(job.outputMode === 'edit-tabs' ? { editTabs: true } : {}),
         sourceProjectId: job.sourceProjectId,
         jobId: reviewJobId,
         stage: job.stage,

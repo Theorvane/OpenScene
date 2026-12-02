@@ -6,9 +6,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { ProjectStore } from '../src/main/projectStore';
-import { createInitialTimeline, updateClipEffects } from '../src/shared/timelineLogic';
-import { DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../src/shared/timelineTypes';
+import { createInitialTimeline, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID, placeClip, updateClipEffects } from '../src/shared/timelineLogic';
+import { DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS, DEFAULT_TITLE } from '../src/shared/timelineTypes';
 import { createEmptyAiProjectDocument } from '../src/shared/aiProjectDomain';
+import { AssetLibraryStore } from '../src/main/assetLibraryStore';
+import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
+import { createAgentChatTools } from '../src/main/agentChatTools';
 
 async function withTempDirectory<T>(run: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), 'video-project-store-'));
@@ -20,6 +23,54 @@ async function withTempDirectory<T>(run: (directory: string) => Promise<T>): Pro
 }
 
 describe('project store', () => {
+  it('creates a standalone child highlight edit with synchronized video, audio and captions', async () => {
+    await withTempDirectory(async root => {
+      const projects = new ProjectStore(root);
+      const assets = new AssetLibraryStore(root, projects);
+      const original = await projects.create({ name: 'Talk' });
+      const videoPath = join(root, 'talk.mp4');
+      const voicePath = join(root, 'voice.opus');
+      await writeFile(videoPath, 'video fixture');
+      await writeFile(voicePath, 'audio fixture');
+      const video = await assets.import({ projectId: original.id, sourcePath: videoPath, displayName: 'Talk', kind: 'video', mimeType: 'video/mp4' });
+      const voice = await assets.import({ projectId: original.id, sourcePath: voicePath, displayName: 'Voice', kind: 'audio', mimeType: 'audio/ogg' });
+      for (const asset of [video, voice]) await assets.updateMetadata({ projectId: original.id, assetId: asset.id, durationMs: 10000 });
+
+      const geometry = { timelineStartMs: 0, sourceStartMs: 0, sourceEndMs: 10000, sourceDurationMs: 10000 };
+      const withVideo = placeClip(original.timeline, { trackId: INITIAL_VIDEO_TRACK_ID, clip: { ...geometry, id: 'picture', assetId: video.id } })!;
+      const withVoice = placeClip(withVideo, { trackId: INITIAL_AUDIO_TRACK_ID, clip: { ...geometry, id: 'voice', assetId: voice.id } })!;
+      const saved = await projects.saveTimeline(original.id, { ...withVoice, titles: [{
+        ...DEFAULT_TITLE, id: 'imported-subtitle-caption', text: 'A complete thought.', timelineStartMs: 5500, timelineEndMs: 7100
+      }] });
+
+      const server = new OpenVideoMcpServer();
+      server.setServices(projects);
+      server.setEditAssetOpener(async (projectId, assetId) => (await assets.openPlaybackSource(projectId, assetId))?.file ?? null);
+      const editTool = (await createAgentChatTools(server)).find(item => item.name === 'createProjectEdit')!;
+      const edited = await editTool.invoke({ projectId: original.id, ranges: [
+        { startMs: 1000, endMs: 3000 }, { startMs: 6000, endMs: 7500 }
+      ] });
+      const result = typeof edited === 'string' ? JSON.parse(edited) : edited;
+      expect(result).toMatchObject({ success: true, parentProjectId: original.id, durationMs: 3500 });
+      const child = await new ProjectStore(root).open(result.projectId);
+      expect(child?.editVersion).toMatchObject({ parentProjectId: original.id, rootProjectId: original.id });
+      for (const track of child!.timeline.tracks) {
+        expect(track.clips).toMatchObject([
+          { timelineStartMs: 0, sourceStartMs: 1000, sourceEndMs: 3000 },
+          { timelineStartMs: 2000, sourceStartMs: 6000, sourceEndMs: 7500 }
+        ]);
+      }
+      expect(child?.timeline.titles).toMatchObject([{ timelineStartMs: 2000, timelineEndMs: 3100, text: 'A complete thought.' }]);
+      expect(await projects.open(original.id)).toEqual(saved);
+
+      const failed = await server.createProjectEdit({ projectId: original.id, ranges: [
+        { startMs: 1000, endMs: 3000 }, { startMs: 2000, endMs: 4000 }
+      ] });
+      expect(failed.success).toBe(false);
+      expect(await projects.list()).toHaveLength(2);
+    });
+  });
+
   it('given a strict v1 project, when opened and saved, then timeline metadata and AI defaults are persisted as v4', async () => {
     await withTempDirectory(async (root) => {
       // Given

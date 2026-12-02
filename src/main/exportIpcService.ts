@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { audioProbeArgs, probeSaysAudible } from '../shared/audibleAssets';
 import { FILTER_LIST_ARGS, escapeFontPath, supportsDrawtext } from '../shared/titleFont';
 import type { ApiResponse } from '../shared/models';
@@ -24,6 +25,7 @@ import { preflightExport, preflightSummary } from '../shared/exportPreflight';
 import { reviewExport, type ExportPromise } from '../shared/exportReview';
 import { measureExportedFile } from './exportMeasurement';
 import { inspectFfmpegEncoders, runFfmpegPreparationProbe } from './ffmpegEncoders';
+import { hardwareEncodedExportArgs, type H264EncodingFrame } from './ffmpegHardwareEncoding';
 import { missingFfmpegEncoders } from '../shared/ffmpegExportCapabilities';
 import { discoverFfmpeg, type FfmpegDiscoveryResult } from './ffmpegDiscovery';
 import { startFfmpegExportProcess, type FfmpegExecution, type StartFfmpegExportProcessInput } from './ffmpegExportProcess';
@@ -54,6 +56,7 @@ type ExportIpcServiceDependencies = {
   readonly now?: () => Date;
   readonly inspectContainerMetadata?: (input: InspectContainerMetadataInput) => Promise<MetadataTagInventory>;
   readonly inspectEncoders?: (executablePath: string) => Promise<string>;
+  readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
 };
 
 type PreparedExport = {
@@ -113,6 +116,7 @@ export class ExportIpcService {
   private readonly activeExecutions = new Map<string, FfmpegExecution>();
   private readonly pendingJobs = new Set<string>();
   private cancellationGeneration = 0;
+  private shuttingDown = false;
   private readonly discover: () => Promise<FfmpegDiscoveryResult>;
   private readonly startProcess: (input: StartFfmpegExportProcessInput) => FfmpegExecution;
   private readonly runInBackground: (task: () => Promise<void>) => void;
@@ -132,6 +136,7 @@ export class ExportIpcService {
   }
 
   async startExportJob(payload: unknown): Promise<ApiResponse<LocalExportJob>> {
+    if (this.shuttingDown) return fail('EXPORT_UNAVAILABLE', 'OpenScene is shutting down.');
     const input = parseStartExportJobInput(payload);
     if (input === null) {
       return fail('INVALID_INPUT', 'The export job payload was not valid.');
@@ -268,6 +273,14 @@ export class ExportIpcService {
     for (const jobId of this.pendingJobs) {
       this.dependencies.jobs.cancel(jobId);
       this.activeExecutions.get(jobId)?.cancel();
+    }
+  }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.cancelAll();
+    while (this.pendingJobs.size > 0 || this.activeExecutions.size > 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, 25));
     }
   }
 
@@ -483,18 +496,37 @@ export class ExportIpcService {
     let subtitleOutputPath: string | undefined;
     let provenanceOutputPath: string | undefined;
     try {
-      const execution = this.startProcess({
-        executablePath: prepared.executablePath,
-        args: prepared.args,
-        durationMs: prepared.durationMs,
-        onProgress: (progress) => {
-          if (this.dependencies.jobs.get(jobId)?.state.kind === 'running') {
-            this.dependencies.jobs.updateProgress(jobId, progress);
+      const isRunning = () => this.dependencies.jobs.get(jobId)?.state.kind === 'running';
+      const encode = async (args: readonly string[]): Promise<void> => {
+        const execution = this.startProcess({
+          executablePath: prepared.executablePath,
+          args,
+          durationMs: prepared.durationMs,
+          onProgress: progress => {
+            if (isRunning()) this.dependencies.jobs.updateProgress(jobId, progress);
           }
+        });
+        this.activeExecutions.set(jobId, execution);
+        await execution.completion;
+      };
+      const encoding = await this.dependencies.selectGpuEncoder?.(prepared.executablePath, prepared.promise).catch(() => null);
+      if (!isRunning()) return;
+      const gpuArgs = encoding ? hardwareEncodedExportArgs(prepared.args, encoding) : null;
+      if (gpuArgs === null) {
+        await encode(prepared.args);
+      } else {
+        try {
+          console.info(`[OpenScene][Export] Using ${encoding?.[1]} for ${jobId}`);
+          await encode(gpuArgs);
+        } catch {
+          if (!isRunning()) return;
+          await removeExportOutput(prepared.outputPath);
+          if (!isRunning()) return;
+          this.dependencies.jobs.restartProgress(jobId, prepared.durationMs);
+          console.info(`[OpenScene][Export] Retrying ${jobId} with libx264`);
+          await encode(prepared.args);
         }
-      });
-      this.activeExecutions.set(jobId, execution);
-      await execution.completion;
+      }
       if (this.dependencies.jobs.get(jobId)?.state.kind !== 'running') {
         return;
       }
@@ -571,7 +603,18 @@ export class ExportIpcService {
     }
   }
 
-  private async completedOutput(payload: unknown): Promise<ApiResponse<string>> {
+  async discardTemporaryOutput(jobId: string): Promise<void> {
+    const path = this.completedOutputs.get(jobId);
+    if (!path) return;
+    await Promise.all([
+      removeExportOutput(path),
+      removeExportOutput(join(this.dependencies.exportsRoot, `${jobId}.provenance.json`))
+    ]);
+    this.completedOutputs.delete(jobId);
+  }
+
+  /** Main-process consumers only. Never return this path through IPC. */
+  async completedOutput(payload: unknown): Promise<ApiResponse<string>> {
     const input = parseExportJobActionInput(payload);
     if (input === null) {
       return fail('INVALID_INPUT', 'The export result action payload was not valid.');

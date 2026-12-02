@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShortsService } from '../src/main/shortsService';
 import { ProjectStore } from '../src/main/projectStore';
+import { ProjectLocationRegistry } from '../src/main/projectLocations';
+import { placeClip, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID } from '../src/shared/timelineLogic';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { ExportIpcService } from '../src/main/exportIpcService';
 import type { TranscriptionService } from '../src/main/transcriptionService';
@@ -11,6 +13,8 @@ import type { ShortsJob } from '../src/shared/shortsTypes';
 import type { ShortsSelectionProvider } from '../src/shared/shortsCandidateSelection';
 import type { ApiResponse } from '../src/shared/models';
 import { parseShortsStart } from '../src/shared/shortsValidators';
+import { createAgentChatTools, AGENT_CHAT_SPEND_TOOL_NAMES } from '../src/main/agentChatTools';
+import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -24,7 +28,7 @@ const provider: ShortsSelectionProvider = async () => ({ candidates: cues.map(cu
 
 async function setup(options: { provider?: ShortsSelectionProvider; transcript?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'shorts-service-')); roots.push(root);
-  const projects = new ProjectStore(join(root, 'projects'));
+  const projects = new ProjectStore(join(root, 'projects'), new ProjectLocationRegistry(join(root, 'locations.json')));
   const assets = new AssetLibraryStore(join(root, 'projects'), projects);
   const project = await projects.create({ name: 'Original' });
   const sourcePath = join(root, 'source.mp4'); await writeFile(sourcePath, 'synthetic import bytes, not decodable video');
@@ -41,6 +45,8 @@ async function setup(options: { provider?: ShortsSelectionProvider; transcript?:
       return { ok: true, value: { id, projectId: input.projectId, state: { kind: 'queued' } } };
     }),
     getExportJob: vi.fn(async (input: { jobId: string }) => ({ ok: true, value: { id: input.jobId, state: { kind: exportStates.get(input.jobId) } } })),
+    completedOutput: vi.fn(async () => ({ ok: true, value: sourcePath })),
+    discardTemporaryOutput: vi.fn(async () => undefined),
     isSettled: vi.fn(() => true), cancelExportJob: vi.fn(async () => ({ ok: true, value: { cancelled: true } }))
   };
   const transcription = {
@@ -65,6 +71,48 @@ async function settled(service: ShortsService, id: string): Promise<ShortsJob> {
 }
 
 describe('local multi-shorts service', () => {
+  it('renders the active timeline with separate audio and saves MP4s under durable child edits', async () => {
+    const s = await setup();
+    const parent = await s.projects.createEditVersion(s.project.id, async (projectId, assetId) =>
+      (await s.assets.openPlaybackSource(projectId, assetId))?.file ?? null);
+    const audioPath = join(s.root, 'speech.opus');
+    await writeFile(audioPath, 'fixture audio');
+    const audio = await s.assets.import({ projectId: parent.id, sourcePath: audioPath, displayName: 'Speech', kind: 'audio', mimeType: 'audio/ogg' });
+    await s.assets.updateMetadata({ projectId: parent.id, assetId: audio.id, durationMs: 12000 });
+    const video = parent.assets.find(item => item.kind === 'video')!;
+    const clip = { timelineStartMs: 0, sourceStartMs: 0, sourceEndMs: 12000, sourceDurationMs: 12000 };
+    const withVideo = placeClip(parent.timeline, { trackId: INITIAL_VIDEO_TRACK_ID, clip: { ...clip, id: 'video-clip', assetId: video.id } })!;
+    const withAudio = placeClip(withVideo, { trackId: INITIAL_AUDIO_TRACK_ID, clip: { ...clip, id: 'audio-clip', assetId: audio.id } })!;
+    const before = await s.projects.saveTimeline(parent.id, withAudio);
+    const mcp = new OpenVideoMcpServer();
+    mcp.setShortsService(s.service);
+    const autoClip = (await createAgentChatTools(mcp)).find(tool => tool.name === 'createAutoClipShorts')!;
+    expect(AGENT_CHAT_SPEND_TOOL_NAMES.has(autoClip.name)).toBe(true);
+    const { modelId, ...args } = s.request;
+    const activeProject = { projectId: parent.id, name: parent.name, assetCount: 2, trackCount: 2 };
+    const response = JSON.parse(await autoClip.invoke({ ...args, projectId: parent.id, requestedCount: 2 }, {
+      configurable: { modelId, editProjectContext: JSON.stringify(activeProject) }
+    }));
+    const job = value<ShortsJob>(response);
+    expect(job).toMatchObject({ outputMode: 'edit-tabs', stage: 'completed', cleanupComplete: true });
+    expect(job.items).toHaveLength(2);
+    const reopened = new ProjectStore(join(s.root, 'projects'), new ProjectLocationRegistry(join(s.root, 'locations.json')));
+    for (const [index, item] of job.items.entries()) {
+      expect(item.status).toBe('completed');
+      const edit = await reopened.open(item.resultProjectId!);
+      expect(edit?.editVersion).toEqual({ rootProjectId: s.project.id, parentProjectId: parent.id, number: index + 3, kind: 'shorts', autoClipRunId: job.id });
+      expect(edit?.timeline.tracks.flatMap(track => track.clips)).toHaveLength(1);
+      const folder = await reopened.resolveDirectory(item.resultProjectId!);
+      expect(folder).toContain(join(await reopened.resolveDirectory(s.project.id), `AutoClip-${job.id}`));
+      expect(await readFile(join(folder, 'short.mp4'))).toEqual(await readFile(s.sourcePath));
+    }
+    expect(await reopened.open(parent.id)).toEqual(before);
+    expect(s.exports.startExportJob).toHaveBeenNthCalledWith(1, expect.objectContaining({ projectId: parent.id }));
+    expect(s.exports.startExportJob).toHaveBeenCalledTimes(3);
+    expect(s.transcription.start).toHaveBeenCalledWith(expect.objectContaining({ projectId: expect.not.stringMatching(parent.id), assetId: expect.not.stringMatching(video.id) }));
+    expect(s.exports.discardTemporaryOutput).toHaveBeenCalledWith('export-1');
+  });
+
   it('uses measured evidence, approves isolated editable projects and exports on fresh runs', async () => {
     const s = await setup();
     const before = await s.projects.open(s.project.id);
