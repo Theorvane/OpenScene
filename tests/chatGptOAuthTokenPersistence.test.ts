@@ -181,8 +181,25 @@ describe('ChatGPT OAuth committed token persistence', () => {
     await store.save(bundle('new'));
     expect((await fs.stat(filePath)).mode & 0o777).toBe(0o600);
     const ciphertext = await fs.readFile(filePath);
-    expect(JSON.parse(encryption.decryptString(ciphertext))).toEqual(bundle('new'));
+    expect(JSON.parse(encryption.decryptString(ciphertext))).toEqual({
+      accounts: [{ ...bundle('new'), profileId: 'synthetic-account' }],
+      activeId: 'synthetic-account'
+    });
+    expect(await new ChatGptOAuthTokenStore(directory, encryption).load()).toEqual(bundle('new'));
     expect(ciphertext.toString('utf8')).not.toContain('synthetic-refresh-new');
+    expect(await fs.readdir(directory)).toEqual(['encrypted_chatgpt_oauth.bin']);
+  });
+
+  it('reads legacy bare-bundle ciphertext and migrates on save without losing the active account', async () => {
+    await fs.writeFile(filePath, encryption.encryptString(JSON.stringify(bundle('legacy'))), { mode: 0o600 });
+    expect(await store.load()).toEqual(bundle('legacy'));
+    await store.save(bundle('refreshed'), true);
+    const ciphertext = await fs.readFile(filePath);
+    expect(JSON.parse(encryption.decryptString(ciphertext))).toEqual({
+      accounts: [{ ...bundle('refreshed'), profileId: 'synthetic-account' }], activeId: 'synthetic-account'
+    });
+    expect(ciphertext.toString('utf8')).not.toContain('synthetic-refresh-refreshed');
+    expect(await new ChatGptOAuthTokenStore(directory, encryption).load()).toEqual(bundle('refreshed'));
     expect(await fs.readdir(directory)).toEqual(['encrypted_chatgpt_oauth.bin']);
   });
 });

@@ -38,6 +38,8 @@ let editor: EditorProbe;
 let cleanup: () => void;
 let save: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
+  // Each synthetic project A starts independently; draft recovery is tested separately.
+  window.localStorage.clear();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   save = vi.fn();
   Object.defineProperty(window, 'videoTool', { configurable: true, value: {

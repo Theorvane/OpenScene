@@ -190,7 +190,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
     shortsMode ? 'os-editor-workbench--shorts' : null,
     fullStageMode || useDesktopChrome || !layoutPreference.leftDockVisible ? null : 'os-editor-workbench--tools-right',
     fullStageMode || useDesktopChrome || !layoutPreference.leftDockVisible ? 'os-editor-workbench--left-hidden' : null,
-    layoutPreference.inspectorVisible && !useDesktopChrome ? null : 'os-editor-workbench--inspector-hidden',
+    layoutPreference.inspectorVisible ? null : 'os-editor-workbench--inspector-hidden',
     `os-editor-workbench--inspector-${layoutPreference.inspectorPlacement}`
   ].filter((className): className is string => className !== null).join(' ');
 
@@ -258,7 +258,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
     setIsPlaying: editor.setIsPlaying,
     shortcutPreferences,
     splitAtPlayhead: editor.splitAtPlayhead,
-    toggleInspector: useDesktopChrome ? () => undefined : toggleInspector,
+    toggleInspector,
     toggleLeftDock,
     undoTimeline: editor.undoTimeline
   });
@@ -267,7 +267,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
     editor,
     timelinePlaybackAvailable: active && !inspectingSource,
     canvasMode,
-    inspectorAvailable: !useDesktopChrome,
+    inspectorAvailable: true,
     shortcutPreferences,
     isAgentBusy,
     layoutPreference,
@@ -363,9 +363,9 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
 
       programSplitter={fullStageMode ? null : <EditorProgramSplitter programPercent={layoutPreference.programPercent} onProgramPercentChange={setProgramPercent} />}
 
-      inspector={!useDesktopChrome && !fullStageMode && dockedInspectorVisible ? inspectorPanel : null}
+      inspector={!fullStageMode && dockedInspectorVisible ? inspectorPanel : null}
 
-      inspectorSplitter={fullStageMode || useDesktopChrome ? null : <EditorInspectorSplitter
+      inspectorSplitter={fullStageMode ? null : <EditorInspectorSplitter
         inspectorPlacement={layoutPreference.inspectorPlacement}
         inspectorVisible={layoutPreference.inspectorVisible}
         inspectorWidth={layoutPreference.inspectorWidth}
@@ -378,7 +378,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
       floatingPanels={fullStageMode ? null : <div className="editor-floating-layer" aria-label="Floating workspace panels">
         {floatingProjectVisible && renderFloatingPanel({ child: <ProjectRail editor={editor} />, floatingPanel: layoutPreference.floatingPanels.project, panelId: 'project' })}
         {floatingProgramVisible && renderFloatingPanel({ child: <EditorPreview editor={editor} active={active && !canvasMode} sourceMode={inspectingSource} onSourceModeChange={setInspectingSource} showPreviewSwitch={!useDesktopChrome} showImport={!useDesktopChrome} />, floatingPanel: layoutPreference.floatingPanels.program, panelId: 'program' })}
-        {!useDesktopChrome && floatingInspectorVisible && renderFloatingPanel({ child: inspectorPanel, floatingPanel: layoutPreference.floatingPanels.inspector, panelId: 'inspector' })}
+        {floatingInspectorVisible && renderFloatingPanel({ child: inspectorPanel, floatingPanel: layoutPreference.floatingPanels.inspector, panelId: 'inspector' })}
         {!useDesktopChrome && floatingExportVisible && renderFloatingPanel({ child: <ExportPanel editor={editor} />, floatingPanel: layoutPreference.floatingPanels.export, panelId: 'export' })}
       </div>}
 

@@ -87,7 +87,11 @@ describe('mounted desktop workspace host', () => {
     expect(fixture.shortcuts).toHaveBeenLastCalledWith(expect.objectContaining({ isLocked: true }));
     await act(async () => root.render(createElement(TimelineEditor, { editor, useDesktopChrome: true, editorView: 'timeline' })));
     expect(container.querySelector('.editor-preview__toolbar')).toBeNull();
-    expect(container.querySelector('.os-editor-workbench__inspector')).toBeNull();
+    expect(container.querySelector('.os-editor-workbench__inspector')).not.toBeNull();
+    for (const editorView of ['shorts', 'canvas'] as const) {
+      await act(async () => root.render(createElement(TimelineEditor, { editor, useDesktopChrome: true, editorView })));
+      expect(container.querySelector('.os-editor-workbench__inspector')).toBeNull();
+    }
     expect(container.querySelector('[data-probe="monitor"]')).not.toBeNull();
   });
 });

@@ -23,15 +23,17 @@ describe('Edit Agent workspace wiring', () => {
     expect(panel).not.toContain('agent-chat-panel__title');
     expect(panel).toContain('<AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings} />');
     expect(panel).not.toContain('AgentChatSessionPicker');
-    expect(sidebar).toContain('project.id === sessionOwner && <AgentChatSessionPicker');
-    expect(sidebar).toContain("props.videoChatTabs?.find(tab => tab.chatTab === 'original')?.projectId ?? props.activeProjectId");
+    expect(sidebar).toContain('videoChatTabs={editTree(project, props.projects.filter(child => child.editVersion?.rootProjectId === project.id))}');
+    expect(sidebar).toContain('onOpenVideoChat={props.onOpenVideoChat}');
+    expect(sidebar).toContain('project.id === props.activeProjectId && <AgentChatSessionPicker');
     expect(context).toContain('startNewSession');
     expect(context).toContain('switchSession');
     expect(panel).toContain('agent-chat-log');
-    expect(panel).toContain('messages.map((message) => (');
+    expect(panel).toContain('rows.map((row, index) => {');
     // Rendering lives in AgentChatMessageView: markdown for turns, a collapsed
     // status row for tool payloads.
-    expect(panel).toContain('<AgentChatMessageView key={message.id} message={message} />');
+    expect(panel).toContain("if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message} />");
+    expect(panel).toContain('row.messages.map(message => <li key={message.id}><AgentChatMessageView message={message} /></li>)');
     expect(panel).toContain('agent-chat-approval');
     expect(panel).toContain('Reset conversation');
     expect(panel).toContain('Tell OpenScene what to do…');

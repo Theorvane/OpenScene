@@ -615,7 +615,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.shortsStart).not.toHaveBeenCalled();
   });
 
-  it('opens the matching transcript and preserves separate drafts across original and edit tabs', async () => {
+  it('opens the matching transcript and preserves separate drafts across the nested edit-version tree', async () => {
     const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
     disk.set(edit.id, edit);
     for (const [projectId, chatTab, title] of [
@@ -638,23 +638,24 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const sidebar = container.querySelector('#desktop-sidebar')!;
     expect(chat.textContent).toContain('First cut transcript');
     expect(chat.textContent).not.toContain('Original transcript');
-    expect(sidebar.querySelectorAll('[data-chat-tab]')).toHaveLength(3);
+    const projectTree = sidebar.querySelector('[title="Project A"]')!.closest('.desktop-project-row')!.parentElement!;
+    expect(projectTree.querySelectorAll('[data-chat-tab]')).toHaveLength(2);
+    expect([...projectTree.querySelectorAll('[data-chat-tab]')].map(row => row.getAttribute('data-chat-tab'))).toEqual(['edit', 'edit']);
     expect(sidebar.querySelector('[aria-label="새 채팅 세션"]')).toBeNull();
     await setTextareaValue(chat.querySelector('textarea')!, 'Edit draft');
-    await clickButton('원본', tabs);
-    expect(chat.textContent).toContain('Original transcript');
+    await clickButton('Second cut transcript', projectTree);
+    expect(chat.textContent).toContain('Second cut transcript');
     expect(chat.querySelector('textarea')!.value).toBe('');
-    await setTextareaValue(chat.querySelector('textarea')!, 'Original draft');
-    await clickButton('First cut transcript', sidebar);
+    await setTextareaValue(chat.querySelector('textarea')!, 'Second edit draft');
+    await clickButton('First cut transcript', projectTree);
     expect(chat.querySelector('textarea')!.value).toBe('Edit draft');
-    await clickButton('Second cut transcript', sidebar);
+    await clickButton('Second cut transcript', projectTree);
     expect(findButton('편집 2', tabs).getAttribute('aria-pressed')).toBe('true');
     expect(chat.textContent).toContain('Second cut transcript');
-    await clickButton('원본', tabs);
-    expect(chat.querySelector('textarea')!.value).toBe('Original draft');
+    expect(chat.querySelector('textarea')!.value).toBe('Second edit draft');
     await clickButton('Send Edit Agent prompt', chat);
     expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
-      conversationId: 'projectA-original', activeProject: expect.objectContaining({ projectId: 'projectA', chatTab: 'original' })
+      conversationId: `${edit.id}-edit`, activeProject: expect.objectContaining({ projectId: edit.id, chatTab: 'edit' })
     }));
   });
 
@@ -682,12 +683,12 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(restoredChat.textContent).toContain('Saved video chat');
     expect(restoredChat.querySelector('textarea')!.value).toBe('Resume this draft');
 
-    await clickButton('원본', container.querySelector('.edit-version-tabs')!);
+    await clickButton('편집 1', container.querySelector('.edit-version-tabs')!);
     await setTextareaValue(container.querySelector('#edit-agent-prompt')!, 'Original draft');
     await act(async () => root.unmount());
     root = createRoot(container);
     await mountActualApp();
-    expect(findButton('원본', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
+    expect(findButton('편집 1', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector<HTMLTextAreaElement>('#edit-agent-prompt')!.value).toBe('Original draft');
     expect(container.querySelector('.desktop-shell__chat')?.textContent).not.toContain('Saved video chat');
   });
@@ -835,8 +836,8 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await mountActualApp();
     await selectSidebarProject('Project A');
     const tabs = () => container.querySelector('.edit-version-tabs')!;
-    await clickButton('원본', tabs());
-    expect(findButton('원본', tabs()).getAttribute('aria-pressed')).toBe('true');
+    await clickButton('편집 1', tabs());
+    expect(findButton('편집 1', tabs()).getAttribute('aria-pressed')).toBe('true');
     await clickButton('새 편집본 만들기', tabs());
     expect(findButton('편집 2', tabs()).getAttribute('aria-pressed')).toBe('true');
     expect(bridge.createEditVersion).toHaveBeenCalledWith({ projectId: 'projectA' });
