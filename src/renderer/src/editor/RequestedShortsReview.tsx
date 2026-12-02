@@ -5,19 +5,33 @@ import type { TimelineEditorController } from './useTimelineEditor';
 import { ShortsBatchExportPanel } from './shorts/ShortsBatchExportPanel';
 import { aggregateShortsExports, shouldPollShortsJob } from './shorts/shortsReviewState';
 import { writeExportFramePreference } from './exportFramePreference';
+import { isReviewableSourceShortsJob, shortsJobOwnedProjectIds } from './requestedShortsCard';
 import './shorts/shortsReview.css';
 
 export type RequestedShortsContext = { readonly sourceProjectId: string; readonly jobId: string };
 
 /** On-demand review only. Selection is authored here; result edits belong to the shared editor. */
-export function RequestedShortsReview({ context, editor, active, onClose, onEdit }: {
+export function RequestedShortsReview({
+  context,
+  editor,
+  active,
+  activationId = 0,
+  onClose,
+  onEdit,
+  onInvalidate,
+  onScopeVerified
+}: {
   readonly context: RequestedShortsContext;
   readonly editor: TimelineEditorController;
   readonly active: boolean;
+  readonly activationId?: number;
   readonly onClose: () => void;
   readonly onEdit: () => void;
+  readonly onInvalidate?: () => void;
+  readonly onScopeVerified?: (sourceProjectId: string, jobId: string, ownedProjectIds: readonly string[]) => void;
 }): ReactElement {
   const [jobs, setJobs] = useState<readonly ShortsJob[]>([]);
+  const [hasVerifiedList, setHasVerifiedList] = useState(false);
   const [exports, setExports] = useState<Readonly<Record<string, LocalExportJob>>>({});
   const [candidates, setCandidates] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<readonly string[]>([]);
@@ -28,17 +42,26 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
   const [savedNavigation, setSavedNavigation] = useState<{ target: string; epoch: number; activation: number; fingerprint: string } | null>(null);
   const latest = useRef(editor); latest.current = editor;
   const enabled = useRef(active); enabled.current = active;
+  const onInvalidateRef = useRef(onInvalidate); onInvalidateRef.current = onInvalidate;
+  const onScopeVerifiedRef = useRef(onScopeVerified); onScopeVerifiedRef.current = onScopeVerified;
+  const openedFromProjectIdRef = useRef<string | null>(editor.project?.id ?? null);
   const live = useRef(false);
   const actionLock = useRef(false);
   const generation = useRef(0);
-  const job = jobs.find(item => item.id === context.jobId && item.sourceProjectId === context.sourceProjectId) ?? null;
+  const job = jobs.find(item => item.id === context.jobId && isReviewableSourceShortsJob(item, context.sourceProjectId)) ?? null;
   const runs = jobs.filter(item => item.parentJobId === context.jobId);
-  const ownedProjects = new Set([context.sourceProjectId, ...(job?.items.flatMap(item => item.resultProjectId ? [item.resultProjectId] : []) ?? [])]);
+  const ownedProjects = new Set<string>([
+    context.sourceProjectId,
+    ...(job !== null
+      ? job.items.flatMap(item => item.resultProjectId ? [item.resultProjectId] : [])
+      : (!hasVerifiedList && openedFromProjectIdRef.current !== null ? [openedFromProjectIdRef.current] : []))
+  ]);
   const inScope = editor.project !== null && ownedProjects.has(editor.project.id);
   const activationEpoch = useRef(0);
-  const previousActivation = useRef(active && inScope);
-  if (previousActivation.current !== (active && inScope)) {
-    previousActivation.current = active && inScope; activationEpoch.current += 1;
+  const previousActivation = useRef({ active: active && inScope, activationId });
+  if (previousActivation.current.active !== (active && inScope) || previousActivation.current.activationId !== activationId) {
+    previousActivation.current = { active: active && inScope, activationId };
+    activationEpoch.current += 1;
   }
   const projectId = editor.project?.id;
   const projectEpoch = useRef(0);
@@ -46,6 +69,12 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
   if (previousProject.current !== projectId) { previousProject.current = projectId; projectEpoch.current += 1; }
   useEffect(() => { live.current = true; return () => { live.current = false; generation.current += 1; activationEpoch.current += 1; }; }, []);
   useEffect(() => { setPendingProject(null); }, [projectId]);
+  useEffect(() => {
+    if (!inScope) {
+      activationEpoch.current += 1;
+      onInvalidateRef.current?.();
+    }
+  }, [inScope]);
 
   useEffect(() => {
     if (!active || !inScope) return;
@@ -57,7 +86,18 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
         if (cancelled) return;
         if (!response.ok) throw new Error(response.error.message);
         const scoped = response.value.filter(item => item.sourceProjectId === context.sourceProjectId);
-        const parent = scoped.find(item => item.id === context.jobId);
+        const parent = scoped.find(item => item.id === context.jobId && isReviewableSourceShortsJob(item, context.sourceProjectId));
+        if (!parent) {
+          activationEpoch.current += 1;
+          onInvalidateRef.current?.();
+          return;
+        }
+        const liveOwnedIds = shortsJobOwnedProjectIds(parent);
+        if (latest.current.project === null || !liveOwnedIds.includes(latest.current.project.id)) {
+          activationEpoch.current += 1;
+          onInvalidateRef.current?.();
+          return;
+        }
         const related = scoped.filter(item => item.parentJobId === context.jobId);
         const exportJobs: Record<string, LocalExportJob> = {};
         await Promise.all(related.flatMap(run => run.items).map(async item => {
@@ -66,8 +106,15 @@ export function RequestedShortsReview({ context, editor, active, onClose, onEdit
           if (result.ok && result.value.id === item.exportJobId && result.value.projectId === item.resultProjectId) exportJobs[item.exportJobId] = result.value;
         }));
         if (cancelled) return;
+        if (latest.current.project === null || !liveOwnedIds.includes(latest.current.project.id)) {
+          activationEpoch.current += 1;
+          onInvalidateRef.current?.();
+          return;
+        }
+        setHasVerifiedList(true);
+        onScopeVerifiedRef.current?.(context.sourceProjectId, context.jobId, liveOwnedIds);
         setJobs(scoped); setExports(exportJobs);
-        if (parent && !shouldPollShortsJob(parent) && !related.some(shouldPollShortsJob)) return;
+        if (!shouldPollShortsJob(parent) && !related.some(shouldPollShortsJob)) return;
       } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : '작업을 불러오지 못했습니다.'); }
       if (!cancelled) timer = setTimeout(() => { void refresh(); }, 1000);
     };

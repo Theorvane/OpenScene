@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactElement } from 'react';
 
 import { contextPressure, contextUsagePercent, formatContextUsage } from '../../shared/agentChatUsage';
 import { useAgentChat } from './AgentChatContext';
-import { AgentChatMessageView } from './AgentChatMessageView';
+import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentChatSessionPicker } from './AgentChatSessionPicker';
 import { AgentModelPicker } from './AgentModelPicker';
 import { Button } from './ui';
@@ -12,13 +12,14 @@ type AgentChatPanelProps = {
   readonly onCollapse?: () => void;
   readonly inline?: boolean;
   readonly onOpenSettings?: (() => void) | undefined;
+  readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
 type AgentChatPanelStyle = CSSProperties & {
   readonly '--agent-chat-panel-width': string;
 };
 
-export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpenSettings }: AgentChatPanelProps): ReactElement {
+export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpenSettings, onOpenShortsReview }: AgentChatPanelProps): ReactElement {
   const {
     selectedModel,
     hasConnectedProvider,
@@ -57,6 +58,10 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
   };
 
   const panelStyle: AgentChatPanelStyle = { '--agent-chat-panel-width': `${width}px` };
+  const shortsReviewScope = useMemo(
+    () => ({ activeProjectId: activeProject?.projectId ?? null, onOpenShortsReview }),
+    [activeProject?.projectId, onOpenShortsReview]
+  );
 
   return (
     <aside
@@ -125,9 +130,11 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
 
         <div className="agent-chat-log" aria-live="polite">
           {!modelReady && <div className="status-card" role="status"><p>{hasConnectedProvider ? '연결된 제공자에서 사용할 편집 모델을 선택하세요.' : '모델 제공자 연결이 필요합니다. 연결 후 사용할 모델을 직접 선택하세요.'}</p>{onOpenSettings && <Button type="button" onClick={onOpenSettings}>모델 제공자 설정</Button>}</div>}
-          {messages.map((message) => (
-            <AgentChatMessageView key={message.id} message={message} />
-          ))}
+          <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
+            {messages.map((message) => (
+              <AgentChatMessageView key={message.id} message={message} />
+            ))}
+          </AgentChatShortsReviewContext.Provider>
 
           {pendingApproval && (
             <div
