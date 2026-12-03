@@ -92,6 +92,8 @@ typecheck/device requirements unless the user explicitly reopens that scope.
 
 - Put reusable editing and indexing rules in `src/shared/`; preserve pure typed contracts.
 - Keep desktop file access, FFmpeg, credentials and OS operations in `src/main/`.
+- Every desktop feature and fix must cover Windows, macOS and Linux. Inspect platform branches, runtime discovery/installation, packaging, permissions and cleanup on all three; do not silently ship a Windows-only implementation. Preserve existing platform support.
+- CI must typecheck, test and build on Windows, macOS and Linux. Exercise affected native flows where runners/devices are available, and explicitly report any unverified OS or distribution behavior. OS-specific restrictions require a concrete technical reason and an actionable UI explanation.
 - A desktop feature does not require a mobile screen or mobile parity work.
 - Verify with root `npm run typecheck`, `npm test`, and `npm run build`.
 - Exercise affected desktop flows and report unverified platform behavior.

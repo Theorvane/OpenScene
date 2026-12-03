@@ -319,6 +319,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
       case 'local-tools':
         return (
           <>
+            <p className="settings-account-intro">{t('Installing tools may download files. Linux system packages may require administrator authorization.')}</p>
             <div className="settings-list">
               <div className="settings-list__row">
                 <div className="settings-list__main settings-list__main--stacked">

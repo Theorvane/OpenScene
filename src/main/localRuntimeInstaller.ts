@@ -27,11 +27,15 @@ async function executeInstaller(executable: string, args: string[]): Promise<voi
       try { process.kill(-child.pid, 'SIGKILL'); } catch { /* Group already exited. */ }
     }
   };
-  const timeout = setTimeout(killGroup, installOptions.timeout);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
+      timeout = setTimeout(() => {
+        killGroup();
+        reject(new Error('Runtime installation timed out. A system package installation may still be running; wait for it to finish before trying again.'));
+      }, installOptions.timeout);
       child.once('error', reject);
-      child.once('close', code => code === 0 ? resolve() : reject(new Error('macOS runtime installation failed. Check Homebrew and your network connection, then try again.')));
+      child.once('close', code => code === 0 ? resolve() : reject(new Error(process.platform === 'linux' ? 'Linux runtime installation failed. Check your network, system packages and authorization, then try again.' : 'macOS runtime installation failed. Check Homebrew and your network connection, then try again.')));
     });
   } finally {
     clearTimeout(timeout);
@@ -50,12 +54,37 @@ export function registerLocalRuntimeInstaller(
     if (event.senderFrame !== event.sender.mainFrame || (runtime !== 'ffmpeg' && runtime !== 'whisper')) {
       return fail('INVALID_INPUT', 'Invalid runtime installation request.');
     }
-    if (process.platform !== 'win32' && process.platform !== 'darwin') return fail('INVALID_INPUT', 'In-app installation is available on Windows and macOS.');
+    if (process.platform !== 'win32' && process.platform !== 'darwin' && process.platform !== 'linux') return fail('INVALID_INPUT', 'In-app installation is available on Windows, macOS and Linux.');
     if (process.platform === 'win32' && runtime === 'whisper' && process.arch !== 'x64') return fail('INVALID_INPUT', 'This Whisper.cpp installer requires Windows x64.');
     if (installing) return fail('INVALID_INPUT', 'An installation is already running.');
     installing = true;
     try {
-      if (process.platform === 'darwin') {
+      if (process.platform === 'linux') {
+        if (runtime === 'ffmpeg') {
+          if ((await discoverFfmpeg()).kind !== 'unavailable') return ok(true);
+          const managers: readonly [string, string[]][] = [
+            ['/usr/bin/apt-get', ['install', '-y', 'ffmpeg']],
+            ['/usr/bin/dnf', ['install', '-y', 'ffmpeg-free']],
+            ['/usr/bin/pacman', ['-S', '--needed', '--noconfirm', 'ffmpeg']],
+            ['/usr/bin/zypper', ['--non-interactive', 'install', 'ffmpeg']]
+          ];
+          let manager: (typeof managers)[number] | undefined;
+          for (const entry of managers) {
+            if (await access(entry[0], constants.X_OK).then(() => true, () => false)) { manager = entry; break; }
+          }
+          if (!manager) throw new Error('Install FFmpeg using your Linux distribution package manager, then check again.');
+          if (!await access('/usr/bin/pkexec', constants.X_OK).then(() => true, () => false)) throw new Error('Linux installation requires a desktop polkit authentication agent. Install FFmpeg using your system package manager, then check again.');
+          await executeInstaller('/usr/bin/pkexec', ['--disable-internal-agent', manager[0], ...manager[1]]);
+          const status = await discoverFfmpeg();
+          if (status.kind === 'unavailable') throw new Error(status.reason);
+        } else {
+          if ((await whisperStatus()).ready) return ok(true);
+          if (process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('The Linux Whisper.cpp installer supports x64 and arm64.');
+          await executeInstaller('/bin/bash', [join(resourceDirectory, 'scripts', 'install-transcription-runtime-linux.sh'), process.arch, userDataDirectory]);
+          const status = await whisperStatus();
+          if (!status.ready) throw new Error(status.reason ?? 'Whisper.cpp was installed but failed its readiness check.');
+        }
+      } else if (process.platform === 'darwin') {
         if (runtime === 'ffmpeg' ? (await discoverFfmpeg()).kind !== 'unavailable' : (await whisperStatus()).ready) return ok(true);
         const candidates = process.arch === 'arm64' ? ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'] : ['/usr/local/bin/brew', '/opt/homebrew/bin/brew'];
         let brew: string | undefined;
@@ -96,7 +125,7 @@ export function registerLocalRuntimeInstaller(
     } catch (error) {
       const failure = error as Error & { code?: unknown };
       return fail('UNKNOWN_ERROR', typeof failure.code === 'number' || failure.code === 'ENOENT'
-        ? (process.platform === 'darwin' ? 'macOS runtime installation failed. Check Homebrew and your network connection, then try again.' : runtime === 'ffmpeg' ? 'WinGet could not install FFmpeg. Check Windows App Installer and try again.'
+        ? (process.platform === 'linux' ? 'Linux runtime installation failed. Check your network, system packages and authorization, then try again.' : process.platform === 'darwin' ? 'macOS runtime installation failed. Check Homebrew and your network connection, then try again.' : runtime === 'ffmpeg' ? 'WinGet could not install FFmpeg. Check Windows App Installer and try again.'
           : 'Whisper.cpp installation failed. Check your network connection and try again.')
         : failure.message);
     } finally {
