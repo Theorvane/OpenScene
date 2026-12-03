@@ -28,3 +28,14 @@ it('stops only tracked workers, waits for close, and blocks new workers during s
     await otherClosed;
   }
 });
+
+it.skipIf(process.platform === 'win32')('kills a detached installer process group on shutdown', async () => {
+  const registry = new LocalProcessRegistry();
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+  registry.track(child, true);
+  await once(child, 'spawn');
+  const closed = once(child, 'close');
+  await registry.shutdown();
+  expect((await closed)[1]).toBe('SIGKILL');
+  expect(() => process.kill(-child.pid!, 0)).toThrow();
+});

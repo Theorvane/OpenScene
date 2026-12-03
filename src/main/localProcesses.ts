@@ -42,6 +42,10 @@ export class LocalProcessRegistry {
             { windowsHide: true, timeout: 5000 }, () => resolve());
         });
       }
+      // tree=true POSIX children are launched detached in their own process group.
+      if (tree && globalThis.process.platform !== 'win32') {
+        try { globalThis.process.kill(-child.pid, 'SIGKILL'); } catch { /* Group already exited. */ }
+      }
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       await closed;
     })).then(() => undefined);

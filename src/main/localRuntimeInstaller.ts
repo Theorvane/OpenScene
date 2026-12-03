@@ -1,4 +1,6 @@
-﻿import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { IpcMain } from 'electron';
@@ -12,9 +14,29 @@ const installOptions = { windowsHide: true, timeout: 20 * 60_000, maxBuffer: 2 *
 
 async function executeInstaller(executable: string, args: string[]): Promise<void> {
   localProcesses.assertAvailable();
-  const pending = execute(executable, args, installOptions);
-  localProcesses.track(pending.child, true);
-  await pending;
+  if (process.platform === 'win32') {
+    const pending = execute(executable, args, installOptions);
+    localProcesses.track(pending.child, true);
+    await pending;
+    return;
+  }
+  const child = spawn(executable, args, { detached: true, stdio: 'ignore' });
+  localProcesses.track(child, true);
+  const killGroup = () => {
+    if (child.pid !== undefined) {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* Group already exited. */ }
+    }
+  };
+  const timeout = setTimeout(killGroup, installOptions.timeout);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', code => code === 0 ? resolve() : reject(new Error('macOS runtime installation failed. Check Homebrew and your network connection, then try again.')));
+    });
+  } finally {
+    clearTimeout(timeout);
+    killGroup();
+  }
 }
 
 export function registerLocalRuntimeInstaller(
@@ -28,12 +50,29 @@ export function registerLocalRuntimeInstaller(
     if (event.senderFrame !== event.sender.mainFrame || (runtime !== 'ffmpeg' && runtime !== 'whisper')) {
       return fail('INVALID_INPUT', 'Invalid runtime installation request.');
     }
-    if (process.platform !== 'win32') return fail('INVALID_INPUT', 'In-app installation is currently available on Windows.');
-    if (runtime === 'whisper' && process.arch !== 'x64') return fail('INVALID_INPUT', 'This Whisper.cpp installer requires Windows x64.');
+    if (process.platform !== 'win32' && process.platform !== 'darwin') return fail('INVALID_INPUT', 'In-app installation is available on Windows and macOS.');
+    if (process.platform === 'win32' && runtime === 'whisper' && process.arch !== 'x64') return fail('INVALID_INPUT', 'This Whisper.cpp installer requires Windows x64.');
     if (installing) return fail('INVALID_INPUT', 'An installation is already running.');
     installing = true;
     try {
-      if (runtime === 'ffmpeg') {
+      if (process.platform === 'darwin') {
+        if (runtime === 'ffmpeg' ? (await discoverFfmpeg()).kind !== 'unavailable' : (await whisperStatus()).ready) return ok(true);
+        const candidates = process.arch === 'arm64' ? ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'] : ['/usr/local/bin/brew', '/opt/homebrew/bin/brew'];
+        let brew: string | undefined;
+        for (const candidate of candidates) {
+          if (await access(candidate, constants.X_OK).then(() => true, () => false)) { brew = candidate; break; }
+        }
+        if (!brew) throw new Error('Install Homebrew first, then try in-app installation again.');
+        if (runtime === 'ffmpeg') {
+          await executeInstaller(brew, ['install', 'ffmpeg']);
+          const status = await discoverFfmpeg();
+          if (status.kind === 'unavailable') throw new Error(status.reason);
+        } else {
+          await executeInstaller('/bin/bash', [join(resourceDirectory, 'scripts', 'install-transcription-runtime.sh'), brew, userDataDirectory]);
+          const status = await whisperStatus();
+          if (!status.ready) throw new Error(status.reason ?? 'Whisper.cpp was installed but failed its readiness check.');
+        }
+      } else if (runtime === 'ffmpeg') {
         const appData = process.env.LOCALAPPDATA;
         if (!appData || !isAbsolute(appData)) throw new Error('Windows App Installer (WinGet) is unavailable.');
         const winget = join(appData, 'Microsoft', 'WindowsApps', 'winget.exe');
@@ -57,7 +96,7 @@ export function registerLocalRuntimeInstaller(
     } catch (error) {
       const failure = error as Error & { code?: unknown };
       return fail('UNKNOWN_ERROR', typeof failure.code === 'number' || failure.code === 'ENOENT'
-        ? (runtime === 'ffmpeg' ? 'WinGet could not install FFmpeg. Check Windows App Installer and try again.'
+        ? (process.platform === 'darwin' ? 'macOS runtime installation failed. Check Homebrew and your network connection, then try again.' : runtime === 'ffmpeg' ? 'WinGet could not install FFmpeg. Check Windows App Installer and try again.'
           : 'Whisper.cpp installation failed. Check your network connection and try again.')
         : failure.message);
     } finally {

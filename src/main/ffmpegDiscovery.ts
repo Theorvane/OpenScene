@@ -52,6 +52,7 @@ export async function discoverFfmpeg(options: FfmpegDiscoveryOptions = {}): Prom
   }
 
   const pathDirectories = (environment.PATH ?? '').split(delimiter).filter((directory) => isAbsolute(directory));
+  if (platform === 'darwin') pathDirectories.push('/opt/homebrew/bin', '/usr/local/bin');
   for (const directory of pathDirectories) {
     for (const name of executableNames(platform, environment)) {
       const executablePath = await resolveExecutable(join(directory, name), platform);
