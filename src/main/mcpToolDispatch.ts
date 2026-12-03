@@ -4,6 +4,7 @@ import type { ApiResponse } from '../shared/models';
 
 /** Dispatch only decorated tools, using the same input schemas the agent sees. */
 export async function executeRegisteredEditorTool(server: OpenVideoMcpServer, name: unknown, input: unknown): Promise<ApiResponse<unknown>> {
+  if (name === 'generateGoogleFlowVideo') return fail('INVALID_INPUT', 'Approve Google video generation in the project chat.');
   const definition = typeof name === 'string' ? getOpenVideoMcpDefinition()?.tools.find(tool => tool.name === name) : undefined;
   if (!definition) return fail('INVALID_INPUT', 'Choose a registered editing tool.');
   const parsed = definition.input.safeParse(input);

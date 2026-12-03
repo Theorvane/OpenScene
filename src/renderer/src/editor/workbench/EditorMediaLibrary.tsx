@@ -3,6 +3,7 @@ import { useState, type DragEvent, type ReactElement } from 'react';
 
 import type { MediaLibraryFilters, MediaLibrarySort } from '../../../../shared/mediaLibraryView';
 import type { MediaKind } from '../../../../shared/timelineTypes';
+import { LibraryViewToggle, type LibraryViewMode } from './LibraryViewToggle';
 
 export type MediaLibraryAsset = {
   readonly id: string;
@@ -28,6 +29,7 @@ export type EditorMediaLibraryProps = {
   readonly selectedAssetId: string;
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
   readonly onImport: () => void;
+  readonly onImportReference?: () => void;
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
   readonly placeLabel?: string;
@@ -67,6 +69,7 @@ export function EditorMediaLibrary({
   selectedAssetId,
   onFiltersChange,
   onImport,
+  onImportReference,
   onSelect,
   onPlace,
   placeLabel = 'Place on timeline',
@@ -79,7 +82,7 @@ export function EditorMediaLibrary({
   onAssetDragStart
 }: EditorMediaLibraryProps): ReactElement {
   const { t } = useI18n();
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
   const title = t(mode === 'audio' ? 'Audio library' : 'Media library');
   const importLabel = t(mode === 'audio' ? 'Import audio' : 'Import video');
   const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? null;
@@ -89,22 +92,7 @@ export function EditorMediaLibrary({
     <section className="asset-bin" aria-label={title}>
       <div className="panel-heading asset-bin__header">
         <h2 className="asset-bin__title">{title}</h2>
-        <div className="asset-bin__view-toggle" role="group" aria-label={t("Library view mode")}>
-          <button
-            type="button"
-            className={`asset-bin__view-button${viewMode === 'grid' ? ' asset-bin__view-button--active' : ''}`}
-            aria-pressed={viewMode === 'grid'}
-            aria-label={t("Grid view")}
-            onClick={() => setViewMode('grid')}
-          >{t("Grid")}</button>
-          <button
-            type="button"
-            className={`asset-bin__view-button${viewMode === 'list' ? ' asset-bin__view-button--active' : ''}`}
-            aria-pressed={viewMode === 'list'}
-            aria-label={t("List view")}
-            onClick={() => setViewMode('list')}
-          >{t("List")}</button>
-        </div>
+        <LibraryViewToggle mode={viewMode} onChange={setViewMode} />
       </div>
 
       <div className="asset-bin__toolbar" role="toolbar" aria-label={`${title} actions`}>
@@ -116,6 +104,9 @@ export function EditorMediaLibrary({
         >
           {importLabel}
         </button>
+        {onImportReference && <button type="button" className="button asset-bin__toolbar-button"
+          disabled={(!hasProject && !allowImportWithoutProject) || busy}
+          onClick={onImportReference}>{t('Import reference image')}</button>}
         <button
           type="button"
           className="button asset-bin__toolbar-button"

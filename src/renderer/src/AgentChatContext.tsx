@@ -26,6 +26,8 @@ function createConversationId(): string {
   return `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+type QueuedMessage = { readonly id: string; readonly text: string };
+
 interface AgentChatController {
   readonly approvalMode: AgentChatApprovalMode;
   readonly activity: AgentChatToolActivity | null;
@@ -55,6 +57,11 @@ interface AgentChatController {
   readonly startNewSession: () => void;
   readonly switchSession: (conversationId: string) => Promise<void>;
   readonly sendMessage: (text: string) => Promise<void>;
+  readonly queuedMessages: readonly QueuedMessage[];
+  readonly isCancelling: boolean;
+  readonly sendMessageNow: (text: string) => void;
+  readonly prioritizeQueuedMessage: (id: string) => void;
+  readonly removeQueuedMessage: (id: string) => void;
   readonly respondToApproval: (decision: AgentToolApprovalDecision, feedback?: string) => Promise<void>;
   readonly cancelConversation: () => Promise<void>;
   readonly resetConversation: () => Promise<void>;
@@ -110,6 +117,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const [activity, setActivity] = useState<AgentChatToolActivity | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const [isBusy, setIsBusy] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [queues, setQueues] = useState<ReadonlyMap<string, readonly QueuedMessage[]>>(new Map());
+  const queuedMessages = queues.get(conversationIdRef.current) ?? [];
+  const pausedQueues = useRef(new Set<string>());
+  const turnInFlight = useRef(false);
+  const turnRevision = useRef(0);
   const [contextUsage, setContextUsage] = useState<AgentChatContextUsage | undefined>(undefined);
   const [historyEntries, setHistoryEntries] = useState<readonly AgentChatHistoryEntry[]>([]);
   const [historyProjectId, setHistoryProjectId] = useState<string | null>(null);
@@ -274,9 +287,13 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       }
     });
 
-  const sendMessage = async (text: string): Promise<void> => {
-    if (text.trim().length === 0 || isBusy || pendingApproval || !modelReady || renderedSessionKey !== sessionKey) return;
+  const sendTurn = async (text: string, clearDraft: boolean): Promise<void> => {
+    if (turnInFlight.current || cancelInFlightRef.current || pendingApproval || !modelReady || renderedSessionKey !== sessionKey) return;
+    turnInFlight.current = true;
+    const revision = ++turnRevision.current;
     const requestScope = { projectId: activeProjectIdRef.current, conversationId: conversationIdRef.current };
+    const isCurrent = () => revision === turnRevision.current &&
+      activeProjectIdRef.current === requestScope.projectId && conversationIdRef.current === requestScope.conversationId;
 
     // Echo the turn immediately. The main-process round trip takes as long as
     // the model does, so waiting for it leaves the panel looking like the
@@ -292,16 +309,14 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
 
     setStatus('thinking');
-    setInput('');
+    if (clearDraft) setInput('');
 
     let unsubscribe: (() => void) | undefined;
     try {
       if (activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
         throw new Error('Save the open timeline before asking the agent to edit it.');
       }
-      if (activeProjectIdRef.current !== requestScope.projectId || conversationIdRef.current !== requestScope.conversationId) {
-        throw new Error('The active project changed. Send the request again from the intended project.');
-      }
+      if (!isCurrent()) return;
       unsubscribe = subscribeToTurnProgress(requestScope.conversationId);
       const response = await window.videoTool.agentChatSend({
         conversationId: conversationIdRef.current,
@@ -317,6 +332,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         restoredMessages: restoredSeedRef.current ?? undefined
       });
 
+      if (!isCurrent()) return;
       if (response.ok) {
         restoredSeedRef.current = null;
         setContextUsage(response.value.contextUsage);
@@ -338,18 +354,22 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
       }
     } catch (cause) {
+      if (!isCurrent()) return;
       setStatus('error');
       setError(cause instanceof Error ? cause.message : 'Agent request failed.');
 
     } finally {
       unsubscribe?.();
+      turnInFlight.current = false;
       setActivity(null);
       setIsBusy(false);
     }
   };
 
   const respondToApproval = async (decision: AgentToolApprovalDecision, feedback?: string): Promise<void> => {
-    if (!pendingApproval || isBusy) return;
+    if (!pendingApproval || isBusy || turnInFlight.current || cancelInFlightRef.current) return;
+    turnInFlight.current = true;
+    const revision = ++turnRevision.current;
     const proposal = pendingApproval;
     const scope = approvalScopeRef.current;
     const assertApprovalScope = (): void => {
@@ -367,6 +387,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       if (activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, interactionMode)) {
         throw new Error('Save the open timeline before approving the agent edit.');
       }
+      if (revision !== turnRevision.current) return;
       assertApprovalScope();
       unsubscribe = subscribeToTurnProgress(scope!.conversationId);
       const response = await window.videoTool.agentChatApprove({
@@ -376,6 +397,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         ...(feedback === undefined || feedback.trim().length === 0 ? {} : { feedback })
       });
 
+      if (revision !== turnRevision.current || conversationIdRef.current !== scope?.conversationId) return;
       if (response.ok) {
         setContextUsage(response.value.contextUsage);
         setMessages(response.value.messages);
@@ -390,46 +412,116 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
       }
     } catch (cause) {
+      if (revision !== turnRevision.current) return;
       setStatus('error');
       setError(cause instanceof Error ? cause.message : 'Agent approval failed.');
 
     } finally {
       unsubscribe?.();
+      turnInFlight.current = false;
       setActivity(null);
       setIsBusy(false);
     }
   };
 
-  const cancelConversation = async (): Promise<void> => {
+  const stopCurrentTurn = async (): Promise<void> => {
     if (typeof window.videoTool?.agentChatCancel !== 'function') return;
     if (cancelInFlightRef.current !== null) return cancelInFlightRef.current;
-    const promise = (async () => {
+    const conversationId = conversationIdRef.current;
+    ++turnRevision.current;
+    setIsCancelling(true);
+    const promise = Promise.resolve().then(async () => {
       try {
-        const response = await window.videoTool.agentChatCancel({ conversationId: conversationIdRef.current });
+        const response = await window.videoTool.agentChatCancel({ conversationId });
+        if (conversationIdRef.current !== conversationId) return;
         if (response.ok) {
+          restoredSeedRef.current = response.value.messages;
           setContextUsage(response.value.contextUsage);
           setMessages(response.value.messages);
           setPendingApproval(response.value.pendingApproval);
           setStatus(response.value.status);
           setError(response.value.error);
-
+        } else {
+          setStatus('error');
+          setError(response.error.message);
         }
       } catch (cause) {
+        if (conversationIdRef.current !== conversationId) return;
+        setStatus('error');
         setError(cause instanceof Error ? cause.message : '요청을 중지하지 못했습니다. 다시 시도하세요.');
       } finally {
         cancelInFlightRef.current = null;
+        setIsCancelling(false);
       }
-    })();
+    });
     cancelInFlightRef.current = promise;
     return promise;
   };
 
+  const cancelConversation = async (): Promise<void> => {
+    pausedQueues.current.add(conversationIdRef.current);
+    await stopCurrentTurn();
+  };
+
+  const updateQueue = (conversationId: string, update: (queue: readonly QueuedMessage[]) => readonly QueuedMessage[]): void => {
+    setQueues(current => {
+      const next = new Map(current);
+      const queue = update(current.get(conversationId) ?? []);
+      if (queue.length) next.set(conversationId, queue);
+      else next.delete(conversationId);
+      return next;
+    });
+  };
+  const enqueue = (text: string, first = false): boolean => {
+    if (!text.trim() || !modelReady || renderedSessionKey !== sessionKey) return false;
+    const entry = { id: createConversationId(), text };
+    updateQueue(conversationIdRef.current, queue => first ? [entry, ...queue] : [...queue, entry]);
+    setInput('');
+    return true;
+  };
+  const sendMessage = async (text: string): Promise<void> => {
+    if (!text.trim() || !modelReady || renderedSessionKey !== sessionKey) return;
+    if (isBusy || turnInFlight.current || isCancelling || pendingApproval || queuedMessages.length) {
+      enqueue(text);
+      return;
+    }
+    pausedQueues.current.delete(conversationIdRef.current);
+    await sendTurn(text, true);
+  };
+  const unblockQueue = (): void => {
+    pausedQueues.current.delete(conversationIdRef.current);
+    if (isBusy || pendingApproval || turnInFlight.current) void stopCurrentTurn();
+    else if (status === 'error') setStatus('idle');
+  };
+  const sendMessageNow = (text: string): void => {
+    if (!isCancelling && enqueue(text, true)) unblockQueue();
+  };
+  const prioritizeQueuedMessage = (id: string): void => {
+    const message = queuedMessages.find(item => item.id === id);
+    if (!message || isCancelling || !modelReady) return;
+    updateQueue(conversationIdRef.current, queue => [message, ...queue.filter(item => item.id !== id)]);
+    unblockQueue();
+  };
+  const removeQueuedMessage = (id: string) => updateQueue(conversationIdRef.current, queue => queue.filter(item => item.id !== id));
+
+  useEffect(() => {
+    const conversationId = conversationIdRef.current;
+    const next = queuedMessages[0];
+    if (!next || isBusy || turnInFlight.current || isCancelling || pendingApproval || status === 'error' ||
+      !modelReady || renderedSessionKey !== sessionKey || pausedQueues.current.has(conversationId)) return;
+    updateQueue(conversationId, queue => queue.filter(item => item.id !== next.id));
+    void sendTurn(next.text, false);
+  }, [queues, activeConversationId, isBusy, isCancelling, pendingApproval, status, modelReady, renderedSessionKey, sessionKey]);
+
   const compactConversation = async (): Promise<void> => {
-    if (isBusy || pendingApproval) return;
+    if (isBusy || pendingApproval || cancelInFlightRef.current) return;
+    const revision = ++turnRevision.current;
+    const conversationId = conversationIdRef.current;
     setIsBusy(true);
     setStatus('thinking');
     try {
-      const response = await window.videoTool.agentChatCompact({ conversationId: conversationIdRef.current });
+      const response = await window.videoTool.agentChatCompact({ conversationId });
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return;
       if (!response.ok) {
         setStatus('error');
         setError(response.error.message);
@@ -444,6 +536,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
       setContextUsage(response.value.contextUsage);
     } catch (cause) {
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return;
       setStatus('error');
       setError(cause instanceof Error ? cause.message : 'Could not compact the conversation.');
 
@@ -453,10 +546,13 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
 
   const resetConversation = async (): Promise<void> => {
-    if (isBusy) return;
+    if (isBusy || cancelInFlightRef.current) return;
+    const revision = ++turnRevision.current;
+    const conversationId = conversationIdRef.current;
     setIsBusy(true);
     try {
-      const response = await window.videoTool.agentChatReset({ conversationId: conversationIdRef.current });
+      const response = await window.videoTool.agentChatReset({ conversationId });
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return;
       if (!response.ok) {
         setStatus('error');
         setError(response.error.message);
@@ -465,6 +561,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       }
 
       restoredSeedRef.current = null;
+      updateQueue(conversationId, () => []);
+      pausedQueues.current.delete(conversationId);
       setMessages([]);
       setPendingApproval(null);
       setStatus('idle');
@@ -472,6 +570,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
 
     } catch (cause) {
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return;
       setStatus('error');
       setError(cause instanceof Error ? cause.message : 'Could not reset the agent conversation.');
 
@@ -505,6 +604,11 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     startNewSession,
     switchSession,
     sendMessage,
+    queuedMessages,
+    isCancelling,
+    sendMessageNow,
+    prioritizeQueuedMessage,
+    removeQueuedMessage,
     respondToApproval,
     cancelConversation,
     resetConversation,

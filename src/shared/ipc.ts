@@ -41,6 +41,7 @@ export const IPC_CHANNELS = {
   projectAiDocumentSave: 'project-ai-document:save',
   projectTimelineChanged: 'project-timeline:changed',
   installLocalRuntime: 'local-runtime:install',
+  openGoogleFlowChrome: 'google-flow:open-chrome',
   getFfmpegRuntimeStatus: 'ffmpeg:runtime-status',
   startExportJob: 'export:start-job',
   getExportJob: 'export:get-job',

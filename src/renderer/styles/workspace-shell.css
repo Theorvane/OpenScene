@@ -1198,8 +1198,10 @@ body:has(.app-shell--workspace) { min-width: 0; min-height: 0; }
 .agent-chat-panel-shell.agent-chat-panel-shell--inline { inline-size: 100%; max-inline-size: none; min-inline-size: 0; block-size: auto; min-block-size: 300px; max-block-size: none; flex: 1 0 320px; overflow: visible; }
 .agent-chat-panel-shell--inline .agent-chat-panel { display: flex; flex-direction: column; min-block-size: 300px; border-radius: 0; }
 .agent-chat-panel-shell--inline .agent-chat-log { flex: 1 1 60px; min-block-size: 48px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.agent-chat-panel-shell--inline .agent-chat-panel__header { padding-block: 4px; }
-.agent-chat-panel-shell--inline .agent-chat-panel__form { flex: 0 0 auto; padding-block: 6px; }
+.agent-chat-panel-shell--inline .agent-chat-panel__form {
+  flex: 0 0 auto;
+  padding-block: 2px calc(6px + var(--os-space-4));
+}
 .app-shell--workspace .app-shell__body.app-shell__body--natural { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) minmax(220px, 38%); gap: 0; }
 .app-shell__body--natural > .agent-chat-panel-shell--inline { min-block-size: 0; block-size: 100%; }
 .app-shell__body--natural .agent-chat-panel { min-block-size: 0; }

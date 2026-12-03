@@ -233,7 +233,7 @@ export class AgentChatSessionManager {
       await this.activeTurns.get(input.conversationId)?.settled;
       const previous = await this.errorState(input.conversationId, new Error('Cancelled'));
       await this.checkpointer.deleteThread(input.conversationId);
-      return { ...previous, status: 'idle' as const, error: undefined };
+      return { ...previous, pendingApproval: null, status: 'idle' as const, error: undefined };
     }).finally(() => { this.cancellations.delete(input.conversationId); });
     this.cancellations.set(input.conversationId, cancellation);
     return cancellation;

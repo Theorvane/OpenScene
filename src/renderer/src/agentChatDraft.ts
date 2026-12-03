@@ -24,3 +24,18 @@ export function chatDraftMessage(draft: ChatDraft): string {
   if (draft.tags.length === 0) return draft.text;
   return [...draft.tags.map(tag => tag.prompt.trim()), draft.text.trim()].filter(Boolean).join('\n');
 }
+
+export function chatSkillLabel(name: string): string {
+  return '/' + name.toLocaleLowerCase().replace(/\s+/g, '-');
+}
+
+export function readSentChatSkills(message: string): { labels: string[]; text: string } {
+  const lines = message.split('\n');
+  const labels: string[] = [];
+  for (const line of lines) {
+    const name = /^(?:Use the (.+) skill\.|(.+) 스킬을 사용해 주세요\.)$/u.exec(line.trim());
+    if (!name) break;
+    labels.push(chatSkillLabel(name[1] ?? name[2]!));
+  }
+  return { labels, text: lines.slice(labels.length).join('\n') };
+}

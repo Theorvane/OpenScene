@@ -48,6 +48,8 @@ it('keeps the brand menu in the title bar and settings in the sidebar footer whi
       onPageChange, activeProjectContext: null, children: 'Workspace'
     })));
     const chrome = host.querySelector('.desktop-shell__chrome-content')!;
+    expect(chrome.getAttribute('data-has-tabs')).toBe('false');
+    expect(chrome.querySelector(':scope > .desktop-shell__drag-space')).not.toBeNull();
     const leading = chrome.querySelector('.desktop-shell__chrome-leading')!;
     expect(leading.children[0]?.className).toBe('application-menu');
     expect(leading.children[1]?.getAttribute('aria-controls')).toBe('desktop-sidebar');

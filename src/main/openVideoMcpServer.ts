@@ -17,6 +17,7 @@ import { connectVideoClips } from '../shared/videoCanvas';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
+import { GOOGLE_FLOW_VIDEO_TOOL, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
@@ -75,6 +76,15 @@ async function defaultWatchFrameExtractor(input: {
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
+  private googleFlowVideo: GoogleFlowVideo | undefined;
+
+  setGoogleFlowVideo(service: GoogleFlowVideo): void { this.googleFlowVideo = service; }
+
+  @McpTool({ name: GOOGLE_FLOW_VIDEO_TOOL, input: googleFlowVideoInput,
+    description: 'Use Google Gemini Omni to generate a video from a prompt, an optional imported image, or the end of the active timeline. Saves the MP4 into the project and appends continuations in a child edit when possible. Requires explicit approval for each potentially billable request and any image sent to Google.' })
+  async generateGoogleFlowVideo(params: z.input<typeof googleFlowVideoInput>, signal?: AbortSignal) {
+    return this.googleFlowVideo?.generate(params, signal) ?? { success: false, error: 'Google video generation is unavailable.' };
+  }
   async exportProjectVideoForChat(params: Parameters<OpenVideoMcpServer['exportProjectVideo']>[0], signal?: AbortSignal, onProgress?: (percent: number) => void) {
     signal?.throwIfAborted();
     const started = await this.exportProjectVideo(params);

@@ -18,7 +18,7 @@ export interface AgentChatProgress {
 }
 
 export type AgentChatToolProgress = {
-  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media';
+  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media' | 'reviewing-subtitles';
   readonly percent?: number;
 };
 

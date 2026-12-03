@@ -122,6 +122,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   saveTimeline(input: SaveTimelineInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   saveAiProjectDocument(input: SaveAiProjectDocumentInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   installLocalRuntime(runtime: 'ffmpeg' | 'whisper'): Promise<ApiResponse<true>>;
+  openGoogleFlowChrome(): Promise<ApiResponse<true>>;
   getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>>;
   startExportJob(input: StartExportJobInput): Promise<ApiResponse<LocalExportJob>>;
   getExportJob(input: ExportJobActionInput): Promise<ApiResponse<LocalExportJob>>;
@@ -276,6 +277,7 @@ const videoTool: VideoToolApi = {
   saveAiProjectDocument: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAiDocumentSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   installLocalRuntime: runtime => ipcRenderer.invoke(IPC_CHANNELS.installLocalRuntime, runtime) as Promise<ApiResponse<true>>,
+  openGoogleFlowChrome: () => ipcRenderer.invoke(IPC_CHANNELS.openGoogleFlowChrome) as Promise<ApiResponse<true>>,
   getFfmpegRuntimeStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getFfmpegRuntimeStatus) as Promise<ApiResponse<LocalFfmpegRuntimeStatus>>,
   startExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.startExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
   getExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.getExportJob, input) as Promise<ApiResponse<LocalExportJob>>,

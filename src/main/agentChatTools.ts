@@ -8,6 +8,7 @@ import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ShortsStartInput } from '../shared/shortsTypes';
 import { runShortsJobTool } from './shortsAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
+import { GOOGLE_FLOW_VIDEO_TOOL, googleFlowVideoInput } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 
 /**
@@ -107,14 +108,22 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     description: 'Create an editable child from the active project. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
     schema: projectEditInput });
   const replacedTools = new Set([
+    GOOGLE_FLOW_VIDEO_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
     'createProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit];
+  const flowVideo = tool(async (args, config) => {
+    const raw = config?.configurable?.editProjectContext;
+    const project = typeof raw === 'string' ? parseEditAgentProjectContext(JSON.parse(raw)) : null;
+    if (project?.projectId !== args.projectId) return { success: false, error: 'Use the active project for Google video generation.' };
+    return instance.generateGoogleFlowVideo(args, config?.signal);
+  }, { name: GOOGLE_FLOW_VIDEO_TOOL, schema: googleFlowVideoInput,
+    description: 'Generate an MP4 with Google. Use backend=chrome and a user-provided Flow project URL to spend Flow credits (4, 6, 8, or 10 seconds); use backend=api for the Gemini API key. Use the active OpenScene project ID, a prompt, optional imageAssetId, or continueTimeline=true to continue from the saved edit’s final frame. Requires approval for each call.' });
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, flowVideo];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts']);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', GOOGLE_FLOW_VIDEO_TOOL]);

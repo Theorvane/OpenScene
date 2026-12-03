@@ -180,12 +180,14 @@
 .timeline-subtitle-cue {
   position: absolute;
   inset-block: 4px;
+  box-sizing: border-box;
   min-inline-size: 0;
   overflow: hidden;
-  padding: 0 var(--os-space-1);
-  border: 1px solid var(--os-ui-border);
-  border-radius: var(--os-ui-radius-sm);
-  background: var(--os-ui-nav-selected);
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--track-caption);
+  background: color-mix(in srgb, var(--track-caption) 24%, var(--os-ui-surface));
   color: var(--os-ui-fg);
   font: inherit;
   font-size: var(--os-font-size-xs);
@@ -194,6 +196,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.timeline-subtitle-cue > span { margin-inline: var(--os-space-1); }
 .timeline-subtitle-cue:is(:hover, :focus-visible) { z-index: 1; background: var(--os-ui-active); }
 
 .timeline-toolbar__cluster,

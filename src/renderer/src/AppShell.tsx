@@ -3,7 +3,8 @@ import { EditorToolRail } from './editor/workbench/EditorToolRail';
 import { useI18n } from './i18n';
 import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
-import { Button } from '../components/ui';
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui';
+import type { SettingsSectionId } from './SettingsWorkspace';
 import { isWorkspacePageId, type AppPage, type AppPageId } from './appPages';
 import { AgentChatPanel } from './AgentChatPanel';
 import type { ProjectTab } from './projectTabs';
@@ -33,6 +34,7 @@ type AppShellProps = {
   readonly editorTabs?: ReactNode;
   readonly hasActiveProject: boolean;
   readonly onPageChange: (pageId: AppPageId) => void;
+  readonly onOpenSettingsSection?: (sectionId: SettingsSectionId) => void;
   readonly activeProjectContext: EditAgentProjectContext | null;
   readonly contentRevision?: number;
   readonly contentFingerprint?: string | null;
@@ -50,7 +52,7 @@ type AppShellProps = {
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function AppShellContent({ activePage, children, sidebar, onPageChange, activeProjectContext, inlineAgentChat = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, exportEditor, editorTabs }: AppShellProps): ReactElement {
+function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, exportEditor, editorTabs }: AppShellProps): ReactElement {
   const { t } = useI18n();
   const { isBusy, pendingApproval, input, setInput } = useAgentChat();
   const navigationLocked = isBusy || pendingApproval !== null;
@@ -63,6 +65,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
   const editorActive = activePage.id === 'edit';
   const naturalVisible = inlineAgentChat && isWorkspacePageId(activePage.id);
   const resourcesVisible = editorActive && layoutPreference.leftDockVisible && exportEditor !== undefined;
+  const canExport = editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
+  const toggleResources = (): void => updateLayoutPreference(toggleEditorLeftDock);
   const insertPrompt = (text: string): void => {
     if (!naturalVisible || navigationLocked) return;
     const draft = readChatDraft(input);
@@ -81,7 +85,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
         <div className="desktop-shell__chrome-leading">
         <ApplicationMenuBar brandLabel="OpenScene" editorActive={editorActive && !isBusy && !exportEditor?.isBusy}
           onExport={exportEditor === undefined ? undefined : () => setExportOpen(true)}
-          canExport={editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy} onProjects={() => { if (!navigationLocked) onPageChange('projects'); }} onSettings={() => { if (!navigationLocked) onPageChange('settings'); }} onToggleAssistant={() => {}} assistantVisible={naturalVisible} canToggleAssistant={false} />
+          canExport={canExport} onProjects={() => { if (!navigationLocked) onPageChange('projects'); }} onSettings={() => { if (!navigationLocked) onPageChange('settings'); }} onToggleAssistant={() => {}} assistantVisible={naturalVisible} canToggleAssistant={false} />
         {!settingsActive && <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("프로젝트 사이드바 전환")} title={t("프로젝트 사이드바")} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </Button>}
@@ -92,11 +96,11 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
           <>
             <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
             <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
-            <div className="desktop-shell__drag-space" aria-hidden="true" />
           </>
         ) : (
           <span className="desktop-shell__title" title={activeProjectContext?.name ?? "OpenScene"}>{activePage.id === 'settings' ? t("설정") : activeProjectContext?.name ?? 'OpenScene'}{hasUnsavedTimeline && activePage.id !== 'settings' ? ' ·' : ''}</span>
         )}
+        <div className="desktop-shell__drag-space" aria-hidden="true" />
 
         <div className="desktop-shell__chrome-trailing">
         {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} iconOnly />}
@@ -104,7 +108,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
         {editorActive && exportEditor && (
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
             title={t("파일, 오디오, 텍스트")} aria-controls="desktop-resource-sidebar" aria-expanded={resourcesVisible}
-            onClick={() => updateLayoutPreference(toggleEditorLeftDock)}>
+            onClick={toggleResources}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" />
             </svg>
@@ -117,7 +121,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
     <div className="desktop-shell__layout">
       <aside id="desktop-sidebar" className="desktop-sidebar" aria-label={t("프로젝트 탐색")} hidden={!sidebarVisible} inert={navigationLocked}>
         <div className="desktop-sidebar__scroll">{sidebar}</div>
-        <div className="desktop-sidebar__footer">        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-shell__settings"
+        <div className="desktop-sidebar__footer">
+        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-shell__settings"
           aria-label={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
           aria-pressed={activePage.id === 'settings'}
           title={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
@@ -126,7 +131,29 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
             <circle cx="12" cy="12" r="3" />
             <path d="M9.8 3h4.4l.5 2.4 1.3.8 2.3-.8 2.2 3.8-1.8 1.6v1.6l1.8 1.6-2.2 3.8-2.3-.8-1.3.8-.5 2.4H9.8l-.5-2.4-1.3-.8-2.3.8-2.2-3.8 1.8-1.6v-1.6L3.5 9.2l2.2-3.8 2.3.8 1.3-.8z" />
           </svg>
-        </Button></div>
+        </Button>
+        {onOpenSettingsSection && <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Help')} title={t('Help')} disabled={navigationLocked}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2M12 16h.01" />
+              </svg>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={6}>
+            <DropdownMenuItem onSelect={() => onOpenSettingsSection('shortcuts')}>{t('Shortcuts')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenSettingsSection('local-tools')}>{t('Local Tools')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        {editorActive && exportEditor && <div className="desktop-sidebar__footer-editor">
+          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Export video')} title={t('Export video')}
+            disabled={!canExport} onClick={() => setExportOpen(true)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+            </svg>
+          </Button>
+        </div>}
+        </div>
       </aside>
       <div className={`desktop-shell__content${naturalVisible ? ' desktop-shell__content--natural' : ''}`}>
         <div className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>

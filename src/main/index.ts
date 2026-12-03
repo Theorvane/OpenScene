@@ -6,6 +6,9 @@ import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
+import { createHyperframesTool } from './hyperframesTool';
+import { GoogleFlowVideo, GOOGLE_FLOW_VIDEO_TOOL } from './googleFlowVideo';
+import { GoogleFlowChrome } from './googleFlowChrome';
 import { createSubtitleExportTool } from './subtitleExportTool';
 import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
 import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
@@ -518,6 +521,18 @@ async function installIpcHandlers(): Promise<void> {
 
   const mcpServerInstance = new OpenVideoMcpServer();
   mcpServerInstance.setServices(projectStore, exportIpcService);
+  const flowChrome = new GoogleFlowChrome(join(app.getPath('userData'), 'flow-chrome'), join(app.getPath('userData'), 'flow-mcp'));
+  mcpServerInstance.setGoogleFlowVideo(new GoogleFlowVideo(projectStore, assetLibraryStore,
+    () => credentialStore.getCredentialValue('google_gemini'), notifyProjectTimelineChanged, flowChrome));
+  ipcMain.handle(IPC_CHANNELS.openGoogleFlowChrome, async (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) return fail('INVALID_INPUT', 'Untrusted Google Flow request.');
+    try {
+      await flowChrome.open();
+      return ok(true);
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error && !('code' in error) ? error.message : 'Google Flow Chrome could not be opened.');
+    }
+  });
   mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
@@ -551,15 +566,17 @@ async function installIpcHandlers(): Promise<void> {
       const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
       return result.canceled ? undefined : result.filePaths[0];
     });
-  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle);
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport];
+  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
+    createAgentChatModel([], credentialStore, chatGptOAuthService));
+  const hyperframes = createHyperframesTool(assetLibraryStore, notifyProjectTimelineChanged);
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name]),
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, GOOGLE_FLOW_VIDEO_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);

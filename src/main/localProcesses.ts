@@ -6,6 +6,7 @@ type RunningProcess = { readonly child: ChildProcess; readonly closed: Promise<v
 /** Tracks only subprocesses launched by this app's local tools. */
 export class LocalProcessRegistry {
   private readonly running = new Set<RunningProcess>();
+  private readonly terminating = new WeakMap<ChildProcess, Promise<void>>();
   private stopping = false;
   private shutdownTask: Promise<void> | undefined;
 
@@ -25,30 +26,40 @@ export class LocalProcessRegistry {
     return child;
   }
 
-  launch<T extends ChildProcess>(launch: () => T): T {
+  launch<T extends ChildProcess>(launch: () => T, tree = false): T {
     this.assertAvailable();
-    return this.track(launch());
+    return this.track(launch(), tree);
+  }
+
+  terminate(child: ChildProcess): Promise<void> {
+    const previous = this.terminating.get(child);
+    if (previous) return previous;
+    const entry = [...this.running].find(item => item.child === child);
+    if (!entry) return Promise.resolve();
+    const { tree } = entry;
+    const stopping = (async () => {
+      const pid = child.pid;
+      if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return entry.closed;
+      if (tree && process.platform === 'win32') {
+        const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
+        await new Promise<void>(resolve => {
+          execFile(join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'],
+            { windowsHide: true, timeout: 5000 }, () => resolve());
+        });
+      } else if (tree) {
+        // POSIX tree workers launch detached in their own process group.
+        try { process.kill(-pid, 'SIGKILL'); } catch { /* The process group may already have exited. */ }
+      }
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await entry.closed;
+    })();
+    this.terminating.set(child, stopping);
+    return stopping;
   }
 
   shutdown(): Promise<void> {
     this.stopping = true;
-    this.shutdownTask ??= Promise.all([...this.running].map(async process => {
-      const { child, closed, tree } = process;
-      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return closed;
-      if (tree && globalThis.process.platform === 'win32') {
-        const systemRoot = globalThis.process.env.SystemRoot ?? 'C:\\Windows';
-        await new Promise<void>(resolve => {
-          execFile(join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'],
-            { windowsHide: true, timeout: 5000 }, () => resolve());
-        });
-      }
-      // tree=true POSIX children are launched detached in their own process group.
-      if (tree && globalThis.process.platform !== 'win32') {
-        try { globalThis.process.kill(-child.pid, 'SIGKILL'); } catch { /* Group already exited. */ }
-      }
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await closed;
-    })).then(() => undefined);
+    this.shutdownTask ??= Promise.all([...this.running].map(({ child }) => this.terminate(child))).then(() => undefined);
     return this.shutdownTask;
   }
 }

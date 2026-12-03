@@ -43,6 +43,8 @@ function summaries(entries: Extensions): AgentExtensionSummary[] {
     { id: 'autoclip', kind: 'skill', name: 'AutoClip', builtIn: true, description: 'Create editable shorts from imported videos.' },
     { id: 'ffmpeg-skill', kind: 'skill', name: 'FFmpeg Skill', builtIn: true, description: 'Inspect, trim, and export video with local editing tools.' },
     { id: 'subtitles', kind: 'skill', name: 'Subtitles', builtIn: true, description: 'Transcribe audio or video into an SRT subtitle file.' },
+    { id: 'hyperframes', kind: 'skill', name: 'HyperFrames', builtIn: true, description: 'Render animated title clips into the project media library.' },
+    { id: 'google-flow', kind: 'skill', name: 'Google Flow', builtIn: true, description: 'Generate video from text, a project image, or the last timeline frame.' },
     ...entries.map(entry => entry.kind === 'mcp' ? entry : { kind: entry.kind, id: entry.id, name: entry.name })
   ];
 }
@@ -152,13 +154,15 @@ export function registerAgentExtensions(ipcMain: IpcMain, registryPath: string) 
     tool(async ({ skillId }) => {
       if (skillId === 'autoclip') return 'Use createAutoClipShorts with the current edit project ID. It uses the timeline video and mixed audio, creates child edits, and saves completed MP4s in the project folder. Pass any requested duration or count.';
       if (skillId === 'ffmpeg-skill') return FFMPEG_EDITING_WORKFLOW;
-      if (skillId === 'subtitles') return 'Use exportSpeechSubtitles on the referenced audio or video file in the current project. Use automatic language detection unless the user gives the spoken language. After transcription, the SRT is saved in the project folder and appears in the project subtitles list.';
+      if (skillId === 'hyperframes') return 'Use renderHyperframesTitle for an animated intro, chapter card, or outro in the active project. Choose title text, optional second line, duration, frame format, and theme. After approval the local CLI renders an MP4 and imports it. Report the resulting asset only after the tool succeeds.';
+      if (skillId === 'google-flow') return 'Use generateGoogleFlowVideo with the active project ID and scene prompt. For Flow credits or Chrome login, use backend=chrome and the user’s Flow project link. If the link is missing, direct them to Settings → Local Tools → Open Google Flow in Chrome, where they can sign in and copy a project link. Never substitute the Gemini API for requested Chrome mode. For API-key generation use backend=api. Pass an imported image asset ID for a reference or continueTimeline=true to continue from the last clip frame and append the result in a child edit. Each run requires approval.';
+      if (skillId === 'subtitles') return 'Use exportSpeechSubtitles on the referenced project audio or video. Use automatic language detection unless the spoken language is specified. The selected model proofreads subtitle text with the original timecodes preserved. The SRT is saved in the project folder and appears in the subtitles list. Report if proofreading was incomplete.';
       const skill = (await load()).find(entry => entry.id === skillId);
       if (skill?.kind !== 'skill') throw new Error('The skill is no longer installed.');
       return skill.instructions;
     }, {
       name: 'readEditingSkill', description: 'Read the instructions of a built-in or imported skill for the current video editing request.',
-      schema: z.object({ skillId: z.union([z.literal('autoclip'), z.literal('ffmpeg-skill'), z.literal('subtitles'), id]) }).strict()
+      schema: z.object({ skillId: z.union([z.literal('autoclip'), z.literal('ffmpeg-skill'), z.literal('subtitles'), z.literal('hyperframes'), z.literal('google-flow'), id]) }).strict()
     }),
     tool(async ({ serverId, serverName, cursor }, config) => connect(serverId, serverName, config?.signal, async (client, signal) =>
       boundedJson(await client.listTools(cursor ? { cursor } : undefined, { signal }))), {

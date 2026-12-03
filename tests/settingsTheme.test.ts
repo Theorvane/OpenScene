@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
@@ -8,6 +8,10 @@ vi.mock('../src/renderer/src/AiDomainModelContext', () => ({ useAiDomainModel: (
 vi.mock('../src/renderer/src/ChatGptAuthContext', () => ({ useChatGptAuth: () => ({ state: 'idle' }) }));
 const settingsPath = '../src/renderer/src/SettingsWorkspace';
 const { SettingsWorkspace } = await import(settingsPath);
+function SettingsFixture() {
+  const [activeSectionId, onSectionChange] = useState('providers');
+  return createElement(SettingsWorkspace, { activeSectionId, onSectionChange, onBack: vi.fn(), onReplayFirstRunOnboarding: vi.fn() });
+}
 const themePath = '../src/renderer/src/ThemeProvider';
 const { ThemeProvider } = await import(themePath);
 const i18nPath = '../src/renderer/src/i18n';
@@ -26,7 +30,7 @@ it('applies settings navigation, theme modes and each preset through the shared 
     await act(async () => button!.click());
   };
   try {
-    await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsWorkspace, { onBack: vi.fn(), onReplayFirstRunOnboarding: vi.fn() }))));
+    await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsFixture))));
     await click('Appearance');
     expect(host.querySelector('nav button[aria-pressed="true"]')?.classList.contains('os-ui-button')).toBe(true);
     for (const mode of ['light', 'dark'] as const) {
