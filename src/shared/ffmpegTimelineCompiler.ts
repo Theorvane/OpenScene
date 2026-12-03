@@ -4,6 +4,8 @@
  * result to a spawned binary, and a phone can hand the same result to an FFmpeg
  * binding without the composition logic being written twice.
  */
+import { layoutCaptionText } from './captionTextLayout';
+import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
 import { clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
@@ -54,6 +56,7 @@ export type CompileFfmpegTimelineInput = {
   /** Required when at least one styled title requests bold. */
   readonly titleBoldFontPath?: string;
   readonly titleFontPaths?: ReadonlyMap<TitleFontKey, string>;
+  readonly titleFontBytes?: ReadonlyMap<TitleFontKey, Uint8Array>;
   readonly outputPath: string;
   readonly width: number;
   readonly height: number;
@@ -265,19 +268,13 @@ function dipToBlackFilters(
 }
 
 /**
- * Escapes a string for `drawtext`'s `text=` option.
- *
- * The filter graph is one string, so a colon ends an option, a backslash escapes
- * and a single quote ends the quoting — a title containing any of them would
- * otherwise rewrite the command rather than appear in the picture.
+ * Escape an unquoted drawtext option through both FFmpeg parsers: option values
+ * first, then filtergraph syntax. spawn uses shell:false, so no shell layer is
+ * involved. The caller disables drawtext expansion to keep percent text literal.
  */
 export function escapeDrawtext(text: string): string {
-  return text
-    .replace(/\\/g, '\\\\')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
-    .replace(/%/g, '\\%')
-    .replace(/\n/g, ' ');
+  const option = text.replace(/\n/g, ' ').replace(/[\\':\s]/g, character => `\\${character}`);
+  return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
 function titleFilter(
@@ -286,7 +283,8 @@ function titleFilter(
   boldFontPath: string | undefined,
   frame: { readonly width: number; readonly height: number },
   inputLabel: string,
-  outputLabel: string
+  outputLabel: string,
+  lineOffsetY = 0
 ): string {
   // Centred, then offset — the same convention `overlay` uses for a clip, so a
   // number means the same distance wherever it is applied.
@@ -294,10 +292,11 @@ function titleFilter(
   const style = resolvedTitleStyle(title);
   const selectedFontPath = style.fontWeight === 'bold' ? (boldFontPath ?? fontPath) : fontPath;
   const x = `(w-text_w)/2+${Math.round(position.x)}`;
-  const y = `(h-text_h)/2+${Math.round(position.y)}`;
+  const y = `(h-text_h)/2+${Math.round(position.y + lineOffsetY)}`;
   return [
     `[${inputLabel}]drawtext=fontfile='${selectedFontPath}'`,
-    `text='${escapeDrawtext(title.text)}'`,
+    `text=${escapeDrawtext(title.text)}`,
+    'expansion=none',
     `fontsize=${Math.round(title.sizePx)}`,
     `fontcolor=${title.color}`,
     ...(style.shadow && style.shadow.opacity > 0 ? [
@@ -442,7 +441,25 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       const font = input.titleFontPaths?.get(`${family}:${style.fontWeight}`)
         ?? (family === 'sans' ? (style.fontWeight === 'bold' ? input.titleBoldFontPath ?? input.titleFontPath : input.titleFontPath) : undefined);
       if (!font) throw new FfmpegTimelineError(`The selected ${family} ${style.fontWeight} title font is unavailable.`);
-      filters.push(titleFilter(title, font, undefined, { width: input.width, height: input.height }, currentVideoLabel, next));
+      const bytes = input.titleFontBytes?.get(`${family}:${style.fontWeight}`);
+      const measure = bytes ? createFontTextMeasurer(bytes) : null;
+      const layout = layoutCaptionText(title, input, measure ?? ((text, size) => [...text].length * size));
+      let lineInput = currentVideoLabel;
+      const blockBackground = layout.lines.length > 1 && style.backgroundOpacity > 0;
+      if (blockBackground) {
+        const position = titleOutputPosition(title, input);
+        const width = Math.ceil(layout.blockWidthPx + 2 * style.paddingPx);
+        const height = Math.ceil(layout.lines.length * layout.lineHeightPx + 2 * style.paddingPx);
+        const background = `${next}-box`;
+        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${background}]`);
+        lineInput = background;
+      }
+      layout.lines.forEach((line, lineIndex) => {
+        const lineOutput = lineIndex === layout.lines.length - 1 ? next : `${next}-line-${lineIndex}`;
+        filters.push(titleFilter({ ...title, text: line || ' ', sizePx: layout.fontSizePx, ...(blockBackground ? { style: { ...style, backgroundOpacity: 0 } } : {}) }, font, undefined,
+          input, lineInput, lineOutput, (lineIndex - (layout.lines.length - 1) / 2) * layout.lineHeightPx));
+        lineInput = lineOutput;
+      });
       currentVideoLabel = next;
     });
   }

@@ -113,7 +113,7 @@ describe('drawing with FFmpeg', () => {
   it('draws over the picture rather than into one clip', () => {
     const args = compile('/f.ttf').args.join(' ');
     expect(args).toContain('drawtext');
-    expect(args).toContain("text='Hello'");
+    expect(args).toContain('text=Hello:expansion=none');
     expect(args).toContain('fontcolor=#ffcc00');
     expect(args).toContain("enable='between(t,0,2)'");
     // After the overlay chain and before the final format, so it is on top.
@@ -141,10 +141,9 @@ describe('drawing with FFmpeg', () => {
   });
 
   it('escapes what would otherwise rewrite the command', () => {
-    // The filter graph is one string: a colon ends an option and a quote ends
-    // the quoting, so a title containing them is an injection rather than text.
-    expect(escapeDrawtext("a:b'c\\d")).toBe("a\\:b\\'c\\\\d");
-    expect(escapeDrawtext('two\nlines')).toBe('two lines');
+    // Two tokenization layers must preserve the original punctuation.
+    expect(escapeDrawtext("a:b'c\\d")).toBe(String.raw`a\\:b\\\'c\\\\d`);
+    expect(escapeDrawtext('two\nlines')).toBe(String.raw`two\\ lines`);
   });
 });
 

@@ -41,7 +41,7 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
                   data-chat-tab={tab.chatTab} aria-current={current ? 'true' : undefined}
                   disabled={disabled} onClick={() => onOpenVideoChat(tab)}>
                   <SidebarIcon name="video" />
-                  <span className="desktop-project-sessions__tab">{localizedVideoTabLabel(tab.label, t)}</span>
+                  <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}>{localizedVideoTabLabel(tab.label, t)}</span>
                   {saved && <span className="desktop-project-sessions__title" title={saved.title}>{saved.title}</span>}
                 </Button>
                 {renderVideoActions?.(tab.projectId)}

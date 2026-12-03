@@ -10,6 +10,7 @@ export type FfmpegDiscoveryResult =
 export type FfmpegDiscoveryOptions = {
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly platform?: NodeJS.Platform;
+  readonly homebrewPrefixes?: readonly string[];
 };
 
 function executableNames(platform: NodeJS.Platform, environment: Readonly<Record<string, string | undefined>>): readonly string[] {
@@ -51,7 +52,17 @@ export async function discoverFfmpeg(options: FfmpegDiscoveryOptions = {}): Prom
       : { kind: 'configured', executablePath };
   }
 
+  // Homebrew's basic build can decode media but omits caption rendering.
+  // Prefer the full keg without changing global links or the user's PATH.
+  if (platform === 'darwin') {
+    for (const prefix of options.homebrewPrefixes ?? ['/opt/homebrew', '/usr/local']) {
+      const executablePath = await resolveExecutable(join(prefix, 'opt', 'ffmpeg-full', 'bin', 'ffmpeg'), platform);
+      if (executablePath !== null) return { kind: 'system', executablePath };
+    }
+  }
+
   const pathDirectories = (environment.PATH ?? '').split(delimiter).filter((directory) => isAbsolute(directory));
+  if (platform === 'darwin') pathDirectories.push('/opt/homebrew/bin', '/usr/local/bin');
   for (const directory of pathDirectories) {
     for (const name of executableNames(platform, environment)) {
       const executablePath = await resolveExecutable(join(directory, name), platform);

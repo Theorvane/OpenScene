@@ -1,5 +1,7 @@
+import { ProviderUsageBar } from './ProviderUsageBar';
+import { EditorToolRail } from './editor/workbench/EditorToolRail';
 import { useI18n } from './i18n';
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import { Button } from '../components/ui';
 import { isWorkspacePageId, type AppPage, type AppPageId } from './appPages';
@@ -19,7 +21,7 @@ import type { EditorLeftDockTabId } from './editor/dockTabs';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './desktopNavigation.css';
 
-const appIconUrl = new URL('../../../resources/icon-128.png', import.meta.url).href;
+
 
 type AppShellProps = {
   readonly inlineAgentChat?: boolean;
@@ -72,28 +74,33 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
     const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
     if (asset) insertPrompt(projectAssetReference(asset));
   };
-  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible}>
+  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible}
+    style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>
     <header className="product-chrome desktop-shell__chrome" aria-label={t("Application chrome")}>
       <div className="desktop-shell__chrome-content" data-has-tabs={editorActive && Boolean(editorTabs)}>
         <div className="desktop-shell__chrome-leading">
-        <img className="desktop-shell__app-icon" src={appIconUrl} alt="OpenScene" />
-        <ApplicationMenuBar editorActive={editorActive && !isBusy && !exportEditor?.isBusy}
+        <ApplicationMenuBar brandLabel="OpenScene" editorActive={editorActive && !isBusy && !exportEditor?.isBusy}
           onExport={exportEditor === undefined ? undefined : () => setExportOpen(true)}
           canExport={editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy} onProjects={() => { if (!navigationLocked) onPageChange('projects'); }} onSettings={() => { if (!navigationLocked) onPageChange('settings'); }} onToggleAssistant={() => {}} assistantVisible={naturalVisible} canToggleAssistant={false} />
         {!settingsActive && <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("프로젝트 사이드바 전환")} title={t("프로젝트 사이드바")} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </Button>}
+
+        {hasUnsavedTimeline && editorActive && Boolean(editorTabs) && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
         </div>
         {editorActive && editorTabs ? (
           <>
             <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
             <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
-            {hasUnsavedTimeline && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
             <div className="desktop-shell__drag-space" aria-hidden="true" />
           </>
         ) : (
           <span className="desktop-shell__title" title={activeProjectContext?.name ?? "OpenScene"}>{activePage.id === 'settings' ? t("설정") : activeProjectContext?.name ?? 'OpenScene'}{hasUnsavedTimeline && activePage.id !== 'settings' ? ' ·' : ''}</span>
         )}
+
+        <div className="desktop-shell__chrome-trailing">
+        {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} iconOnly />}
+
         {editorActive && exportEditor && (
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
             title={t("파일, 오디오, 텍스트")} aria-controls="desktop-resource-sidebar" aria-expanded={resourcesVisible}
@@ -103,7 +110,14 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
             </svg>
           </Button>
         )}
-        <Button variant="navigation" size="icon" className="desktop-icon-button desktop-shell__settings"
+
+        </div>
+      </div>
+    </header>
+    <div className="desktop-shell__layout">
+      <aside id="desktop-sidebar" className="desktop-sidebar" aria-label={t("프로젝트 탐색")} hidden={!sidebarVisible} inert={navigationLocked}>
+        <div className="desktop-sidebar__scroll">{sidebar}</div>
+        <div className="desktop-sidebar__footer">        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-shell__settings"
           aria-label={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
           aria-pressed={activePage.id === 'settings'}
           title={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
@@ -112,12 +126,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
             <circle cx="12" cy="12" r="3" />
             <path d="M9.8 3h4.4l.5 2.4 1.3.8 2.3-.8 2.2 3.8-1.8 1.6v1.6l1.8 1.6-2.2 3.8-2.3-.8-1.3.8-.5 2.4H9.8l-.5-2.4-1.3-.8-2.3.8-2.2-3.8 1.8-1.6v-1.6L3.5 9.2l2.2-3.8 2.3.8 1.3-.8z" />
           </svg>
-        </Button>
-      </div>
-    </header>
-    <div className="desktop-shell__layout">
-      <aside id="desktop-sidebar" className="desktop-sidebar" aria-label={t("프로젝트 탐색")} hidden={!sidebarVisible} inert={navigationLocked}>
-        <div className="desktop-sidebar__scroll">{sidebar}</div>
+        </Button></div>
       </aside>
       <div className={`desktop-shell__content${naturalVisible ? ' desktop-shell__content--natural' : ''}`}>
         <div className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>
@@ -133,12 +142,13 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
           onLeftDockWidthChange={width => updateLayoutPreference(current => ({ ...current, leftDockWidth: clampEditorLeftDockWidth(width) }))} />
         <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t("파일, 오디오, 텍스트")}
           style={{ width: layoutPreference.leftDockWidth }} hidden={!resourcesVisible} inert={navigationLocked}>
-          <TimelineEditorLeftDock activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
+          <TimelineEditorLeftDock hideToolRail activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
             projectPanelFloating={false} onActiveTabChange={setResourceTab}
             destination={naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline'} onInsertPrompt={insertPrompt} onInsertAssetReference={insertAssetReference} />
         </aside>
       </>}
     </div>
+    <ProviderUsageBar />
     {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }} />}
   </main>;
 }

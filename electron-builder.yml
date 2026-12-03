@@ -22,6 +22,10 @@ files:
   - out/**
   - package.json
 extraResources:
+  - from: scripts/install-transcription-runtime-linux.sh
+    to: scripts/install-transcription-runtime-linux.sh
+  - from: scripts/install-transcription-runtime.sh
+    to: scripts/install-transcription-runtime.sh
   - from: scripts/install-transcription-runtime.ps1
     to: scripts/install-transcription-runtime.ps1
   - from: resources/rea-video

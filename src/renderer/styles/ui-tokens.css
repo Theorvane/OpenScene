@@ -22,12 +22,12 @@
 :root {
   /* Surfaces */
   --os-ui-bg: var(--background);
-  --os-ui-canvas: var(--surface-inset);
+  --os-ui-canvas: var(--canvas);
   --os-ui-surface: var(--card);
   --os-ui-surface-elevated: var(--popover);
   --os-ui-hover: var(--surface-control-hover);
   --os-ui-active: var(--surface-control-selected);
-  --os-ui-scrim: rgba(0, 0, 0, 0.64);
+  --os-ui-scrim: var(--scrim);
 
   /* Desktop component roles */
   --os-shell-chrome-height: 38px;
@@ -37,19 +37,20 @@
   --os-shell-chat-min-height: 260px;
   --os-shell-chat-input-height: 64px;
   --os-shell-conversation-width: 780px;
-  --os-ui-conversation-surface: var(--os-ui-bg);
-  --os-ui-composer-surface: var(--os-ui-surface-elevated);
-  --os-ui-user-message-surface: var(--os-ui-canvas);
-  --os-ui-sidebar-surface: color-mix(in srgb, var(--os-ui-bg) 55%, var(--os-ui-surface));
-  --os-ui-nav-selected: var(--os-ui-active);
+  --os-ui-conversation-surface: var(--chat-canvas);
+  --os-ui-composer-surface: var(--chat-composer-surface);
+  --os-ui-user-message-surface: var(--chat-user-surface);
+  --os-ui-sidebar-surface: var(--sidebar);
+  --os-ui-nav-selected: var(--selection);
   --os-ui-nav-indicator: var(--os-ui-cta-bg);
   --os-ui-icon-size: 18px;
   --os-ui-list-icon-size: 15px;
   --os-ui-control-motion: 110ms ease;
   --os-ui-navigation-inset: 2px;
 
-  --os-ui-media-surface: #08090b;
-  --os-ui-media-fg: #b7bdc9;
+  --os-ui-media-surface: var(--surface-media);
+  --os-ui-media-fg: var(--media-foreground);
+  --os-ui-pattern-line: color-mix(in srgb, var(--foreground) 8%, transparent);
 
   /* Foreground hierarchy */
   --os-ui-fg: var(--foreground);
@@ -66,6 +67,13 @@
   --os-ui-cta-fg: var(--primary-foreground);
   --os-ui-cta-bg-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
   --os-ui-cta-bg-active: var(--primary);
+
+  /* Theme-aware interactive feedback */
+  --os-ui-input-border-hover: color-mix(in srgb, var(--foreground) 32%, var(--border));
+  --os-ui-scrollbar-thumb: var(--muted-foreground);
+  --os-ui-scrollbar-thumb-hover: var(--foreground);
+  --os-ui-danger-bg-hover: color-mix(in srgb, var(--destructive) 22%, transparent);
+  --os-ui-danger-bg-active: color-mix(in srgb, var(--destructive) 28%, transparent);
 
   /* Focus ring */
   --os-ui-focus-ring: var(--ring);
@@ -102,8 +110,8 @@
 
   /* Small radii (4px-6px) */
   --os-ui-radius-xs: 4px;
-  --os-ui-radius-sm: 5px;
-  --os-ui-radius-md: 6px;
+  --os-ui-radius-sm: var(--radius-sm);
+  --os-ui-radius-md: var(--radius-md);
 
   /* Compact desktop control heights (28px-32px) */
   --os-ui-height-sm: 28px;
@@ -111,18 +119,18 @@
   --os-ui-height-lg: 32px;
 
   /* Cross-platform Windows + macOS Korean/Latin typography */
-  --os-font-sans: "Geist", "Pretendard", "Segoe UI", "Malgun Gothic", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --os-font-mono: "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --os-font-sans: var(--font-body);
+  --os-font-mono: var(--font-mono);
   --os-ui-font-sans: var(--os-font-sans);
   --os-ui-font-mono: var(--os-font-mono);
 
   /* Typography scale */
-  --os-font-size-h1: 22px;
-  --os-font-size-h2: 18px;
-  --os-font-size-body-lg: 14px;
-  --os-font-size-body: 13px;
-  --os-font-size-sm: 12px;
-  --os-font-size-xs: 11px;
+  --os-font-size-h1: var(--type-display);
+  --os-font-size-h2: var(--type-title);
+  --os-font-size-body-lg: var(--type-body);
+  --os-font-size-body: var(--type-control);
+  --os-font-size-sm: var(--type-caption);
+  --os-font-size-xs: var(--type-micro);
 
   /* Aliases for consistent component usage */
   --os-ui-text-xs: var(--os-font-size-xs);
@@ -144,11 +152,4 @@
   --os-z-popover: 700;
   --os-z-dropdown: 700;
   --os-z-tooltip: 750;
-}
-
-:root[data-preset="obsidian-pro"][data-theme="dark"] {
-  --os-ui-sidebar-surface: #252833;
-  --os-ui-conversation-surface: #2d313c;
-  --os-ui-composer-surface: #363b48;
-  --os-ui-user-message-surface: #3b414f;
 }

@@ -1,4 +1,5 @@
 export const IPC_CHANNELS = {
+  getProviderUsage: 'llm:provider-usage',
   ollamaDiscover: 'llm:ollama-discover',
   shortsStart: 'shorts:start',
   shortsGet: 'shorts:get',

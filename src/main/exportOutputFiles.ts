@@ -35,11 +35,19 @@ export async function readCompletedExport(rootDirectory: string, jobId: string):
   if (!isAbsolute(rootDirectory) || !isOpaqueId(jobId)) return null;
   try {
     const root = await secureRootPath(rootDirectory);
-    const file = await open(resolve(root, `${jobId}.provenance.json`), constants.O_RDONLY | constants.O_NOFOLLOW);
+    const receiptPath = resolve(root, `${jobId}.provenance.json`);
+    // Windows does not enforce O_NOFOLLOW; retain it where supported and
+    // independently bind the regular receipt path to the opened file.
+    const before = await lstat(receiptPath);
+    if (before.isSymbolicLink() || !before.isFile()) return null;
+    const file = await open(receiptPath, constants.O_RDONLY | constants.O_NOFOLLOW);
     let value: unknown;
     try {
-      const stats = await file.stat();
-      if (!stats.isFile() || stats.size <= 0 || stats.size > 4 * 1024 * 1024) return null;
+      const [receiptRealPath, stats, pathStats] = await Promise.all([realpath(receiptPath), file.stat(), lstat(receiptPath)]);
+      if (!isInsideDirectory(root, receiptRealPath) || pathStats.isSymbolicLink() || !pathStats.isFile() ||
+        !stats.isFile() || stats.dev !== before.dev || stats.ino !== before.ino ||
+        stats.dev !== pathStats.dev || stats.ino !== pathStats.ino ||
+        stats.size <= 0 || stats.size > 4 * 1024 * 1024) return null;
       const buffer = Buffer.alloc(stats.size + 1);
       const read = await file.read(buffer, 0, buffer.length, 0);
       if (read.bytesRead !== stats.size || (await file.stat()).size !== stats.size) return null;

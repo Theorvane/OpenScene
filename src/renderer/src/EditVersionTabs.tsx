@@ -34,19 +34,21 @@ export function EditVersionTabs({ versions, activeId, closedIds, busy, onSelect,
           </div>
         ))}
       </div>
-      <Button variant="ghost" size="icon" aria-label={t("새 편집본 만들기")} title={t("새 편집본 만들기")} disabled={busy} onClick={onCreate}>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
-      </Button>
-      {hidden.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" disabled={busy}>{t("다시 열기")}</Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {hidden.map(version => <DropdownMenuItem key={version.id} onSelect={() => onSelect(version.id)}>{labelFor(version.label)}</DropdownMenuItem>)}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      <div className="edit-version-tabs__actions">
+        {hidden.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" disabled={busy}>{t("다시 열기")}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {hidden.map(version => <DropdownMenuItem key={version.id} onSelect={() => onSelect(version.id)}>{labelFor(version.label)}</DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button variant="ghost" size="icon" aria-label={t("새 편집본 만들기")} title={t("새 편집본 만들기")} disabled={busy} onClick={onCreate}>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg>
+        </Button>
+      </div>
     </nav>
   );
 }

@@ -92,6 +92,13 @@
 }
 
 
+.os-ui-button--navigation:is([aria-current]:not([aria-current="false"]), [aria-pressed="true"]):is(:hover, :active):not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--os-ui-nav-selected);
+  color: var(--os-ui-fg);
+  border-color: transparent;
+}
+
+
 .os-ui-button--primary {
   background-color: var(--os-ui-cta-bg);
   color: var(--os-ui-cta-fg);
@@ -136,12 +143,12 @@
 }
 
 .os-ui-button--destructive:hover:not(:disabled):not([aria-disabled="true"]) {
-  background-color: rgba(248, 113, 113, 0.22);
+  background-color: var(--os-ui-danger-bg-hover);
   border-color: var(--os-ui-danger);
 }
 
 .os-ui-button--destructive:active:not(:disabled):not([aria-disabled="true"]) {
-  background-color: rgba(248, 113, 113, 0.28);
+  background-color: var(--os-ui-danger-bg-active);
 }
 
 /* Sizes */
@@ -198,7 +205,7 @@
   min-width: 0;
   border-radius: var(--os-ui-radius-sm);
   border: 1px solid var(--os-ui-border-strong);
-  background-color: var(--os-ui-bg);
+  background-color: var(--input);
   color: var(--os-ui-fg);
   font-family: var(--os-font-sans);
   font-size: var(--os-font-size-body);
@@ -226,7 +233,7 @@
 
 .os-ui-input:hover:not(:disabled),
 .os-ui-textarea:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: var(--os-ui-input-border-hover);
 }
 
 .os-ui-input:focus-visible,
@@ -717,11 +724,11 @@
   position: relative;
   flex: 1;
   border-radius: var(--os-ui-radius-xs);
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: var(--os-ui-scrollbar-thumb);
 }
 
 .os-ui-scroll-area__thumb:hover {
-  background-color: rgba(255, 255, 255, 0.28);
+  background-color: var(--os-ui-scrollbar-thumb-hover);
 }
 
 /* -------------------------------------------------------------------------- */

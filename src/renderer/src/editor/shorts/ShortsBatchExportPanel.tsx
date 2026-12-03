@@ -196,7 +196,7 @@ export function ShortsBatchExportPanel({
                       className="shorts-muted"
                       role="alert"
                       data-testid={`shorts-export-item-error-${item.resultProjectId}`}
-                      style={{ color: 'var(--danger, #ef4444)' }}
+                      style={{ color: 'var(--os-ui-danger)' }}
                     >
                       {item.error}
                     </span>

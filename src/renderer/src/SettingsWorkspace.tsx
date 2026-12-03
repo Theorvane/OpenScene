@@ -2,7 +2,7 @@ import { translate, useI18n } from './i18n';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
 import { OllamaProviderSettings } from './OllamaProviderSettings';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 import type { LocalFfmpegRuntimeStatus } from '../../shared/exportTypes';
 import type { WhisperCppRuntimeStatus } from '../../shared/transcription';
@@ -15,8 +15,8 @@ import { useLlmModel } from './LlmProviderContext';
 import { ProviderConnectDialog, type ProviderOAuthMethod } from './ProviderConnectDialog';
 import { THEME_PRESETS } from './theme';
 import { useTheme } from './ThemeProvider';
-import { Input } from '../components/ui';
-import { Button, MetadataList, StatusCard } from './ui';
+import { Button, Input } from '../components/ui';
+import { MetadataList, StatusCard } from './ui';
 import { classNames } from './ui/classNames';
 import { UpdatesSettings } from './UpdatesSettings';
 import { EditorLayoutSettings } from './EditorLayoutSettings';
@@ -303,11 +303,12 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
             </div>
             <div className="settings-preset-grid">
               {THEME_PRESETS.map((item) => (
-                <button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === preset} onClick={() => setPreset(item.id)}>
-                  <span className={classNames('settings-preset-card__swatch', 'preset-swatch', `preset-swatch--${item.id}`)} />
+                <Button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === preset} onClick={() => setPreset(item.id)}>
+                  <span aria-hidden="true" className={classNames('settings-preset-card__swatch', 'preset-swatch', `preset-swatch--${item.id}`)}
+                    style={{ '--preset-preview-accent': item[mode].accentColor, '--preset-preview-bg': item[mode].bgPreview } as CSSProperties} />
                   <strong>{item.label}</strong>
                   <small>{t(item.description)}</small>
-                </button>
+                </Button>
               ))}
             </div>
           </>
@@ -319,6 +320,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
       case 'local-tools':
         return (
           <>
+            <p className="settings-account-intro">{t('Installing tools may download files. Linux system packages may require administrator authorization.')}</p>
             <div className="settings-list">
               <div className="settings-list__row">
                 <div className="settings-list__main settings-list__main--stacked">
@@ -458,11 +460,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
 
   return (
     <div className="settings-workspace">
-      <header className="settings-workspace__header">
-        <h1 id="settings-title">{t("Settings")}</h1>
-        <span aria-hidden="true">/</span>
-        <span>{t(activeSection.title)}</span>
-      </header>
+      <h1 id="settings-title" className="visually-hidden">{t("Settings")}</h1>
 
       <nav className="settings-workspace__nav" aria-label={t("Settings categories")}>
         <Button variant="ghost" className="settings-workspace__back" onClick={onBack}>

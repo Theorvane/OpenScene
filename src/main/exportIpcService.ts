@@ -34,6 +34,7 @@ import { ExportJobStore } from './exportJobStore';
 import { ExportOutputError, hashExportOutput, prepareExportOutputPath, readCompletedExport, removeExportOutput, validateExportOutput, writeExportProvenanceSidecar, writeExportSubtitleSidecar } from './exportOutputFiles';
 import { inspectContainerMetadata, type InspectContainerMetadataInput } from './containerMetadataInspection';
 import { fail, ok } from './ipcResponses';
+import { FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE, FFMPEG_CAPTION_UNAVAILABLE, supportsCaptionRendering } from './ffmpegCaptionReadiness';
 
 type ProjectReader = {
   open(projectId: string): Promise<LocalProjectSnapshot | null>;
@@ -55,6 +56,7 @@ type ExportIpcServiceDependencies = {
   readonly revealPath?: (path: string) => void;
   readonly now?: () => Date;
   readonly inspectContainerMetadata?: (input: InspectContainerMetadataInput) => Promise<MetadataTagInventory>;
+  readonly inspectCaptionSupport?: (executablePath: string) => Promise<boolean>;
   readonly inspectEncoders?: (executablePath: string) => Promise<string>;
   readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
 };
@@ -216,7 +218,9 @@ export class ExportIpcService {
 
   async getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>> {
     const ffmpeg = await this.discover();
-    return ok(ffmpeg.kind === 'unavailable' ? { kind: 'unavailable', reason: ffmpeg.reason } : { kind: ffmpeg.kind });
+    if (ffmpeg.kind === 'unavailable') return ok({ kind: 'unavailable', reason: ffmpeg.reason });
+    if (!await (this.dependencies.inspectCaptionSupport ?? supportsCaptionRendering)(ffmpeg.executablePath)) return ok({ kind: 'unavailable', reason: ffmpeg.kind === 'configured' ? FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE : FFMPEG_CAPTION_UNAVAILABLE });
+    return ok({ kind: ffmpeg.kind });
   }
 
   /** A cancelled job state is acceptance only; pending work owns files until this becomes true. */
@@ -322,7 +326,7 @@ export class ExportIpcService {
     const filters = probe.exitCode === 0 ? probe.stdout : '';
     if (!supportsDrawtext(filters)) {
       throw new ExportAssetStagingError(
-        'This FFmpeg build lacks the drawtext filter required for titles and captions. Configure VIDEO_TOOL_FFMPEG_PATH to a build with drawtext support.'
+        FFMPEG_CAPTION_UNAVAILABLE
       );
     }
     const file = await readTitleFontFile({ family, weight });
@@ -391,6 +395,7 @@ export class ExportIpcService {
         // Only looked for when there is something to draw: an export with no
         // titles must not fail because the machine has an unusual font layout.
         titleFontPaths,
+        titleFontBytes,
         outputPath,
         ...dimensions,
         frameRate,

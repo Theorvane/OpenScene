@@ -63,7 +63,7 @@ describe('theme preset configuration and helper functions', () => {
     expect(parseThemePreset('missing', 'dark')).toBe('obsidian-pro');
   });
   it('provides matching professional palette previews for both system theme modes', () => {
-    const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../src/renderer/styles/theme-palettes.css', import.meta.url), 'utf8');
     const preset = THEME_PRESETS.find(item => item.id === 'obsidian-pro')!;
     for (const mode of ['light', 'dark'] as const) {
       const blocks = [...css.matchAll(new RegExp(`:root\\[data-preset="obsidian-pro"\\]\\[data-theme="${mode}"\\]\\s*\\{([^}]+)\\}`, 'g'))];

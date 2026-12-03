@@ -69,18 +69,18 @@
 .video-node--connecting { outline: 2px solid var(--os-ui-warn); }
 .video-node.video-node--title header { cursor: default; }
 .video-node--title .os-ui-button { margin: 0 var(--os-space-2) var(--os-space-2); }
-.video-node header { padding: 8px 12px; font-size: 10px; color: var(--os-ui-fg-muted); cursor: grab; touch-action: none; border-bottom: 1px solid var(--os-ui-border); }
+.video-node header { padding: 8px 12px; font-size: var(--os-font-size-xs); color: var(--os-ui-fg-muted); cursor: grab; touch-action: none; border-bottom: 1px solid var(--os-ui-border); }
 .video-node .video-node__picture { display: block; width: 100%; height: 90px; border: 0; padding: 0; border-radius: 0; background: var(--os-ui-canvas); }
 .video-node__picture img { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--os-ui-media-surface); }
 .video-node__placeholder { display: block; font-size: var(--os-font-size-xs); color: var(--os-ui-fg-muted); }
 .video-node > strong { display: block; margin: 9px 12px 3px; font-size: var(--os-font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.video-node > small { display: block; margin: 0 12px 8px; color: var(--os-ui-fg-muted); font-size: 10px; }
+.video-node > small { display: block; margin: 0 12px 8px; color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
 .video-node__ports { display: flex; justify-content: space-between; padding: 6px 8px; border-top: 1px solid var(--os-ui-border); }
-.video-node__ports button { font-size: 10px; border: 0; background: transparent; }
+.video-node__ports button { font-size: var(--os-font-size-xs); border: 0; background: transparent; }
 .video-canvas__status { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 8px 12px; font-size: var(--os-font-size-xs); border-top: 1px solid var(--os-ui-border); }
 .video-canvas__status span { flex: 1; }
 .video-canvas__empty { position: absolute; top: 60px; left: 40px; max-width: 300px; }
-.video-canvas__empty h2 { font-size: 20px; }
+.video-canvas__empty h2 { font-size: var(--os-font-size-h2); }
 .video-canvas__empty p { font-size: var(--os-font-size-body); color: var(--os-ui-fg-muted); }
 
 .video-node__audio {
@@ -175,7 +175,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--os-font-size-xs);
   color: var(--os-ui-fg-muted);
 }
 .video-function-node__input--audio button:first-child { color: var(--os-ui-ok); }
@@ -191,18 +191,18 @@
 }
 .video-function-node__result span {
   flex: 1;
-  font-size: 10px;
+  font-size: var(--os-font-size-xs);
   color: var(--os-ui-fg-muted);
   line-height: 1.5;
 }
 .video-function-node__result button { flex-shrink: 0; font-size: var(--os-font-size-xs); }
 .video-function-node__input select { flex: 1; min-width: 0; max-width: 160px; padding: 4px; font-size: var(--os-font-size-xs); }
 .canvas-block-settings { display: grid; gap: 7px; padding: 10px; border-top: 1px solid var(--os-ui-border); }
-.canvas-block-settings label { display: grid; grid-template-columns: 1fr 94px; align-items: center; gap: 6px; font-size: 10px; }
+.canvas-block-settings label { display: grid; grid-template-columns: 1fr 94px; align-items: center; gap: 6px; font-size: var(--os-font-size-xs); }
 .canvas-block-settings input, .canvas-block-settings select { width: 100%; min-width: 0; box-sizing: border-box; padding: 5px; color: var(--os-ui-fg); background: var(--os-ui-canvas); border: 1px solid var(--os-ui-border); border-radius: 4px; font: inherit; }
-.video-node header label { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 10px; cursor: pointer; }
+.video-node header label { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: var(--os-font-size-xs); cursor: pointer; }
 .video-node header input { accent-color: var(--os-ui-nav-indicator); }
 .canvas-library__tabs { flex-wrap: wrap; }
 .canvas-layout-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--os-ui-border); font-size: var(--os-font-size-xs); }
 .canvas-layout-tools select { color: var(--os-ui-fg); background: var(--os-ui-canvas); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); padding: 5px 8px; font: inherit; }
-.video-function-node__output label { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; }
+.video-function-node__output label { display: inline-flex; align-items: center; gap: 3px; font-size: var(--os-font-size-xs); }

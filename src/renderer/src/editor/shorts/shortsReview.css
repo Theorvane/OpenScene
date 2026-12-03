@@ -219,18 +219,18 @@
 
 .shorts-badge--ready,
 .shorts-badge--completed {
-  color: var(--success, #10b981);
-  border-color: var(--success, #10b981);
+  color: var(--os-ui-ok);
+  border-color: var(--os-ui-ok);
 }
 
 .shorts-badge--failed {
-  color: var(--danger, #ef4444);
-  border-color: var(--danger, #ef4444);
+  color: var(--os-ui-danger);
+  border-color: var(--os-ui-danger);
 }
 
 .shorts-badge--busy {
-  color: var(--warning, #f59e0b);
-  border-color: var(--warning, #f59e0b);
+  color: var(--os-ui-warn);
+  border-color: var(--os-ui-warn);
 }
 
 .shorts-preview-stage {
@@ -260,7 +260,7 @@
   max-height: 100%;
   max-width: 100%;
   min-height: 220px;
-  background: #000;
+  background: var(--os-ui-media-surface);
   border: 2px solid var(--border-strong, var(--border));
   border-radius: 10px;
   overflow: hidden;
@@ -295,7 +295,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border: 1px dashed var(--os-ui-border-strong);
 }
 
 .shorts-crop-viewport__captions {

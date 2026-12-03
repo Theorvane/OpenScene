@@ -6,6 +6,8 @@ import { App } from './App';
 import { ChatGptAuthProvider } from './ChatGptAuthContext';
 import { LlmProvider } from './LlmProviderContext';
 import './styles.css';
+import '../styles/theme-palettes.css';
+import '../styles/design-roles.css';
 import '../styles/ui-tokens.css';
 import '../styles/ui-primitives.css';
 import { bootstrapRendererTheme, ThemeProvider } from './ThemeProvider';

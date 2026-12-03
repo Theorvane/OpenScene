@@ -8,6 +8,7 @@ import {
 } from '../dockTabs';
 
 export type EditorToolRailProps = {
+  readonly iconOnly?: boolean;
   readonly activeTabId: EditorLeftDockTabId;
   readonly onActiveTabChange: (tabId: EditorLeftDockTabId) => void;
   readonly includeProject?: boolean;
@@ -68,7 +69,7 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
 
 const NAVIGATION_KEYS = new Set<string>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
-export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject = true }: EditorToolRailProps): ReactElement {
+export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject = true, iconOnly = false }: EditorToolRailProps): ReactElement {
   const { t } = useI18n();
   const visibleTabs = includeProject ? TOOL_TABS : TOOL_TABS.filter(tab => tab.id !== 'project');
   const buttonRefs = useRef<Partial<Record<EditorLeftDockTabId, HTMLButtonElement | null>>>({});
@@ -88,7 +89,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
   };
 
   return (
-    <div className="editor-tool-rail" role="tablist" aria-label={t("Editor tools")}>
+    <div className={`editor-tool-rail${iconOnly ? " editor-tool-rail--icons" : ""}`} role="tablist" aria-label={t("Editor tools")}>
       {visibleTabs.map((tab) => {
         const isActive = tab.id === activeTabId;
         return (
@@ -97,6 +98,8 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
             ref={(element) => { buttonRefs.current[tab.id] = element; }}
             id={`editor-tool-tab-${tab.id}`}
             type="button"
+            aria-label={t(tab.label)}
+            title={t(tab.label)}
             role="tab"
             aria-selected={isActive}
             aria-controls="editor-tool-panel"
@@ -106,7 +109,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
             onKeyDown={(event) => onKeyDown(event, tab.id)}
           >
             {tab.icon}
-            <span>{t(tab.label)}</span>
+            <span className={iconOnly ? "visually-hidden" : undefined}>{t(tab.label)}</span>
           </button>
         );
       })}

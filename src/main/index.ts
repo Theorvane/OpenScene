@@ -1,3 +1,4 @@
+import { providerRequestUsage, readCodexQuota } from './providerUsage';
 import { getLlmProvider } from '../shared/llmProviders';
 import { discoverProviderModels } from './providerModelDiscovery';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
@@ -265,7 +266,7 @@ function createWindow(): void {
     show: false,
     // Keep platform caption controls and let the renderer draw the title bar around them.
     ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } }
       : { titleBarStyle: 'hidden' as const, titleBarOverlay: windowControlsOverlay(nativeTheme.shouldUseDarkColors ? 'dark' : 'light') }),
     webPreferences: {
       preload: resolvePreloadScriptPath(__dirname),
@@ -421,8 +422,21 @@ async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.shortsCancel, (_event, payload: unknown) => shortsService.cancel(payload));
   ipcMain.handle(IPC_CHANNELS.shortsMaterialize, (_event, payload: unknown) => shortsService.materialize(payload));
   ipcMain.handle(IPC_CHANNELS.shortsExport, (_event, payload: unknown) => shortsService.export(payload));
+  ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (_event, payload: unknown) => {
+    if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
+    try {
+      const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
+      const codex = connected ? await readCodexQuota(chatGptOAuthService) : null;
+      return ok({ codex, recentRequests: providerRequestUsage.snapshot() });
+    } catch { return fail('UNKNOWN_ERROR', 'Provider usage is unavailable.'); }
+  });
   registerChatGptOAuthIpcHandlers({
-    service: chatGptOAuthService,
+    service: {
+      getStatus: () => chatGptOAuthService.getStatus(),
+      startDeviceAuthorization: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.startDeviceAuthorization(); },
+      cancelAuthorization: () => chatGptOAuthService.cancelAuthorization(),
+      logout: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.logout(); }
+    },
     openDeviceAuthorizationPage: (url) => shell.openExternal(url),
     registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
   });
@@ -450,6 +464,7 @@ async function installIpcHandlers(): Promise<void> {
     if (provider === REA_VIDEO_CREDENTIAL_SLOT) return fail('PERMISSION_DENIED', 'Use the dedicated video credential operation.');
     if (provider === 'typesafe-jev') return fail('PERMISSION_DENIED', 'Use the dedicated Jev credential operation.');
     try {
+      providerRequestUsage.invalidate();
       await credentialStore.setCredential(provider, apiKey);
       return ok({ updated: true });
     } catch (err) {
@@ -462,6 +477,7 @@ async function installIpcHandlers(): Promise<void> {
       return fail('INVALID_INPUT', 'Invalid provider account operation.');
     }
     const provider = getLlmProvider(providerId);
+    if (action.kind !== 'list') providerRequestUsage.invalidate();
     try {
       if (providerId === 'chatgpt') {
         if (action.kind === 'select' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.selectAccount(action.id);

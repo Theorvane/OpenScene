@@ -1,3 +1,4 @@
+import { providerRequestUsage } from './providerUsage';
 import { ollamaNativeModelId } from '../shared/ollamaModels';
 import { randomUUID } from 'node:crypto';
 
@@ -232,6 +233,12 @@ export function createAgentChatModel(
   return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools' }) => {
     const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);
+    const usageEpoch = providerRequestUsage.epoch();
+    const invokeAndRecord = async (...args: Parameters<typeof invokeEditorModel>): ReturnType<typeof invokeEditorModel> => {
+      const result = await invokeEditorModel(...args);
+      providerRequestUsage.record(spec.kind === 'chatgpt-codex' ? 'codex' : spec.kind === 'ollama' ? 'local_ollama' : spec.providerId, result.usage_metadata, usageEpoch);
+      return result;
+    };
 
     if (spec.kind === 'ollama') {
       const baseUrl = (ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL).replace(/\/$/, '');
@@ -247,7 +254,7 @@ export function createAgentChatModel(
           return fetch(url, { ...init, ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);
-        return invokeEditorModel(model, [...messages], options);
+        return invokeAndRecord(model, [...messages], options);
       } };
     }
 
@@ -265,7 +272,7 @@ export function createAgentChatModel(
             resolveChatGptCodexClientConfig(spec, credentials, randomUUID(), reasoningEffort)
           );
           const model = permittedTools.length === 0 ? cloudModel : cloudModel.bindTools([...permittedTools]);
-          return invokeEditorModel(model, [...messages], options);
+          return invokeAndRecord(model, [...messages], options);
         }
       };
     }
@@ -283,7 +290,7 @@ export function createAgentChatModel(
           throw new Error(`${spec.providerLabel} client does not support tool calling in this build.`);
         }
         const model = permittedTools.length === 0 ? cloudModel : cloudModel.bindTools!([...permittedTools]);
-        return invokeEditorModel(model, [...messages], options);
+        return invokeAndRecord(model, [...messages], options);
       }
     };
   };

@@ -121,6 +121,11 @@ export class ShortsService {
     const asset = project?.assets.find(item => item.kind === 'video' &&
       (input.sourceMode === 'timeline' ? timelineAssetIds.has(item.id) : item.id === input.assetId));
     if (!project || asset?.kind !== 'video') return fail('ASSET_NOT_FOUND', 'Choose one video imported into this project.');
+    if (input.outputMode === 'edit-tabs') {
+      const readiness = await this.deps.exports.getFfmpegRuntimeStatus();
+      if (!readiness.ok) return readiness;
+      if (readiness.value.kind === 'unavailable') return fail('EXPORT_UNAVAILABLE', readiness.value.reason);
+    }
     const job: ShortsJob = { ...this.fresh(project.id, asset.id, 'selecting'), ...(input.outputMode ? { outputMode: input.outputMode } : {}) };
     await this.save(job);
     this.launch(job, async signal => {
