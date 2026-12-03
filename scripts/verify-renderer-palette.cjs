@@ -31,7 +31,9 @@ const checks = [
   ['#resource-tab', 'color', 'var(--os-ui-fg)'],
   ['.editor-tool-rail', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
   ['#project', 'backgroundColor', 'color-mix(in srgb, var(--primary) 10%, var(--card))'],
-  ['#asset', 'backgroundColor', 'color-mix(in srgb, var(--primary) 8%, transparent)']
+  ['#asset', 'backgroundColor', 'color-mix(in srgb, var(--primary) 8%, transparent)'],
+  ['#asset', 'borderTopColor', 'var(--os-ui-border-strong)'],
+  ['#asset-row', 'borderTopColor', 'var(--os-ui-border-strong)']
 ];
 let directory;
 app.whenReady().then(async () => {
@@ -48,6 +50,7 @@ app.whenReady().then(async () => {
     <div class="editor-tool-rail"><button id="resource-tab" class="editor-tool-tab editor-tool-tab--active" role="tab" aria-selected="true">Files</button></div>
     <button id="project" class="projects-home__project projects-home__project--active">Project</button>
     <button id="asset" class="asset-tile asset-tile--selected">Asset</button>
+    <button id="asset-row" class="asset-row asset-row--selected">Asset row</button>
     <div id="reference"></div></body></html>`;
   const path = join(directory, 'palette.html'); writeFileSync(path, html);
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -60,7 +63,7 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(`Object.assign(document.documentElement.dataset, ${JSON.stringify({ platform, theme: mode, preset })}); document.documentElement.style.colorScheme=${JSON.stringify(mode)};`);
     for (const state of ['normal', 'hover', 'active']) {
       const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
-      for (const selector of ['#navigation', '#resource-tab', '#project', '#asset']) {
+      for (const selector of ['#navigation', '#resource-tab', '#project', '#asset', '#asset-row']) {
         const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
         await window.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: state === 'normal' ? [] : [state] });
       }

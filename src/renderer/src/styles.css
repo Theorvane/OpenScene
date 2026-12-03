@@ -3394,7 +3394,7 @@ button {
 
 .asset-tile--selected,
 .asset-tile.asset-tile--selected:is(:hover, :focus-visible) {
-  border-color: var(--line-selected);
+  border-color: var(--os-ui-border-strong);
   background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 
@@ -3487,7 +3487,7 @@ button {
 }
 
 .asset-row--selected {
-  border-color: var(--line-selected);
+  border-color: var(--os-ui-border-strong);
   background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 
