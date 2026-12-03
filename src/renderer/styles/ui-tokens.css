@@ -67,6 +67,13 @@
   --os-ui-cta-bg-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
   --os-ui-cta-bg-active: var(--primary);
 
+  /* Theme-aware interactive feedback */
+  --os-ui-input-border-hover: color-mix(in srgb, var(--foreground) 32%, var(--border));
+  --os-ui-scrollbar-thumb: var(--muted-foreground);
+  --os-ui-scrollbar-thumb-hover: var(--foreground);
+  --os-ui-danger-bg-hover: color-mix(in srgb, var(--destructive) 22%, transparent);
+  --os-ui-danger-bg-active: color-mix(in srgb, var(--destructive) 28%, transparent);
+
   /* Focus ring */
   --os-ui-focus-ring: var(--ring);
 

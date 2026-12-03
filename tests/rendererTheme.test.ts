@@ -386,3 +386,15 @@ describe('renderer theme contract', () => {
     }
   });
 });
+
+it('uses shared theme controls throughout settings and theme-derived primitive states', () => {
+  for (const file of ['SettingsWorkspace', 'UpdatesSettings', 'ProjectSettingsDialog']) {
+    const source = readFileSync(new URL(`../src/renderer/src/${file}.tsx`, import.meta.url), 'utf8');
+    expect(source).toMatch(/import \{[^}]*Button[^}]*\} from '\.\.\/components\/ui'/);
+    expect(source).not.toMatch(/import \{[^}]*Button[^}]*\} from '\.\/ui'/);
+  }
+  const primitives = readFileSync(new URL('../src/renderer/styles/ui-primitives.css', import.meta.url), 'utf8');
+  expect(primitives).not.toMatch(/rgba?\(/);
+  expect(settingsWorkspaceSource).toContain('item[mode].accentColor');
+  expect(settingsWorkspaceSource).toContain('item[mode].bgPreview');
+});

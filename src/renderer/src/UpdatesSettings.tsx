@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react';
 
 import { describeUpdaterState, formatDownloadProgress, updaterActionFor, type UpdaterState } from '../../shared/updater';
 import type { StatusTone } from './appTypes';
-import { Button, MetadataList, StatusCard } from './ui';
+import { Button } from '../components/ui';
+import { MetadataList, StatusCard } from './ui';
 import { useI18n } from './i18n';
 
 type UpdaterSnapshot = {
