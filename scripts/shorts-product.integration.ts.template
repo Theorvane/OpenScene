@@ -159,6 +159,17 @@ it('measures actual ShortsService + ExportIpcService output, partial failure and
     expect(mixed.stage).toBe('partial');
     expect(mixed.items.map((i: any) => i.status)).toEqual(['completed', 'failed']);
     expect(await checksum(partial.sourcePath)).toBe(partial.sourceHash);
+    const completedSibling = jobs.get(mixed.items[0].exportJobId)!;
+    const completedSiblingPath = join(exportsRoot, (completedSibling.state as any).fileName);
+    const completedSiblingHash = await checksum(completedSiblingPath);
+    // Repair only the deliberately corrupted isolated fixture copy, then retry only its failure.
+    await writeFile(badPath, await readFile(partial.sourcePath));
+    const failedIds = mixed.items.filter((i: any) => i.status === 'failed').map((i: any) => i.resultProjectId);
+    const repaired = await settle(value(await service.export({ jobId: mixed.id, resultProjectIds: failedIds })).id);
+    expect(repaired.stage).toBe('completed');
+    expect(repaired.items.map((i: any) => i.resultProjectId)).toEqual([badId]);
+    expect(await checksum(completedSiblingPath)).toBe(completedSiblingHash);
+    expect(value(await service.get({ jobId: mixed.id }))).toEqual(mixed);
     const immutable = await Promise.all(outputPaths.map(checksum));
 
     const cancel = await prepare('tone');
@@ -193,7 +204,19 @@ it('measures actual ShortsService + ExportIpcService output, partial failure and
     expect(retry.parentJobId).toBe(ended.id);
     expect(value(await service.get({ jobId: ended.id }))).toEqual(ended);
     expect(await Promise.all(outputPaths.map(checksum))).toEqual(immutable);
-    evidence.push({ partial: mixed, cancellation: ended, independentDone, ownedAtCancel, launched, remainingChildren: [...children] });
+    // Graceful service reconstruction is separate from a native app/profile restart.
+    await service.shutdown();
+    const restored = new ShortsService({ projects: new ProjectStore(join(root, 'projects')), assets, exports, transcription,
+      jobsDirectory: join(root, 'shorts-jobs'), providerFor: () => { throw new Error('Restoration must not select'); },
+      measureSource: async () => { throw new Error('Restoration must not measure or rerender'); } });
+    expect(value(await restored.get({ jobId: ended.id }))).toEqual(ended);
+    expect(value(await restored.get({ jobId: mixed.id }))).toEqual(mixed);
+    expect(value(await restored.get({ jobId: repaired.id }))).toEqual(repaired);
+    expect(children.size).toBe(0);
+    expect(await Promise.all(outputPaths.map(checksum))).toEqual(immutable);
+    await restored.shutdown();
+    evidence.push({ partial: mixed, failedOnlyRetry: repaired, cancellation: ended, independentDone, ownedAtCancel, launched, remainingChildren: [...children],
+      gracefulServiceRestore: { cancelled: ended.id, partial: mixed.id, failedOnlyRetry: repaired.id, noRerun: true } });
     await writeFile(join(root, 'integration-evidence.json'), JSON.stringify(evidence, null, 2));
   } finally { await service.shutdown(); }
 }, 180000);
