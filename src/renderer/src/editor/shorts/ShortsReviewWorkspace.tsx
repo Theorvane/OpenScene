@@ -9,14 +9,12 @@ import {
 } from 'react';
 
 import type { LocalExportJob } from '../../../../shared/exportTypes';
-import { resolveOpenAiAuthMode } from '../../../../shared/openAiAuth';
 import type { SourceCaptionSnapshot } from '../../../../shared/sourcePreviewTimeline';
 import type { ShortsJob } from '../../../../shared/shortsTypes';
 import type { ClipEffects, LocalProjectSnapshot, TimelineDocument } from '../../../../shared/timelineTypes';
 import { useAgentChat } from '../../AgentChatContext';
 import { AgentModelPicker } from '../../AgentModelPicker';
 import { useAiDomainModel } from '../../AiDomainModelContext';
-import { useChatGptAuth } from '../../ChatGptAuthContext';
 import { useLlmModel } from '../../LlmProviderContext';
 import { errorMessage } from '../../appTypes';
 import { formatDuration } from '../../format';
@@ -110,9 +108,8 @@ function ProjectShortsReviewWorkspace({
   const { selectedModel: getSelectedDomainModel } = useAiDomainModel();
   const selectedModel = getSelectedDomainModel('edit-agent');
   const { providerConfig } = useLlmModel();
-  const chatGptAuth = useChatGptAuth();
   const { reasoningEffort, setReasoningEffort, modelReady } = useAgentChat();
-  const openAiAuthMode = resolveOpenAiAuthMode(selectedModel.id, chatGptAuth.isConnected);
+  const openAiAuthMode = selectedModel.openAiAuthMode ?? 'api-key';
 
   const videoAssets = useMemo(
     () => (project?.assets ?? []).filter((asset) => asset.kind === 'video'),

@@ -152,6 +152,21 @@ function parseProjectRecord(
   if (id === null || id !== (expectedProjectId ?? id) || name === null || createdAt === null || updatedAt === null) {
     return null;
   }
+  let editVersion: LocalProjectSnapshot['editVersion'];
+  if (value.editVersion !== undefined) {
+    if (!isPlainRecord(value.editVersion) || !hasAllowedKeys(value.editVersion, ['rootProjectId', 'parentProjectId', 'number', 'kind', 'autoClipRunId'])) return null;
+    const rootProjectId = getOpaqueId(value.editVersion, 'rootProjectId');
+    const number = value.editVersion.number;
+    if (rootProjectId === null || rootProjectId === id || typeof number !== 'number' || !Number.isSafeInteger(number) || number < 2) return null;
+    const kind = value.editVersion.kind;
+    if (kind !== undefined && kind !== 'shorts') return null;
+    const parentProjectId = getOpaqueId(value.editVersion, 'parentProjectId');
+    if (value.editVersion.parentProjectId !== undefined && (parentProjectId === null || parentProjectId === id)) return null;
+    const autoClipRunId = getOpaqueId(value.editVersion, 'autoClipRunId');
+    if (value.editVersion.autoClipRunId !== undefined && (autoClipRunId === null || kind !== 'shorts' || parentProjectId === null)) return null;
+    editVersion = { rootProjectId, number, ...(parentProjectId === null ? {} : { parentProjectId }), ...(kind === undefined ? {} : { kind }),
+      ...(autoClipRunId === null ? {} : { autoClipRunId }) };
+  }
   if (!isUnknownArray(value.assets)) {
     return null;
   }
@@ -175,14 +190,14 @@ function parseProjectRecord(
     return null;
   }
   return findInvalidAssetRelation(timeline, assets) === null
-    ? { schemaVersion: PROJECT_SCHEMA_VERSION, id, name, createdAt, updatedAt, assets, timeline, ai, ...(projectType === undefined ? {} : { projectType }) }
+    ? { schemaVersion: PROJECT_SCHEMA_VERSION, id, name, createdAt, updatedAt, assets, timeline, ai, ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }) }
     : null;
 }
 
 export function parsePersistedProject(value: unknown, expectedProjectId?: string): LocalProjectSnapshot | null {
   if (
     !isPlainRecord(value) ||
-    !hasAllowedKeys(value, ['schemaVersion', 'id', 'name', 'createdAt', 'updatedAt', 'assets', 'timeline', 'ai', 'projectType']) ||
+    !hasAllowedKeys(value, ['schemaVersion', 'id', 'name', 'createdAt', 'updatedAt', 'assets', 'timeline', 'ai', 'projectType', 'editVersion']) ||
     value.schemaVersion !== PROJECT_SCHEMA_VERSION ||
     value.ai === undefined
   ) {

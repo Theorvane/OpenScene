@@ -2,6 +2,13 @@
 import { act, createElement, type ComponentType, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const i18nPath = '../src/renderer/src/i18n';
+const { LANGUAGE_STORAGE_KEY, setLanguage, translate } = await import(i18nPath) as {
+  LANGUAGE_STORAGE_KEY: string;
+  setLanguage: (language: 'ko' | 'en') => void;
+  translate: (message: string, language: 'ko' | 'en') => string;
+};
 import type { AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStoredConversation } from '../src/shared/agentChat';
 import { AI_DOMAIN_MODEL_STORAGE_KEY, getDomainModels } from '../src/shared/aiDomainModels';
 import { getLlmProvider } from '../src/shared/llmProviders';
@@ -222,6 +229,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
   let bridge: {
     listProjects: ReturnType<typeof vi.fn>;
     openProject: ReturnType<typeof vi.fn>;
+    createEditVersion: ReturnType<typeof vi.fn>;
     saveTimeline: ReturnType<typeof vi.fn>;
     onProjectTimelineChanged: ReturnType<typeof vi.fn>;
     onTimelineMenuCommand: ReturnType<typeof vi.fn>;
@@ -232,6 +240,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     getAssetPlaybackUrl: ReturnType<typeof vi.fn>;
     getTitleFontData: ReturnType<typeof vi.fn>;
     getProviderCredentialStatus: ReturnType<typeof vi.fn>;
+    providerModels: ReturnType<typeof vi.fn>;
     getChatGptOAuthStatus: ReturnType<typeof vi.fn>;
     agentChatHistoryList: ReturnType<typeof vi.fn>;
     agentChatHistoryGet: ReturnType<typeof vi.fn>;
@@ -261,7 +270,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
 
   function findButton(text: string, rootEl: ParentNode = container): HTMLButtonElement {
     const match = visibleButtons(rootEl).find(
-      (item) => item.textContent?.includes(text) || item.getAttribute('aria-label')?.includes(text)
+      (item) => [text, translate(text, 'ko')].some(label => item.textContent?.includes(label) || item.getAttribute('aria-label')?.includes(label))
     );
     expect(match, `Missing visible button: ${text}`).toBeDefined();
     return match!;
@@ -290,14 +299,6 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       textarea.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
-
-  async function setInputValue(input: HTMLInputElement, value: string): Promise<void> {
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
     });
   }
 
@@ -420,6 +421,13 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
         const found = disk.get(projectId);
         return found ? ok(found) : fail('Project not found');
       }),
+      createEditVersion: vi.fn(async ({ projectId }: { projectId: string }) => {
+        const source = disk.get(projectId);
+        if (source === undefined) return fail('Project not found');
+        const version = { ...source, id: 'edit-v2', name: '편집 2', editVersion: { rootProjectId: source.id, number: 2 } };
+        disk.set(version.id, version);
+        return ok(version);
+      }),
       saveTimeline: vi.fn(async ({ projectId, timeline }) => {
         const existing = disk.get(projectId);
         if (!existing) return fail('Project not found');
@@ -436,6 +444,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       getAssetPlaybackUrl: vi.fn(async () => fail('media stub')),
       getTitleFontData: vi.fn(async () => fail('font stub')),
       getProviderCredentialStatus: vi.fn(async () => ok({ [availableProvider.credentialKey!]: true })),
+      providerModels: vi.fn(async () => ok([availableModel])),
       getChatGptOAuthStatus: vi.fn(async () => ok({ kind: 'disconnected' })),
       agentChatHistoryList: vi.fn(async () => ok(historyEntries)),
       agentChatHistoryGet: vi.fn(async ({ projectId, conversationId }: { projectId: string; conversationId: string }) =>
@@ -587,19 +596,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await mountActualApp();
     await selectSidebarProject('Project A');
 
-    // Restore persisted conversation through the real AgentChatSessionPicker inside AppShell.
-    const sessionTrigger = container.querySelector<HTMLButtonElement>('.agent-chat-session-picker__trigger');
-    expect(sessionTrigger).not.toBeNull();
-    await act(async () => {
-      sessionTrigger!.click();
-    });
-    const sessionOption = [...document.body.querySelectorAll<HTMLButtonElement>('#agent-chat-session-popover button[role="option"]')].find(
-      (item) => item.textContent?.includes('Shorts selection chat')
-    );
-    expect(sessionOption).toBeDefined();
-    await act(async () => {
-      sessionOption!.click();
-    });
+    await clickButton('Shorts selection chat', container.querySelector('#desktop-sidebar')!);
 
     const chatSurface = container.querySelector('.desktop-shell__chat')!;
     const card = chatSurface.querySelector('[data-testid="agent-chat-shorts-card"]');
@@ -616,6 +613,139 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(reviews[0]!.hasAttribute('hidden')).toBe(false);
     expect(reviews[0]!.textContent).toContain('원본 작업 job1');
     expect(bridge.shortsStart).not.toHaveBeenCalled();
+  });
+
+  it('opens the matching transcript and preserves separate drafts across the nested edit-version tree', async () => {
+    const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
+    disk.set(edit.id, edit);
+    for (const [projectId, chatTab, title] of [
+      ['projectA', 'original', 'Original transcript'],
+      ['projectA', 'edit', 'First cut transcript'],
+      [edit.id, 'edit', 'Second cut transcript']
+    ] as const) {
+      const conversationId = `${projectId}-${chatTab}`;
+      const updatedAt = '2026-11-30T01:05:00.000Z';
+      historyEntries.push({ projectId, projectName: projectId, chatTab, conversationId, title, updatedAt, messageCount: 1 });
+      storedConversations.set(`${projectId}:${conversationId}`, {
+        id: conversationId, title, chatTab, createdAt: updatedAt, updatedAt,
+        messages: [{ id: 'msg', role: 'user', text: title }]
+      });
+    }
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const chat = container.querySelector('.desktop-shell__chat')!;
+    const tabs = container.querySelector('.edit-version-tabs')!;
+    const sidebar = container.querySelector('#desktop-sidebar')!;
+    expect(chat.textContent).toContain('First cut transcript');
+    expect(chat.textContent).not.toContain('Original transcript');
+    const projectTree = sidebar.querySelector('[title="Project A"]')!.closest('.desktop-project-row')!.parentElement!;
+    expect(projectTree.querySelectorAll('[data-chat-tab]')).toHaveLength(2);
+    expect([...projectTree.querySelectorAll('[data-chat-tab]')].map(row => row.getAttribute('data-chat-tab'))).toEqual(['edit', 'edit']);
+    expect(sidebar.querySelector('[aria-label="새 채팅 세션"]')).toBeNull();
+    await setTextareaValue(chat.querySelector('textarea')!, 'Edit draft');
+    await clickButton('Second cut transcript', projectTree);
+    expect(chat.textContent).toContain('Second cut transcript');
+    expect(chat.querySelector('textarea')!.value).toBe('');
+    await setTextareaValue(chat.querySelector('textarea')!, 'Second edit draft');
+    await clickButton('First cut transcript', projectTree);
+    expect(chat.querySelector('textarea')!.value).toBe('Edit draft');
+    await clickButton('Second cut transcript', projectTree);
+    expect(findButton('편집 2', tabs).getAttribute('aria-pressed')).toBe('true');
+    expect(chat.textContent).toContain('Second cut transcript');
+    expect(chat.querySelector('textarea')!.value).toBe('Second edit draft');
+    await clickButton('Send Edit Agent prompt', chat);
+    expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
+      conversationId: `${edit.id}-edit`, activeProject: expect.objectContaining({ projectId: edit.id, chatTab: 'edit' })
+    }));
+  });
+
+  it('reopens the last selected video with its saved conversation and draft on a fresh mount', async () => {
+    const edit = { ...makeProject('saved-cut', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
+    disk.set(edit.id, edit);
+    const updatedAt = '2026-11-30T01:05:00.000Z';
+    historyEntries = [{ projectId: edit.id, projectName: edit.name, chatTab: 'edit', conversationId: 'saved-chat',
+      title: 'Saved video chat', updatedAt, messageCount: 1 }];
+    storedConversations.set(`${edit.id}:saved-chat`, {
+      id: 'saved-chat', chatTab: 'edit', title: 'Saved video chat', createdAt: updatedAt, updatedAt,
+      messages: [{ id: 'saved-user', role: 'user', text: 'Saved video chat' }]
+    });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    await clickButton('편집 2', container.querySelector('.edit-version-tabs')!);
+    await setTextareaValue(container.querySelector('#edit-agent-prompt')!, 'Resume this draft');
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mountActualApp();
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: edit.id });
+    expect(findButton('편집 2', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
+    const restoredChat = container.querySelector('.desktop-shell__chat')!;
+    expect(restoredChat.textContent).toContain('Saved video chat');
+    expect(restoredChat.querySelector('textarea')!.value).toBe('Resume this draft');
+
+    await clickButton('편집 1', container.querySelector('.edit-version-tabs')!);
+    await setTextareaValue(container.querySelector('#edit-agent-prompt')!, 'Original draft');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mountActualApp();
+    expect(findButton('편집 1', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector<HTMLTextAreaElement>('#edit-agent-prompt')!.value).toBe('Original draft');
+    expect(container.querySelector('.desktop-shell__chat')?.textContent).not.toContain('Saved video chat');
+  });
+
+  it('changes the display language from Settings without remounting the editor', async () => {
+    await mountActualApp();
+    try {
+      await clickButton('설정', container.querySelector('.desktop-shell__chrome')!);
+      await clickButton('언어', container.querySelector('.settings-workspace__nav')!);
+      const select = container.querySelector<HTMLSelectElement>('#settings-language')!;
+      expect(select.value).toBe('ko');
+      await act(async () => {
+        select.value = 'en';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(document.documentElement.lang).toBe('en');
+      expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
+      expect(container.querySelector('#settings-title')?.textContent).toBe('Settings');
+      expect(container.querySelector('.settings-workspace__back')?.textContent).toContain('Back to editor');
+      await clickButton('Back to editor', container.querySelector('.settings-workspace__nav')!);
+      expect(container.querySelector('.desktop-editor-modes')?.textContent).toBe('ChatEditNodes');
+    } finally {
+      await act(async () => setLanguage('ko'));
+    }
+  });
+
+  it('adds completed AutoClip outputs to the current edit tabs without opening review', async () => {
+    vi.useFakeTimers();
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const tabs = container.querySelector('.edit-version-tabs')!;
+    expect(tabs.closest('.desktop-shell__chrome')).not.toBeNull();
+    expect(container.querySelector('#desktop-sidebar .video-results')).toBeNull();
+    expect(tabs.textContent).not.toContain('쇼츠 1');
+    const result = { ...makeProject('short-result', '쇼츠 1'), editVersion: { rootProjectId: 'projectA', number: 2, kind: 'shorts' as const } };
+    disk.set(result.id, result);
+    const job = makeReviewJob('projectA', 'auto-job', {
+      outputMode: 'edit-tabs', stage: 'completed', items: [{ candidateId: 'c1', resultProjectId: result.id, status: 'ready' }]
+    });
+    jobs = [job];
+    bridge.agentChatSend.mockResolvedValueOnce(ok({
+      conversationId: 'conv-auto',
+      messages: [{ id: 'auto-result', role: 'tool', toolName: 'createAutoClipShorts', text: JSON.stringify(ok(job)) }],
+      pendingApproval: null,
+      status: 'idle'
+    }));
+    const chat = container.querySelector('.desktop-shell__chat')!;
+    await setTextareaValue(chat.querySelector('textarea')!, '이 영상으로 쇼츠 하나 만들어줘');
+    await clickButton('Send Edit Agent prompt', chat);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(chat.querySelector('[data-testid="agent-chat-shorts-card"]')?.textContent).toContain('상단 편집 탭');
+    expect(chat.querySelector('[data-testid="agent-chat-shorts-card"] button')).toBeNull();
+    expect(container.querySelector('.desktop-shell__title')?.textContent).toContain('Project A');
+    await clickButton('쇼츠 1', tabs);
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: result.id });
+    expect(chat.hasAttribute('hidden')).toBe(false);
+    expect(container.querySelector('.edit-version-tabs')?.textContent).toContain('편집 1');
   });
 
   it('supports scoped re-entry on project A and preserves shared TimelineEditor Undo/Redo, explicit dirty Save guard, and clean return', async () => {
@@ -664,6 +794,11 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await clickButton('c1 · 공유 편집기');
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'r1' });
 
+    const sidebarModes = container.querySelector('#desktop-sidebar .desktop-editor-modes');
+    expect(sidebarModes?.querySelectorAll('button')).toHaveLength(3);
+    expect(sidebarModes?.querySelector('[aria-pressed="true"]')?.textContent).toContain('편집');
+    expect(container.querySelector('[data-testid="workspace-safety-strip"]')).toBeNull();
+
     // Edit through real mounted TimelineEditor controls (shared useTimelineEditor + single Undo/Redo).
     const clipButton = container.querySelector<HTMLButtonElement>('[data-clip-id="clip-1"]');
     expect(clipButton).not.toBeNull();
@@ -671,17 +806,20 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       clipButton!.click();
     });
 
-    const endInput = container.querySelector<HTMLInputElement>('input[aria-label="Clip timeline end in seconds"]');
-    expect(endInput).not.toBeNull();
-    await setInputValue(endInput!, '3.500');
-    await clickButton('Apply Clip timeline end in seconds');
-    expect(container.querySelector('output[aria-label="Clip timeline end in seconds committed value"]')?.getAttribute('data-committed-ms')).toBe('3500');
+    await clickButton('Duplicate selected clip');
+    expect(container.querySelectorAll('[data-clip-id]')).toHaveLength(2);
 
-    await clickButton('실행 취소');
-    expect(container.querySelector('output[aria-label="Clip timeline end in seconds committed value"]')?.getAttribute('data-committed-ms')).toBe('4000');
+    await clickButton('Application menu', container.querySelector('.application-menu')!);
+    await clickButton('File', container.querySelector('[role="menu"]')!);
+    expect(container.querySelector(`[role="menu"] [aria-label="${translate('Save timeline', 'ko')}"]`)).not.toBeNull();
+    expect(container.querySelector(`[role="menu"] [aria-label="${translate('Export…', 'ko')}"]`)).not.toBeNull();
+    await clickButton('Undo', container.querySelector('[role="menu"]')!);
+    expect(container.querySelectorAll('[data-clip-id]')).toHaveLength(1);
 
-    await clickButton('다시 실행');
-    expect(container.querySelector('output[aria-label="Clip timeline end in seconds committed value"]')?.getAttribute('data-committed-ms')).toBe('3500');
+    await clickButton('Application menu', container.querySelector('.application-menu')!);
+    await clickButton('File', container.querySelector('[role="menu"]')!);
+    await clickButton('Redo', container.querySelector('[role="menu"]')!);
+    expect(container.querySelectorAll('[data-clip-id]')).toHaveLength(2);
 
     // Explicit dirty Save guard before returning to project A.
     await clickButton('원본 작업으로 돌아가기');
@@ -690,8 +828,37 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
 
     await clickButton('저장 후 이동');
     expect(bridge.saveTimeline).toHaveBeenCalledTimes(1);
-    expect(disk.get('r1')!.timeline.tracks[0]!.clips[0]!.sourceEndMs).toBe(4500);
+    expect(disk.get('r1')!.timeline.tracks[0]!.clips).toHaveLength(2);
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'projectA' });
+  });
+
+  it('saves a dirty edit before closing its tab and reopens it from the saved version list', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const tabs = () => container.querySelector('.edit-version-tabs')!;
+    await clickButton('편집 1', tabs());
+    expect(findButton('편집 1', tabs()).getAttribute('aria-pressed')).toBe('true');
+    await clickButton('새 편집본 만들기', tabs());
+    expect(findButton('편집 2', tabs()).getAttribute('aria-pressed')).toBe('true');
+    expect(bridge.createEditVersion).toHaveBeenCalledWith({ projectId: 'projectA' });
+
+    await clickButton('편집', container.querySelector('.desktop-editor-modes')!);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-clip-id="clip-1"]')!.click());
+    await clickButton('Duplicate selected clip');
+    await clickButton('편집 2 탭 닫기', tabs());
+    expect(bridge.saveTimeline).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'edit-v2' }));
+    expect(disk.get('edit-v2')!.timeline).not.toEqual(disk.get('projectA')!.timeline);
+    expect(tabs().textContent).not.toContain('편집 2');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    expect(tabs().textContent).not.toContain('편집 2');
+
+    await act(async () => findButton('다시 열기', tabs()).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    await act(async () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '편집 2')!.click());
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'edit-v2' });
+    expect(findButton('편집 2', tabs()).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('invalidates open or closed review, hides conversation card, stops polling, and rejects in-flight navigation on unrelated project switch', async () => {
@@ -804,7 +971,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(container.querySelector('[aria-label="요청한 쇼츠 검토"]')).not.toBeNull();
 
     jobs = [];
-    await clickButton('영상 목록 새로고침');
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(container.querySelector('[aria-label="요청한 쇼츠 검토"]')).toBeNull();
     expect(visibleButtons().some((item) => item.textContent?.includes('요청한 쇼츠 검토 다시 열기'))).toBe(false);
 

@@ -196,11 +196,19 @@ export function applyTimelineMenuState(menu: TimelineMenuTarget, state: Timeline
   if (playPauseItem !== null) playPauseItem.label = state.playPauseLabel;
 }
 
+export function windowControlsOverlay(mode: 'light' | 'dark'): Electron.TitleBarOverlay {
+  return { height: 38, color: '#00000000', symbolColor: mode === 'dark' ? '#f0f0f0' : '#242424' };
+}
+
 export function installApplicationMenu(onCheckForUpdates?: () => void): void {
   const menu = Menu.buildFromTemplate(
     createApplicationMenuTemplate(dispatchTimelineMenuCommand, onCheckForUpdates)
   );
   Menu.setApplicationMenu(menu);
+  ipcMain.on(IPC_CHANNELS.windowCaptionTheme, (event, mode: unknown) => {
+    if ((process.platform !== 'win32' && process.platform !== 'linux') || (mode !== 'light' && mode !== 'dark')) return;
+    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay(windowControlsOverlay(mode));
+  });
   ipcMain.on(IPC_CHANNELS.windowMenuAction, (event, payload: unknown) => {
     const window = BrowserWindow.getFocusedWindow();
     if (window === null || window.webContents !== event.sender) return;

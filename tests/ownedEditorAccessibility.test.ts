@@ -972,16 +972,34 @@ describe('OpenScene-owned accessible editor presentation', () => {
       await Promise.resolve();
     });
 
-    // TimelineCanvas unmounts under sourcePreview; SourceTrackTimeline is the sole scrubber.
-    expect(harness.container.querySelectorAll('[aria-label="Timeline playhead position"]')).toHaveLength(0);
-    const sourceSlider = harness.container.querySelector<HTMLInputElement>('input[type="range"][aria-label="원본 영상 재생 위치"]')!;
-    expect(sourceSlider).not.toBeNull();
+    // Precision editing stays available alongside the independent source clock.
+    expect(harness.container.querySelectorAll('[aria-label="Timeline playhead position"]')).toHaveLength(1);
+    expect(harness.container.querySelector('#editor-timeline-panel')).not.toBeNull();
+    expect(harness.container.querySelector('[data-source-track]')).toBeNull();
+    const sourceTransport = harness.container.querySelector('.source-media-preview .playback-transport')!;
+    expect(sourceTransport).not.toBeNull();
+    const sourceSeek = sourceTransport.querySelector<HTMLButtonElement>('[aria-label="5초 앞으로"]')!;
+    expect(sourceSeek).not.toBeNull();
+    expect(sourceSeek.disabled).toBe(false);
 
     // Scrubbing source preview must NOT change the edited timeline playhead.
-    act(() => {
-      setInputValue(sourceSlider, '4500');
-    });
+    await act(async () => sourceSeek.click());
+    expect(harness.container.querySelector<HTMLVideoElement>('.source-media-preview video')!.currentTime).toBe(5);
     expect(harness.getEditor().playheadMs).toBe(2_000);
+
+    harness.setView('shorts');
+    expect(harness.container.querySelector('#editor-timeline-panel')).toBeNull();
+    const reviewSourceSlider = harness.container.querySelector<HTMLInputElement>('.source-media-preview input[type="range"]')!;
+    expect(reviewSourceSlider).not.toBeNull();
+    act(() => setInputValue(reviewSourceSlider, '4500'));
+    expect(harness.container.querySelector<HTMLVideoElement>('.source-media-preview video')!.currentTime).toBe(4.5);
+    expect(harness.getEditor().playheadMs).toBe(2_000);
+
+    const reviewEditButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="preview-edit"]')!;
+    await act(async () => reviewEditButton.click());
+    expect(harness.container.querySelector('.program-monitor[data-review-mode="true"] input[type="range"]')).not.toBeNull();
+    expect(harness.container.querySelector('#editor-timeline-panel')).toBeNull();
+    harness.setView('timeline');
 
     // Return to edited preview, select clip, and verify real editor.isBusy disables both
     // PlayheadScrubber and TimingCommitField inputs/Apply buttons.

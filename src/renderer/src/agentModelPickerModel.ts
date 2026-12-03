@@ -14,7 +14,7 @@ export type AgentModelPickerInput = {
   readonly activeModelId: string;
   readonly credentialStatus: Readonly<Record<string, boolean>>;
   readonly chatGptConnected: boolean;
-  readonly isModelVisible: (providerId: string, modelId: string) => boolean;
+  readonly isModelVisible?: (providerId: string, modelId: string) => boolean;
   /** Models reachable through a non-API session without linking their whole provider. */
   readonly linkedModelIds?: readonly string[];
   readonly models?: readonly AiDomainModelConfig[];
@@ -56,7 +56,7 @@ export function buildAgentModelGroups(input: AgentModelPickerInput): readonly Ag
     ) {
       return false;
     }
-    return model.id === input.activeModelId || input.isModelVisible(model.providerId, model.id);
+    return model.id === input.activeModelId || input.isModelVisible?.(model.providerId, model.id) !== false;
   });
 
   const groups: { providerId: string; providerLabel: string; models: AiDomainModelConfig[] }[] = [];
@@ -78,7 +78,7 @@ export function agentModelGroupStatus(
 ): 'Local' | 'Connected' | 'ChatGPT' | 'Not connected' {
   if (isProviderConnected(group.providerId, input.credentialStatus)) return 'Connected';
   const linkedBySignIn = group.models.some((model) =>
-    isAgentModelLinked({
+    (input.chatGptConnected && model.openAiAuthMode === 'chatgpt') || isAgentModelLinked({
       providerId: group.providerId,
       modelId: model.id,
       credentialStatus: input.credentialStatus,

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { localProcesses } from './localProcesses';
 import { REA_ANALYSIS_LIMITS } from '../shared/reaVideoAnalysis';
 
 export class ReaProcessError extends Error {
@@ -8,7 +9,7 @@ export class ReaProcessError extends Error {
 export function runReaProcess(executable: string, args: readonly string[], signal: AbortSignal, timeoutMs: number = REA_ANALYSIS_LIMITS.timeoutMs): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new ReaProcessError('cancelled')); return; }
-    const child = spawn(executable, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = localProcesses.launch(() => spawn(executable, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     let stdout = '', stderr = '', bytes = 0;
     let failure: ReaProcessError | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;

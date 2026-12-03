@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { localProcesses } from './localProcesses';
 import { randomUUID } from 'node:crypto';
 import { access, realpath, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
@@ -34,7 +35,7 @@ const execute: Execute = (executable, args, options) => new Promise(resolve => {
     } else resolve(result);
   };
   try {
-    child = spawn(executable, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    child = localProcesses.launch(() => spawn(executable, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch { finish({ kind: 'unavailable' }); return; }
   if (child.stdout === null) { child.kill(); finish({ kind: 'failed' }, true); return; }
   const chunks: Buffer[] = [];

@@ -1,3 +1,4 @@
+import { useI18n } from './i18n';
 import { createContext, useContext, type ReactElement, type ReactNode } from 'react';
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
@@ -92,6 +93,7 @@ export function AgentChatMessageView({
   activeProjectId,
   onOpenShortsReview
 }: AgentChatMessageViewProps): ReactElement {
+  const { t } = useI18n();
   const shortsReviewScope = useContext(AgentChatShortsReviewContext);
   if (message.role === 'tool') {
     const resolvedProjectId = activeProjectId !== undefined ? activeProjectId : shortsReviewScope.activeProjectId;
@@ -104,8 +106,12 @@ export function AgentChatMessageView({
           <span aria-hidden="true" className="agent-chat-tool__status">
             {TOOL_STATUS_ICONS[result.status]}
           </span>
+          {result.status !== 'unknown' && <span className="visually-hidden">{t(result.status === 'ok' ? 'Succeeded' : 'Failed')}</span>}
           <span className="agent-chat-tool__name">{message.toolName ?? 'tool'}</span>
           <span className="agent-chat-tool__hint">{result.summary}</span>
+          {message.durationMs !== undefined && <span className="agent-chat-tool__duration">
+            {message.durationMs < 1000 ? `${message.durationMs} ms` : `${(message.durationMs / 1000).toFixed(1)} s`}
+          </span>}
         </summary>
         <pre className="agent-chat-tool__payload">{result.detail}</pre>
       </details>
@@ -121,20 +127,19 @@ export function AgentChatMessageView({
             data-testid="agent-chat-shorts-card"
             data-shorts-job-id={card.jobId}
             data-source-project-id={card.sourceProjectId}
-            aria-label={`요청한 쇼츠 작업 ${card.jobId}`}
+            aria-label={t('요청한 쇼츠 작업 {id}', { id: card.jobId })}
           >
             <p>
-              <strong>요청한 쇼츠 작업</strong> · {card.stageLabel}
-              {card.candidateCount > 0 ? ` · 후보 ${card.candidateCount}개` : ''}
-              {card.resultCount > 0 ? ` · 결과 ${card.resultCount}개` : ''}
+              <strong>{t("요청한 쇼츠 작업")}</strong> · {card.stageLabel}
+              {card.candidateCount > 0 ? ` · ${t('후보 {count}개', { count: card.candidateCount })}` : ''}
+              {card.resultCount > 0 ? ` · ${t('결과 {count}개', { count: card.resultCount })}` : ''}
             </p>
-            {resolvedOpenShortsReview && (
+            {card.editTabs && card.resultCount > 0 && <p>{t("생성된 쇼츠는 상단 편집 탭에서 열 수 있습니다.")}</p>}
+            {!card.editTabs && resolvedOpenShortsReview && (
               <button
                 type="button"
                 onClick={() => resolvedOpenShortsReview(card.sourceProjectId, card.jobId)}
-              >
-                요청한 쇼츠 검토 열기
-              </button>
+              >{t("요청한 쇼츠 검토 열기")}</button>
             )}
           </section>
         ))}
@@ -145,7 +150,7 @@ export function AgentChatMessageView({
   const role = message.role;
   return (
     <div className={`agent-chat-message agent-chat-message--${role}`}>
-      <span className="agent-chat-message__role">{ROLE_LABELS[role]}</span>
+      <span className={role === 'user' ? 'visually-hidden' : 'agent-chat-message__role'}>{t(ROLE_LABELS[role])}</span>
       <AgentChatMarkdown text={message.text} />
     </div>
   );

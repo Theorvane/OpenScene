@@ -1,5 +1,7 @@
 import type { MediaKind } from './timelineTypes';
 
+export type EditAgentChatTab = 'original' | 'edit';
+
 export type EditAgentContextAsset = {
   readonly projectId: string;
   readonly assetId: string;
@@ -14,6 +16,7 @@ export type EditAgentContextAsset = {
  */
 export type EditAgentProjectContext = {
   readonly projectId: string;
+  readonly chatTab?: EditAgentChatTab;
   readonly name: string;
   readonly assetCount: number;
   readonly trackCount: number;
@@ -29,6 +32,7 @@ export function parseEditAgentProjectContext(value: unknown): EditAgentProjectCo
 
   return {
     projectId: candidate.projectId,
+    ...(candidate.chatTab === 'original' || candidate.chatTab === 'edit' ? { chatTab: candidate.chatTab } : {}),
     name: candidate.name,
     assetCount: candidate.assetCount,
     trackCount: candidate.trackCount

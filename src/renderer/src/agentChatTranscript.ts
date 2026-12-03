@@ -158,17 +158,22 @@ export function describeAgentChatToolResult(text: string): AgentChatToolResult {
     parsed = JSON.parse(trimmed);
   } catch {
     const firstLine = trimmed.split('\n').find((line) => line.trim().length > 0) ?? '';
-    return { status: 'unknown', summary: truncate(firstLine, SUMMARY_MAX_LENGTH), detail: trimmed };
+    const failed = /^Tool ".+" failed:/u.test(firstLine);
+    return { status: failed ? 'failed' : 'unknown', summary: truncate(firstLine, SUMMARY_MAX_LENGTH), detail: trimmed };
   }
   if (!isPlainRecord(parsed)) {
     return { status: 'unknown', summary: truncate(trimmed, SUMMARY_MAX_LENGTH), detail: trimmed };
   }
 
-  const success = parsed['success'];
-  const error = parsed['error'];
-  const failed = success === false || typeof error === 'string';
+  const success = parsed['success'] ?? parsed['ok'];
+  const value = isPlainRecord(parsed['value']) ? parsed['value'] : parsed;
+  const stageFailed = value['stage'] === 'failed' || value['stage'] === 'partial';
+  const failedItem = Array.isArray(value['items']) ? value['items'].find(item => isPlainRecord(item) && typeof item['error'] === 'string') : undefined;
+  const rawError = parsed['error'] ?? (stageFailed ? value['error'] ?? failedItem?.error : undefined);
+  const error = isPlainRecord(rawError) ? rawError.message : rawError;
+  const failed = success === false || typeof error === 'string' || stageFailed || parsed['isError'] === true;
   return {
-    status: success === true ? 'ok' : failed ? 'failed' : 'unknown',
+    status: failed ? 'failed' : success === true ? 'ok' : 'unknown',
     summary: typeof error === 'string' && error.trim().length > 0
       ? truncate(error, SUMMARY_MAX_LENGTH)
       : summarizeFields(parsed),

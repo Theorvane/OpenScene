@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 import { DEFAULT_CLIP_EFFECTS } from '../src/shared/timelineTypes';
+const i18nPath = '../src/renderer/src/i18n';
+const { translate } = await import(i18nPath) as { translate: (text: string, language: 'ko' | 'en') => string };
 import type { ShortsJob } from '../src/shared/shortsTypes';
 
 let App: import('react').ComponentType;
@@ -11,16 +13,32 @@ vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails:
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 
 vi.mock('../src/renderer/src/editor/useTimelineEditor', async importOriginal => { const mod = await importOriginal<{ useTimelineEditor: () => EditorProbe }>(); return { ...mod, useTimelineEditor: () => { editor = mod.useTimelineEditor(); return editor; } }; });
-vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ sidebar, children, onPageChange }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void }) => createElement('div', {},
-  createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
-  createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'), sidebar, children) }));
+vi.mock('../src/renderer/src/AppShell', async () => {
+  const applicationMenuContextPath = '../src/renderer/src/ApplicationMenuContext';
+  const { ApplicationMenuProvider } = await import(applicationMenuContextPath);
+  const applicationMenuBarPath = '../src/renderer/src/ApplicationMenuBar';
+  const { ApplicationMenuBar } = await import(applicationMenuBarPath);
+  const messagePath = '../src/renderer/src/AgentChatMessageView';
+  const { AgentChatMessageView } = await import(messagePath);
+  return {
+    AppShell: ({ sidebar, children, onPageChange, activeProjectContext, onOpenShortsReview }: { sidebar: ReactNode; children: ReactNode; onPageChange: (page: 'edit' | 'settings') => void; activeProjectContext: { projectId: string } | null; onOpenShortsReview: (projectId: string, jobId: string) => void }) =>
+      createElement(ApplicationMenuProvider, { children: createElement('div', {},
+        createElement(ApplicationMenuBar, { editorActive: true, onProjects: () => {}, onSettings: () => {}, onToggleAssistant: () => {}, assistantVisible: false, canToggleAssistant: false }),
+        createElement('button', { onClick: () => onPageChange('settings') }, 'Fixture hide workspace'),
+        createElement('button', { onClick: () => onPageChange('edit') }, 'Fixture show workspace'),
+        createElement(AgentChatMessageView, {
+          message: { id: 'fixture-validated-shorts', role: 'tool', toolName: 'listShortsJobs', text: JSON.stringify({ ok: true, value: jobs }) },
+          activeProjectId: activeProjectContext?.projectId ?? null, onOpenShortsReview
+        }),
+        sidebar, children) })
+  };
+});
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
 vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 
-vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null }) }));
+vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: () => {} }));
-vi.mock('../src/renderer/src/editor/useEditorNativeMenuCommands', () => ({ useEditorNativeMenuCommands: () => {} }));
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetadataProbeHost: () => null }));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
@@ -47,11 +65,12 @@ let root: Root;
 let node: HTMLDivElement;
 let jobs: ShortsJob[];
 let disk: Map<string, LocalProjectSnapshot>;
-let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
+let bridge: Record<'listProjects' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'onTimelineMenuCommand' | 'updateTimelineMenuState' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 const fail = () => ({ ok: false as const, error: { code: 'STORAGE_FAILED', message: 'Fixture write failed' } });
 function button(text: string): HTMLButtonElement {
-  const result = [...node.querySelectorAll('button')].find(item => (item.textContent?.includes(text) || item.getAttribute('aria-label')?.includes(text)) && !item.closest('[hidden]'));
+  const labels = [text, translate(text, 'ko')];
+  const result = [...node.querySelectorAll('button')].find(item => labels.some(label => item.textContent?.includes(label) || item.getAttribute('aria-label')?.includes(label)) && !item.closest('[hidden]'));
   expect(result, `Missing button: ${text}`).toBeDefined(); return result!;
 }
 async function click(text: string) { await act(async () => button(text).click()); }
@@ -59,7 +78,10 @@ async function check(label: string) {
   const input = node.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   expect(input).not.toBeNull(); await act(async () => input.click());
 }
-async function entry() { await click('쇼츠 후보 검토 · 선택 일괄'); }
+async function entry() {
+  expect(node.querySelector('[data-testid="agent-chat-shorts-card"]')).not.toBeNull();
+  await click('요청한 쇼츠 검토 열기');
+}
 async function materialize() { await entry(); for (const n of [1, 2, 3, 4]) await check(`후보 c${n} 선택`); await click('선택 후보 승인'); }
 async function refresh() { await click('영상 목록 새로고침'); }
 beforeEach(async () => {
@@ -75,6 +97,8 @@ beforeEach(async () => {
     openProject: vi.fn(async ({ projectId }: { projectId: string }) => ok(disk.get(projectId)!)),
     saveTimeline: vi.fn(async ({ projectId, timeline }) => { const value = { ...disk.get(projectId)!, timeline }; disk.set(projectId, value); return ok(value); }),
     onProjectTimelineChanged: vi.fn(() => () => {}),
+    onTimelineMenuCommand: vi.fn(() => () => {}),
+    updateTimelineMenuState: vi.fn(),
     shortsStart: vi.fn(),
     shortsList: vi.fn(async ({ projectId }) => ok(jobs.filter(job => job.sourceProjectId === projectId))),
     shortsMaterialize: vi.fn(async ({ candidateIds }) => { jobs = [{ ...jobs[0]!, stage: 'completed', items: candidateIds.map((id: string) => ({ candidateId: id, resultProjectId: `r${id.slice(1)}`, status: 'ready' })) }]; return ok(jobs[0]); }),
@@ -111,7 +135,9 @@ describe('actual App requested batch + OpenScene-owned editor controls', () => {
   it('commits trim/playhead/caption/crop through mounted controls, one history, SaveReturn and selected parent batch', async () => {
     const source = JSON.stringify(disk.get('source'));
     await materialize(); await check('Select all materialized shorts for batch export');
-    await click('c1 · 공유 편집기'); act(() => editor.setSelectedClipId('clip'));
+    await click('c1 · 공유 편집기');
+    const precision = [...node.querySelectorAll<HTMLButtonElement>('.desktop-editor-modes button')].find(item => item.textContent === '편집')!;
+    expect(precision).toBeDefined(); await act(async () => precision.click()); act(() => editor.setSelectedClipId('clip'));
     const before = editor.project!.timeline;
     await value('Playhead position in seconds', '0.500');
     expect(editor.playheadMs).toBe(0); expect(button('Apply Playhead position in seconds').disabled).toBe(false);
@@ -126,8 +152,8 @@ describe('actual App requested batch + OpenScene-owned editor controls', () => {
     expect(committed('Clip timeline end in seconds')).toBe('3500');
     expect(editor.project!.timeline.tracks[0]!.clips[0]!.sourceEndMs).toBe(4500);
     const trimmed = editor.project!.timeline;
-    await click('실행 취소'); expect(editor.project!.timeline).not.toEqual(trimmed);
-    await click('다시 실행'); expect(editor.project!.timeline).toEqual(trimmed);
+    await click('Application menu'); await click('File'); await click('Undo'); expect(editor.project!.timeline).not.toEqual(trimmed);
+    await click('Application menu'); await click('File'); await click('Redo'); expect(editor.project!.timeline).toEqual(trimmed);
     expect(editor.project!.timeline).not.toEqual(before);
     await category('Video'); await value('Clip effect position X', '30'); await value('Clip effect scale', '150');
     expect(editor.project!.timeline.tracks[0]!.clips[0]!.effects).toMatchObject({ positionX: 30, scale: 1.5 });
@@ -147,7 +173,9 @@ describe('actual App requested batch + OpenScene-owned editor controls', () => {
   });
 
   it('uses the native millisecond playhead without timeline history and resets unapplied draft on project switch', async () => {
-    await materialize(); await click('c1 · 공유 편집기'); act(() => editor.setSelectedClipId('clip'));
+    await materialize(); await click('c1 · 공유 편집기');
+    const precision = [...node.querySelectorAll<HTMLButtonElement>('.desktop-editor-modes button')].find(item => item.textContent === '편집')!;
+    expect(precision).toBeDefined(); await act(async () => precision.click()); act(() => editor.setSelectedClipId('clip'));
     const timeline = editor.project!.timeline;
     expect(field('Timeline playhead position').type).toBe('range'); expect(field('Timeline playhead position').step).toBe('1');
     await value('Timeline playhead position', '750');
@@ -162,7 +190,9 @@ describe('actual App requested batch + OpenScene-owned editor controls', () => {
   });
 
   it('retains committed edits and dirty history after failed SaveReturn and superseding project epoch', async () => {
-    await materialize(); await click('c1 · 공유 편집기'); act(() => editor.setSelectedClipId('clip'));
+    await materialize(); await click('c1 · 공유 편집기');
+    const precision = [...node.querySelectorAll<HTMLButtonElement>('.desktop-editor-modes button')].find(item => item.textContent === '편집')!;
+    expect(precision).toBeDefined(); await act(async () => precision.click()); act(() => editor.setSelectedClipId('clip'));
     await value('Clip timeline end in seconds', '3.500'); await click('Apply Clip timeline end in seconds');
     const edited = editor.project!.timeline;
     await click('원본 작업으로 돌아가기'); bridge.saveTimeline.mockResolvedValueOnce(fail()); await click('저장 후 이동');

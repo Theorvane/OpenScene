@@ -1,6 +1,7 @@
 import { planAutoClipEdit } from '../shared/autoClipPlan';
 import { getMcpServerDefinition, McpResource, McpServer, McpTool } from '@theorvane/type-mcp';
 import { randomUUID } from 'node:crypto';
+import type { FileHandle } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
 import { z } from 'zod';
@@ -14,6 +15,9 @@ import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from '../shared
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, type ClipEffects, type TimelineTrack } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
+import { retainTimelineRanges } from '../shared/retainTimelineRanges';
+import { observeExportJob } from './observeExportJob';
+import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
@@ -38,6 +42,13 @@ import {
 
 /** Clip length used only when an asset has no probed duration yet. */
 const FALLBACK_CLIP_DURATION_MS = 5_000;
+export const projectEditInput = z.object({
+  projectId: z.string().min(1),
+  operations: z.array(z.record(z.string(), z.unknown())).min(1).max(64).optional(),
+  ranges: z.array(z.object({
+    startMs: z.number().int().nonnegative(), endMs: z.number().int().positive()
+  }).strict()).min(1).max(32).optional()
+}).strict().refine(input => Boolean(input.operations) !== Boolean(input.ranges));
 
 /** Injectable frame extractor so tests never need a real FFmpeg runtime. */
 export type WatchFrameExtractor = (input: {
@@ -64,6 +75,16 @@ async function defaultWatchFrameExtractor(input: {
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
+  async exportProjectVideoForChat(params: Parameters<OpenVideoMcpServer['exportProjectVideo']>[0], signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    signal?.throwIfAborted();
+    const started = await this.exportProjectVideo(params);
+    if (!started.success || !started.exportJobId || !this.exportIpcService) return started;
+    const result = await observeExportJob(this.exportIpcService, started.exportJobId, signal, onProgress);
+    if (!result.ok) return { success: false, error: result.error.message };
+    const state = result.value.state;
+    if (state.kind === 'completed') return { success: true, projectId: params.projectId, exportJobId: started.exportJobId, fileName: state.fileName };
+    return { success: false, exportJobId: started.exportJobId, error: state.kind === 'failed' ? state.reason : 'Video export did not complete.' };
+  }
   private projectStore: ProjectStore | undefined;
   private exportIpcService: ExportIpcService | undefined;
   private watchFrameExtractor: WatchFrameExtractor = defaultWatchFrameExtractor;
@@ -97,6 +118,11 @@ export class OpenVideoMcpServer {
   @McpTool({ description: 'Request cancellation of one shorts job and preserve existing successful results. Requires approval. Wait for cleanupComplete before starting a replacement action.', input: z.object({ jobId: z.string().min(1).max(200) }).strict() })
   async cancelShortsJob(params: { jobId: string }) { return this.shortsCall<{ accepted: boolean }>('cancel', params); }
   private notifyProjectTimelineChanged: ((projectId: string) => void) | undefined;
+  private openEditAsset: ((projectId: string, assetId: string) => Promise<FileHandle | null>) | undefined;
+
+  public setEditAssetOpener(open: NonNullable<OpenVideoMcpServer['openEditAsset']>): void {
+    this.openEditAsset = open;
+  }
 
   /**
    * Agent tools write straight to the project store, so an editor that already
@@ -294,7 +320,7 @@ export class OpenVideoMcpServer {
   }
 
   @McpTool({
-    description: 'Extract spoken words with source timecodes from a project video window of up to 20 seconds. ' +
+    description: 'Extract spoken words with source timecodes from up to 20 seconds of a project audio or video file, including separate Opus audio. ' +
       'Uses local FFmpeg and whisper.cpp. The transcript is sent to the selected chat model after user approval.',
     input: z.object({
       projectId: z.string().min(1),
@@ -833,7 +859,30 @@ export class OpenVideoMcpServer {
 
   @McpTool({ description: 'Discover every supported editing operation, canvas block, parameter and quick-start workflow. Read this before constructing an editProject batch. Read-only; never returns paths.', input: z.object({}) })
   async getEditingCapabilities() {
-    return { success: true, ...editingCapabilities(), blocks: CANVAS_BLOCK_CATALOG };
+    return { success: true, ...editingCapabilities(), blocks: CANVAS_BLOCK_CATALOG,
+      childEditTool: 'createProjectEdit',
+      retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
+  }
+
+  @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Returns the saved child ID and duration. Requires approval.',
+    input: projectEditInput })
+  async createProjectEdit(params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    const input = projectEditInput.safeParse(params);
+    if (!input.success) return { success: false, error: 'Provide either a valid operations batch or ordered timeline ranges.' };
+    const edit = input.data;
+    try {
+      const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(), source => {
+        if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
+        const result = applyEditorOperations(source.timeline, edit.operations!, source.assets);
+        if (!result.success) throw new Error(result.error);
+        return result.timeline;
+      }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      this.notifyProjectTimelineChanged?.(child.id);
+      return { success: true, projectId: child.id, parentProjectId: edit.projectId, name: child.name, durationMs: timelineDurationMs(child.timeline) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
+    }
   }
 
   @McpTool({ description: 'Inspect saved canvas connections, parameters, stable source ranges and per-block readiness/duration. Read-only. Use clip IDs from getProjectTimeline as sources.', input: z.object({ projectId: z.string().min(1) }) })

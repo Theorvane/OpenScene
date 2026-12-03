@@ -10,6 +10,17 @@ import { join } from 'node:path';
  */
 export type ProviderCredentials = Record<string, string | undefined>;
 
+import type { ProviderAccount } from '../shared/providerAccounts';
+type StoredAccounts = { activeId: string; accounts: { id: string; label: string; key: string }[] };
+const accountSlot = (provider: string): string => `@accounts/${provider}`;
+
+function readAccounts(creds: ProviderCredentials, provider: string): StoredAccounts {
+  const stored = creds[accountSlot(provider)];
+  if (stored !== undefined) return JSON.parse(stored) as StoredAccounts;
+  const key = creds[provider];
+  return key ? { activeId: 'default', accounts: [{ id: 'default', label: 'Default API key', key }] } : { activeId: '', accounts: [] };
+}
+
 export type CredentialStatusMap = Record<string, boolean>;
 
 /** Slots that must always appear in the status map, even before anything is stored. */
@@ -60,9 +71,11 @@ export class CredentialStore {
     const creds = await this.getCredentials();
     const status: Record<string, boolean> = {};
     for (const key of ALWAYS_REPORTED_CREDENTIAL_KEYS) {
+      if (key.startsWith('@accounts/')) continue;
       status[key] = false;
     }
     for (const [key, value] of Object.entries(creds)) {
+      if (key.startsWith('@accounts/')) continue;
       status[key] = typeof value === 'string' && value.trim().length > 0;
     }
     return status;
@@ -76,18 +89,65 @@ export class CredentialStore {
   setCredential(provider: keyof ProviderCredentials, apiKey: string): Promise<void> {
     // The application owns one store. Keep its read/modify/replace operations in
     // invocation order, without allowing one failed save to poison later saves.
-    const operation = this.work.then(() => this.saveCredential(provider, apiKey));
+    return this.updateCredentials((current) => {
+      const slot = accountSlot(provider);
+      if (current[slot] === undefined) return { ...current, [provider]: apiKey };
+      const state = readAccounts(current, provider);
+      const active = state.accounts.find(account => account.id === state.activeId);
+      if (!apiKey.trim()) {
+        state.accounts = state.accounts.filter(account => account !== active);
+        state.activeId = '';
+      } else if (active) {
+        active.key = apiKey;
+      } else {
+        state.activeId = randomUUID();
+        state.accounts.push({ id: state.activeId, label: 'API key', key: apiKey });
+      }
+      return { ...current, [provider]: apiKey, [slot]: JSON.stringify(state) };
+    });
+  }
+
+  async listProviderAccounts(provider: string): Promise<ProviderAccount[]> {
+    const { accounts, activeId } = readAccounts(await this.getCredentials(), provider);
+    return accounts.map(({ id, label }) => ({ id, label, active: id === activeId }));
+  }
+
+  updateProviderAccounts(provider: string, action: { kind: 'add'; label: string; key: string } | { kind: 'select' | 'remove'; id: string }): Promise<void> {
+    return this.updateCredentials((current) => {
+      const state = readAccounts(current, provider);
+      if (action.kind === 'add') {
+        const id = randomUUID();
+        state.accounts.push({ id, label: action.label || `API key ${state.accounts.length + 1}`, key: action.key });
+        state.activeId = id;
+      } else {
+        if (!state.accounts.some(account => account.id === action.id)) throw new Error('Provider account not found.');
+        if (action.kind === 'select') state.activeId = action.id;
+        else {
+          state.accounts = state.accounts.filter(account => account.id !== action.id);
+          if (state.activeId === action.id) state.activeId = '';
+        }
+      }
+      return {
+        ...current,
+        [accountSlot(provider)]: JSON.stringify(state),
+        [provider]: state.accounts.find(account => account.id === state.activeId)?.key ?? ''
+      };
+    });
+  }
+
+  private updateCredentials(update: (current: ProviderCredentials) => ProviderCredentials): Promise<void> {
+    const operation = this.work.then(() => this.saveCredentials(update));
     this.work = operation.then(() => undefined, () => undefined);
     return operation;
   }
 
-  private async saveCredential(provider: keyof ProviderCredentials, apiKey: string): Promise<void> {
+  private async saveCredentials(update: (current: ProviderCredentials) => ProviderCredentials): Promise<void> {
     if (!this.isEncryptionSupported()) {
       throw new Error('Electron safeStorage encryption is unavailable on this system.');
     }
 
     const current = await this.getCredentials();
-    const candidate = { ...current, [provider]: apiKey };
+    const candidate = update(current);
     const outputBuffer = safeStorage.encryptString(JSON.stringify(candidate));
     const directory = join(this.filePath, '..');
     await mkdir(directory, { recursive: true });

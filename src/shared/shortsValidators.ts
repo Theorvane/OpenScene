@@ -2,7 +2,9 @@ import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import type { ShortsStartInput } from './shortsTypes';
 export const isShortsId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);
 export function parseShortsStart(value: unknown): ShortsStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs']) ||
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode']) ||
+    (value.sourceMode !== undefined && (value.sourceMode !== 'timeline' || value.outputMode !== 'edit-tabs')) ||
+    (value.outputMode !== undefined && value.outputMode !== 'edit-tabs') ||
     !isShortsId(value.projectId) || !isShortsId(value.assetId) || typeof value.modelId !== 'string' || !value.modelId.trim() || value.modelId.length > 200 ||
     (value.openAiAuthMode !== undefined && value.openAiAuthMode !== 'api-key' && value.openAiAuthMode !== 'chatgpt') ||
     (value.ollamaBaseUrl !== undefined && (typeof value.ollamaBaseUrl !== 'string' || value.ollamaBaseUrl.length > 2000)) ||

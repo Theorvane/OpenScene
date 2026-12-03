@@ -1,22 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { DEFAULT_LLM_MODELS, LLM_STORAGE_CONFIG_KEY, LLM_STORAGE_MODEL_KEY, UNSELECTED_LLM_MODEL, parseSelectedLlmModelId, type LlmModelConfig, type LlmProviderApiConfig } from '../../shared/llmModels';
-import { normalizeOllamaEndpoint, ollamaLlmModel, type OllamaDiscoveredModel } from '../../shared/ollamaModels';
+import { LLM_STORAGE_CONFIG_KEY, type LlmProviderApiConfig } from '../../shared/llmModels';
+import { normalizeOllamaEndpoint, type OllamaDiscoveredModel } from '../../shared/ollamaModels';
 
-export type LlmCredentialKey = string;
 export type OllamaConnection = { readonly status: 'disconnected' | 'connecting' | 'connected' | 'error'; readonly models: readonly OllamaDiscoveredModel[]; readonly error?: string };
 type LlmContextValue = {
-  readonly selectedModelId: string; readonly selectedModel: LlmModelConfig;
   readonly providerConfig: LlmProviderApiConfig; readonly credentialStatus: Record<string, boolean>;
   readonly ollama: OllamaConnection;
-  readonly setSelectedModelId: (id: string) => void;
+  readonly accountRevision: number;
+  readonly refreshCredentialStatus: () => Promise<void>;
   readonly updateProviderConfig: (updates: Partial<LlmProviderApiConfig>) => void;
-  readonly saveProviderCredential: (key: LlmCredentialKey, value: string) => Promise<boolean>;
   readonly connectOllama: () => Promise<void>; readonly disconnectOllama: () => void;
 };
 const LlmContext = createContext<LlmContextValue | null>(null);
-function getStoredModelId(): string {
-  try { return typeof window === 'undefined' ? '' : parseSelectedLlmModelId(window.localStorage.getItem(LLM_STORAGE_MODEL_KEY)); } catch { return ''; }
-}
 function getStoredProviderConfig(): LlmProviderApiConfig {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(LLM_STORAGE_CONFIG_KEY) ?? '{}') as LlmProviderApiConfig;
@@ -29,9 +24,16 @@ function persistConfig(value: LlmProviderApiConfig): void {
   try { window.localStorage.setItem(LLM_STORAGE_CONFIG_KEY, JSON.stringify({ ollamaBaseUrl: endpoint ?? '', ollamaEnabled: endpoint !== null && value.ollamaEnabled === true })); } catch { /* Current connection still works without storage. */ }
 }
 export function LlmProvider({ children }: { readonly children: ReactNode }): ReactElement {
-  const [selectedModelId, setSelectedModelIdState] = useState(getStoredModelId);
   const [providerConfig, setProviderConfigState] = useState(getStoredProviderConfig);
   const [storedCredentials, setStoredCredentials] = useState<Record<string, boolean>>({});
+  const [accountRevision, setAccountRevision] = useState(0);
+  const refreshCredentialStatus = useCallback(async (): Promise<void> => {
+    const response = await window.videoTool.getProviderCredentialStatus();
+    if (response.ok) {
+      setStoredCredentials(response.value);
+      setAccountRevision(revision => revision + 1);
+    }
+  }, []);
   const [ollama, setOllama] = useState<OllamaConnection>({ status: 'disconnected', models: [] });
   const generation = useRef(0);
   const configRef = useRef(providerConfig); configRef.current = providerConfig;
@@ -65,20 +67,8 @@ export function LlmProvider({ children }: { readonly children: ReactNode }): Rea
   }, []);
   const disconnectOllama = useCallback(() => updateProviderConfig({ ollamaEnabled: false }), [updateProviderConfig]);
   const credentialStatus = useMemo(() => ({ ...storedCredentials, local_ollama: ollama.status === 'connected' }), [storedCredentials, ollama.status]);
-  const selectedModel = useMemo(() => [...DEFAULT_LLM_MODELS, ...ollama.models.map(ollamaLlmModel)].find(model => model.id === selectedModelId) ?? UNSELECTED_LLM_MODEL, [selectedModelId, ollama.models]);
-  const setSelectedModelId = useCallback((id: string): void => {
-    if (id && ![...DEFAULT_LLM_MODELS, ...ollama.models.map(ollamaLlmModel)].some(model => model.id === id)) return;
-    setSelectedModelIdState(id);
-    try { window.localStorage.setItem(LLM_STORAGE_MODEL_KEY, id); } catch { /* Keep explicit in-memory selection. */ }
-  }, [ollama.models]);
-  const saveProviderCredential = useCallback(async (key: LlmCredentialKey, value: string): Promise<boolean> => {
-    const response = await window.videoTool.setProviderCredential(key, value);
-    if (!response.ok) return false;
-    setStoredCredentials(current => ({ ...current, [key]: value.trim().length > 0 }));
-    return response.value.updated;
-  }, []);
-  const value = useMemo<LlmContextValue>(() => ({ selectedModelId, selectedModel, providerConfig, credentialStatus, ollama, connectOllama, disconnectOllama, setSelectedModelId, updateProviderConfig, saveProviderCredential }),
-    [selectedModelId, selectedModel, providerConfig, credentialStatus, ollama, connectOllama, disconnectOllama, setSelectedModelId, updateProviderConfig, saveProviderCredential]);
+  const value = useMemo<LlmContextValue>(() => ({ providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig }),
+    [providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig]);
   return <LlmContext.Provider value={value}>{children}</LlmContext.Provider>;
 }
 export function useLlmModel(): LlmContextValue {

@@ -21,7 +21,8 @@ describe('app page shell source contract', () => {
     expect(app).not.toContain('<HomePage');
     expect(app).toContain('<TimelineEditor editor={editor}');
     expect(app).toContain('aria-label="Editing workspace"');
-    expect(app).toContain('<SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding} />');
+    expect(app).toContain('<SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}');
+    expect(app).toContain("onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')}");
     expect(app).toContain('hidden={!workspaceIsVisible}');
   });
 
@@ -32,7 +33,7 @@ describe('app page shell source contract', () => {
     expect(appShell).not.toContain('app-page-panel-home');
     expect(app).toContain('<ProjectSidebar projects={editor.projects}');
     expect(app).not.toContain('<ProjectsPage');
-    expect(appShell).toContain('className="desktop-sidebar__settings"');
+    expect(appShell).toContain('desktop-icon-button desktop-shell__settings');
     expect(appShell).toContain("onPageChange(activePage.id === 'settings' ? 'edit' : 'settings')");
     expect(app).not.toContain('AppWorkspaceNavigation');
     expect(app).not.toContain('aria-label="Application workspaces"');
@@ -47,7 +48,7 @@ describe('app page shell source contract', () => {
     expect(app).toContain('if (hasActiveProject || !isProjectRequiredPageId(activePageId)) return;');
     expect(app).toContain("const opened = await editor.openProjectFolder('editing');");
     expect(app).toContain('const opened = await editor.openProject(projectId);');
-    expect(app).toContain("if (opened) navigateToPage('edit');");
+    expect(app).toContain("if (opened) { setPreviewSelection(null); navigateToPage('edit'); }");
     expect(app).toContain('hasActiveProject={hasActiveProject}');
     expect(appShell).toContain('readonly hasActiveProject: boolean;');
   });
@@ -61,7 +62,7 @@ describe('app page shell source contract', () => {
     expect(app).toContain('if (isWorkspacePageId(resolved)) setActiveWorkspaceId(resolved);');
     expect(app).toContain('canNavigateBack={pageHistory.length > 0}');
     expect(app).toContain('onNavigateBack={navigateBack}');
-    expect(appShell).toContain('aria-label="프로젝트 사이드바 전환"');
+    expect(appShell).toContain('aria-label={t("프로젝트 사이드바 전환")}');
 
   });
 

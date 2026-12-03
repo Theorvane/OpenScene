@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -97,10 +98,23 @@ describe('local transcription contract', () => {
     const bytes = Buffer.from('managed-test-model');
     await writeFile(modelPath, bytes);
     const checksum = createHash('sha256').update(bytes).digest('hex');
+    const selectedExecutable = await realpath(executablePath);
+    let healthChecks = 0;
     const result = await resolveWhisperCppRuntime({
       workingDirectory: directory,
-      environment: { OPENSCENE_WHISPER_MODEL_SHA256: checksum }
+      environment: { OPENSCENE_WHISPER_MODEL_SHA256: checksum },
+      spawnProcess: (selectedPath, args, options) => {
+        expect(selectedPath).toBe(selectedExecutable);
+        expect(args).toEqual(['--version']);
+        expect(options).toEqual({ shell: false, windowsHide: true });
+        healthChecks += 1;
+        // Homebrew Node is a loader with relative libnode rpaths. The copied
+        // regular file tests managed discovery; probe the original Node binary
+        // through the existing seam rather than assuming it is relocatable.
+        return spawn(process.execPath, [...args], options);
+      }
     });
+    expect(healthChecks).toBe(1);
     expect(result.status).toMatchObject({ ready: true, modelName: 'ggml-small.bin', checksumVerified: true });
   });
 });

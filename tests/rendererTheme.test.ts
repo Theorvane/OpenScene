@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parseThemePreference, resolveThemeMode, toggleThemeMode } from '../src/renderer/src/theme';
 
 const rendererStyles = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8');
+const desktopNavigationStyles = readFileSync(new URL('../src/renderer/src/desktopNavigation.css', import.meta.url), 'utf8');
+const uiTokens = readFileSync(new URL('../src/renderer/styles/ui-tokens.css', import.meta.url), 'utf8');
 const appShellSource = readFileSync(new URL('../src/renderer/src/AppShell.tsx', import.meta.url), 'utf8');
 const settingsWorkspaceSource = readFileSync(new URL('../src/renderer/src/SettingsWorkspace.tsx', import.meta.url), 'utf8');
 const minimumNormalTextContrast = 4.5;
@@ -176,6 +178,28 @@ function getContrastRatio(foreground: string, background: string): number {
 }
 
 describe('renderer theme contract', () => {
+  it.each(['light', 'dark'])('keeps the default %s palette readable', (mode) => {
+    const selector = `:root[data-preset="obsidian-pro"][data-theme="${mode}"] {`;
+    const block = rendererStyles.slice(rendererStyles.lastIndexOf(selector)).split('}')[0]!;
+    const color = (name: string): string => {
+      const value = new RegExp(`${name}:\\s*(#[0-9a-f]{6})(?:;|\\s)`, 'i').exec(block)?.[1];
+      if (value === undefined) throw new Error(`Missing ${name} in the ${mode} preset`);
+      return value;
+    };
+    expect(getContrastRatio(color('--foreground'), color('--card'))).toBeGreaterThanOrEqual(minimumNormalTextContrast);
+    expect(getContrastRatio(color('--primary-foreground'), color('--primary'))).toBeGreaterThanOrEqual(minimumNormalTextContrast);
+    expect(getContrastRatio(color('--muted-foreground'), color('--card'))).toBeGreaterThanOrEqual(minimumNormalTextContrast);
+  });
+
+  it('keeps desktop shell colors behind semantic tokens with definitions', () => {
+    expect(desktopNavigationStyles).not.toMatch(/#[a-f\d]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
+    const referencedTokens = new Set([...desktopNavigationStyles.matchAll(/var\((--os-[\w-]+)\)/g)].map(match => match[1]));
+    expect(referencedTokens.size).toBeGreaterThan(10);
+    for (const token of referencedTokens) {
+      expect(uiTokens).toContain(`${token}:`);
+    }
+  });
+
   it.each([
     ['light' as const],
     ['dark' as const]
@@ -304,8 +328,8 @@ describe('renderer theme contract', () => {
     expect(rendererStyles).not.toContain('linear-gradient(to bottom, #103126 0%, #091c16 100%)');
     expect(rendererStyles).not.toMatch(/linear-gradient\(135deg,\s*rgba\(255, 255, 255, 0\.9\),\s*rgba\((238, 242, 255|236, 253, 245)/);
     expect(rendererStyles).not.toContain('backdrop-filter: blur(18px)');
-    expect(rendererStyles).toMatch(/\.timeline-clip\s*\{[\s\S]*?color-mix\(in srgb, var\(--primary\) 18%, var\(--card\)\)/);
-    expect(rendererStyles).toMatch(/\.timeline-clip--audio\s*\{[\s\S]*?color-mix\(in srgb, var\(--success\) 16%, var\(--card\)\)/);
+    expect(rendererStyles).toMatch(/\.timeline-clip\s*\{[\s\S]*?color-mix\(in srgb, var\(--os-ui-nav-indicator\) 18%, var\(--os-ui-surface\)\)/);
+    expect(rendererStyles).toMatch(/\.timeline-clip--audio\s*\{[\s\S]*?color-mix\(in srgb, var\(--os-ui-ok\) 16%, var\(--os-ui-surface\)\)/);
   });
 
   it('Given Issue #61 distinct operating environments, When root theme tokens are compared, Then light and dark surfaces are structurally different', () => {
@@ -325,7 +349,7 @@ describe('renderer theme contract', () => {
   it('Given Issue #84 slim titlebar, When theme controls are checked, Then they live only in Settings Appearance', () => {
     expect(appShellSource).not.toContain('ThemeSelector');
     expect(appShellSource).not.toContain('stage-pill');
-    expect(settingsWorkspaceSource).toContain('aria-label="Theme mode"');
+    expect(settingsWorkspaceSource).toContain('aria-label={t("Theme mode")}');
     expect(settingsWorkspaceSource).toContain('aria-pressed={item.id === preset}');
     expect(settingsWorkspaceSource).not.toContain('style={{ background: item.accentColor }}');
     expect(rendererStyles).not.toContain('.theme-preset-popover');
@@ -334,17 +358,16 @@ describe('renderer theme contract', () => {
     expect(rendererStyles).toContain('.preset-swatch--dark-zinc');
   });
 
-  it('Given the agent chat input, When focus-visible CSS is checked, Then it uses the documented ring, offset, and halo', () => {
-    expect(rendererStyles).toMatch(
-      /\.agent-chat-panel__input:focus-visible\s*\{[\s\S]*?outline:\s*2px solid var\(--focus-ring\);[\s\S]*?outline-offset:\s*2px;[\s\S]*?box-shadow:\s*0 0 0 4px var\(--focus-shadow\)/
-    );
+  it('uses one focus border around a fixed-height chat composer', () => {
+    expect(rendererStyles).toMatch(/\.agent-chat-prompt-card:focus-within\s*\{[^}]*border-color:\s*var\(--os-ui-focus-ring\);/);
+    expect(rendererStyles).toMatch(/\.agent-chat-prompt-card__textarea\s*\{[^}]*block-size:\s*var\(--os-shell-chat-input-height\);[^}]*border:\s*0;[^}]*resize:\s*none;[^}]*overflow-y:\s*auto;/);
   });
 
   it('Given the persistent agent chat rail, When renderer CSS is checked, Then only the activity log scrolls inside a viewport-bounded panel', () => {
     expect(rendererStyles).toMatch(/@media \(max-width:\s*1120px\)\s*\{[\s\S]*?body\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?\.app-shell\s*\{[\s\S]*?height:\s*100vh;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?#root\s*\{[\s\S]*?height:\s*100vh;/);
     expect(rendererStyles).toMatch(/\.app-shell__body\s*\{[\s\S]*?height:\s*100%;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
     expect(rendererStyles).toMatch(/\.agent-chat-panel-shell\s*\{[\s\S]*?align-self:\s*stretch;[\s\S]*?height:\s*100%;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
-    expect(rendererStyles).toMatch(/\.agent-chat-panel\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-rows:\s*auto auto minmax\(0, 1fr\) auto;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
+    expect(rendererStyles).toMatch(/\.agent-chat-panel\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-rows:\s*auto minmax\(0, 1fr\) auto auto;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
     expect(rendererStyles).toMatch(/\.agent-chat-log\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow-y:\s*auto;/);
   });
 

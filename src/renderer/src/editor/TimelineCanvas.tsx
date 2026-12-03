@@ -1,8 +1,11 @@
+import { isSubtitleCaptionId } from '../../../shared/captionStyle';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
+import { Button } from '../../components/ui';
 import { formatDuration } from '../format';
 import { EditorEditPointNavigation } from './workbench/EditorEditPointNavigation';
 import { PlayheadScrubber } from './workbench/PlayheadScrubber';
+import { useI18n } from '../i18n';
 import { buildTimelineView, clientXToTimelineMs } from './editorTimelineView';
 import { buildRulerTicks } from './timelineRulerTicks';
 import { useClipThumbnails } from './clipThumbnails';
@@ -55,34 +58,6 @@ export function writeTimelineDrag(event: DragEvent, payload: TimelineDragPayload
   event.dataTransfer.effectAllowed = 'move';
 }
 
-const TOOL_BUTTON_STYLE = {
-  width: '26px',
-  height: '26px',
-  border: 'none',
-  borderRadius: 'var(--radius-xs)',
-  background: 'transparent',
-  color: 'var(--text-weak)',
-  cursor: 'pointer',
-  fontSize: '12px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  transition: 'background var(--transition-fast), color var(--transition-fast)'
-} as const satisfies CSSProperties;
-
-const ACTIVE_TOOL_BUTTON_STYLE = {
-  ...TOOL_BUTTON_STYLE,
-  background: 'var(--surface-control-selected)',
-  color: 'var(--color-primary)'
-} as const satisfies CSSProperties;
-
-const DISABLED_TOOL_BUTTON_STYLE = {
-  ...TOOL_BUTTON_STYLE,
-  color: 'var(--text-weaker)',
-  cursor: 'not-allowed',
-  opacity: 0.45
-} as const satisfies CSSProperties;
-
 function toolIcon(path: ReactNode, size = 14): ReactElement {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -123,43 +98,6 @@ const ICONS = {
 export const TRACK_RAIL_WIDTH = '168px';
 
 const TRACK_GRID_TEMPLATE = `${TRACK_RAIL_WIDTH} minmax(0, 1fr)`;
-
-const TRACK_TOGGLE_STYLE_BASE = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '20px',
-  height: '18px',
-  border: 'none',
-  borderRadius: 'var(--radius-xs)',
-  background: 'transparent',
-  color: 'var(--text-weaker)',
-  padding: 0,
-  cursor: 'pointer',
-  lineHeight: 1,
-  transition: 'background var(--transition-fast), color var(--transition-fast)'
-} as const satisfies CSSProperties;
-
-const TRACK_TOGGLE_STYLE = TRACK_TOGGLE_STYLE_BASE;
-
-/** Two glyphs, so the 20px toggle box would wrap them onto two lines. */
-const INSERT_TRACK_BUTTON_STYLE = {
-  ...TRACK_TOGGLE_STYLE_BASE,
-  width: 'auto',
-  padding: '0 3px',
-  fontSize: 'var(--text-micro)'
-} as const satisfies CSSProperties;
-
-
-function trackToggleStyle(isOn: boolean, tone: 'danger' | 'warning' | 'primary'): CSSProperties {
-  if (!isOn) return TRACK_TOGGLE_STYLE;
-  const toneColor = tone === 'danger' ? 'var(--destructive)' : tone === 'warning' ? 'var(--warning)' : 'var(--primary)';
-  return {
-    ...TRACK_TOGGLE_STYLE,
-    background: `color-mix(in srgb, ${toneColor} 15%, transparent)`,
-    color: toneColor
-  };
-}
 
 /**
  * The frames drawn inside a clip.
@@ -281,8 +219,10 @@ function ClipWaveform({
 }
 
 export function TimelineCanvas({ editor, id, showHistoryControls = true }: TimelineCanvasProps): ReactElement {
+  const { t } = useI18n();
   const project = editor.project;
   const view = project === null ? null : buildTimelineView(project.timeline, project.assets);
+  const captions = project?.timeline.titles?.filter(title => isSubtitleCaptionId(title.id)) ?? [];
   const scrubberDurationMs = project === null ? 0 : timelineDurationMs(project.timeline);
   const playheadPercent = view === null ? 0 : (editor.playheadMs / view.durationMs) * 100;
 
@@ -701,148 +641,128 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
     >
       {/* Slim timeline toolbar: title + view tools on the left, zoom cluster on the right */}
       <div
-        className="panel-heading"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 'var(--space-3)',
-          minHeight: '36px',
-          padding: '0 var(--space-3)',
-          borderBottom: '1px solid var(--border)'
-        }}
+        className="panel-heading timeline-toolbar"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
+        <div className="timeline-toolbar__cluster">
           <h2 id="timeline-title" style={{ margin: 0, fontSize: 'var(--text-small)', fontWeight: 600, letterSpacing: 'var(--tracking-tight)' }}>
             Timeline
           </h2>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="Timeline view tools">
-            <button
+          <div className="timeline-toolbar__tools" role="group" aria-label="Timeline view tools">
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('select')}
-              style={activeTool === 'select' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'select'}
               aria-label="Selection tool"
-              title="Selection Tool (V)"
+              title={t('Selection Tool (V)')}
             >
               {ICONS.select}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('razor')}
-              style={activeTool === 'razor' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'razor'}
               aria-label="Razor tool"
-              title="Razor Cut Tool (C)"
+              title={t('Razor Cut Tool (C)')}
             >
               {ICONS.razor}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('hand')}
-              style={activeTool === 'hand' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'hand'}
               aria-label="Hand tool"
-              title="Hand Tool (H)"
+              title={t('Hand Tool (H)')}
             >
               {ICONS.hand}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('text')}
-              style={activeTool === 'text' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'text'}
               aria-label="Type tool"
-              title="Type Tool (T)"
+              title={t('Type Tool (T)')}
             >
               {ICONS.text}
-            </button>
+            </Button>
           </div>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
           {/* Clip tools (reference toolbar): act on the selected clip */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }} role="toolbar" aria-label="Selected clip tools">
-            <button
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.splitAtPlayhead}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Split selected clip at playhead"
-              title="Split at playhead"
+              title={t('Split at playhead')}
             >
               {ICONS.splitAtPlayhead}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => selectedClip !== null && editor.trimClipTo(selectedClip.clip.id, 'left', editor.playheadMs)}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Trim selected clip start to playhead"
-              title="Split left (keep right side)"
+              title={t('Split left (keep right side)')}
             >
               {ICONS.splitLeft}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => selectedClip !== null && editor.trimClipTo(selectedClip.clip.id, 'right', editor.playheadMs)}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Trim selected clip end to playhead"
-              title="Split right (keep left side)"
+              title={t('Split right (keep left side)')}
             >
               {ICONS.splitRight}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.duplicateSelectedClip}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Duplicate selected clip"
-              title="Duplicate clip"
+              title={t('Duplicate clip')}
             >
               {ICONS.duplicate}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.deleteSelectedClip}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Delete selected clip"
-              title="Delete clip"
+              title={t('Delete clip')}
             >
               {ICONS.trash}
-            </button>
-            <button type="button" disabled={selectedClip?.asset?.kind !== 'video' || editor.isBusy} onClick={() => void editor.detachSelectedClipAudio()} style={selectedClip?.asset?.kind !== 'video' || editor.isBusy ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE} aria-label="Detach selected clip audio" title="Detach audio to an aligned audio track">
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button" type="button" disabled={selectedClip?.asset?.kind !== 'video' || editor.isBusy} onClick={() => void editor.detachSelectedClipAudio()} aria-label="Detach selected clip audio" title="Detach audio to an aligned audio track">
               {ICONS.separateAudio}
-            </button>
+            </Button>
             <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)', margin: '0 2px' }} />
-            {showHistoryControls && <><button
+            {showHistoryControls && <><Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               data-testid="timeline-undo-btn"
               onClick={editor.undoTimeline}
               disabled={!editor.canUndoTimeline}
-              style={!editor.canUndoTimeline ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Undo timeline edit"
-              title="Undo (Cmd/Ctrl+Z)"
+              title={t('Undo (Cmd/Ctrl+Z)')}
             >
               {ICONS.undo}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               data-testid="timeline-redo-btn"
               onClick={editor.redoTimeline}
               disabled={!editor.canRedoTimeline}
-              style={!editor.canRedoTimeline ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Redo timeline edit"
-              title="Redo (Cmd/Ctrl+Shift+Z)"
+              title={t('Redo (Cmd/Ctrl+Shift+Z)')}
             >
               {ICONS.redo}
-            </button></>}
+            </Button></>}
           </div>
         </div>
 
         {/* Right cluster: accessible playhead scrubber, edit-point navigation, snapping, and zoom */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
+        <div className="timeline-toolbar__cluster">
           <PlayheadScrubber
             playheadMs={editor.playheadMs}
             durationMs={scrubberDurationMs}
@@ -853,26 +773,24 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
           <EditorEditPointNavigation disabled={project === null || editor.isBusy} onPrevious={() => stepToEditPoint('previous')} onNext={() => stepToEditPoint('next')} />
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <button
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => setSnappingEnabled((enabled) => !enabled)}
-            style={snappingEnabled ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
             aria-pressed={snappingEnabled}
             aria-label="Toggle snapping"
             title={snappingEnabled ? 'Snap to clip edges and playhead (hold Alt to bypass)' : 'Snapping off'}
           >
             {ICONS.magnet}
-          </button>
+          </Button>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <button
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => zoomBy(1 / 1.4)}
-            style={TOOL_BUTTON_STYLE}
             aria-label="Zoom timeline out"
             title="Zoom out"
           >
             −
-          </button>
+          </Button>
           <input
             type="range"
             min="1"
@@ -884,25 +802,23 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
             aria-label="Timeline zoom level"
             title="Adjust timeline zoom level (Ctrl/Cmd + scroll on the tracks)"
           />
-          <button
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => zoomBy(1.4)}
-            style={TOOL_BUTTON_STYLE}
             aria-label="Zoom timeline in"
             title="Zoom in"
           >
             +
-          </button>
-          <button
+          </Button>
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={fitTimeline}
             disabled={project === null}
-            style={project === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
             aria-label="Fit the whole timeline"
             title="Fit the whole timeline"
           >
             {ICONS.fitTimeline}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1081,6 +997,21 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
               }}
             />
 
+            {captions.length > 0 && (
+              <div className="timeline-track timeline-subtitle-track" style={{ gridTemplateColumns: TRACK_GRID_TEMPLATE }}>
+                <div className="timeline-track__label">{t('Subtitles')}</div>
+                <div className="timeline-track__lane timeline-subtitle-track__lane">
+                  {captions.filter(caption => caption.timelineStartMs < view.durationMs).map(caption => (
+                    <button key={caption.id} type="button" className="timeline-subtitle-cue" title={caption.text}
+                      onClick={() => editor.setPlayheadMs(caption.timelineStartMs)}
+                      style={{
+                        insetInlineStart: `${caption.timelineStartMs / view.durationMs * 100}%`,
+                        inlineSize: `${(Math.min(caption.timelineEndMs, view.durationMs) - caption.timelineStartMs) / view.durationMs * 100}%`
+                      }}>{caption.text}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             {/* Tracks */}
             {project.timeline.tracks.map((track) => (
               <div
@@ -1118,61 +1049,60 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                   {/* One row: the state toggles, then the lifecycle actions.
                       A third row overflowed the 42px audio track height. */}
                   <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
-                    <button
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title={mutedTracks[track.id] ? 'Unmute track' : 'Mute track'}
                       aria-label={mutedTracks[track.id] ? 'Unmute track' : 'Mute track'}
                       aria-pressed={Boolean(mutedTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setMutedTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(mutedTracks[track.id]), 'danger')}
+                      data-tone="danger"
                     >
                       {mutedTracks[track.id] ? ICONS.volumeOff : ICONS.volumeOn}
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Solo track"
                       aria-label="Solo track"
                       aria-pressed={Boolean(soloTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setSoloTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(soloTracks[track.id]), 'warning')}
+                      data-tone="warning"
                     >
                       {ICONS.headphones}
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
                       aria-label={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
                       aria-pressed={Boolean(lockedTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setLockedTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(lockedTracks[track.id]), 'primary')}
                     >
                       {lockedTracks[track.id] ? ICONS.lock : ICONS.unlock}
-                    </button>
+                    </Button>
 
                     {/* Separated because these change the document, not just
                         the view. Insert position is layer order: above means
                         over this track in the composite. */}
                     <span aria-hidden="true" style={{ width: '1px', height: '12px', margin: '0 2px', background: 'var(--line-subtle)' }} />
 
-                    <button
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Add a track above (higher video layer)"
                       aria-label={`Add a track above ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'above'); }}
-                      style={INSERT_TRACK_BUTTON_STYLE}
+                      data-insert
                     >
                       +↑
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Add a track below (lower video layer)"
                       aria-label={`Add a track below ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'below'); }}
-                      style={INSERT_TRACK_BUTTON_STYLE}
+                      data-insert
                     >
                       +↓
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Rename track"
                       aria-label={`Rename ${track.name}`}
@@ -1181,19 +1111,17 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                         const next = window.prompt('Track name', track.name);
                         if (next !== null) editor.renameTimelineTrack(track.id, next);
                       }}
-                      style={TRACK_TOGGLE_STYLE}
                     >
                       ✎
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Remove track"
                       aria-label={`Remove ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.removeTimelineTrack(track.id); }}
-                      style={trackToggleStyle(false, 'danger')}
                     >
                       ✕
-                    </button>
+                    </Button>
                   </div>
                 </div>
 

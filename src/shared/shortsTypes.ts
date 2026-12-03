@@ -4,6 +4,8 @@ import type { ShortsCandidate, ShortsSelectionResult } from './shortsCandidateSe
 
 /** All ranges are exact integer source milliseconds. No paths or credentials cross IPC. */
 export type ShortsStartInput = {
+  readonly outputMode?: 'edit-tabs';
+  readonly sourceMode?: 'timeline';
   readonly projectId: string;
   readonly assetId: string;
   readonly modelId: string;
@@ -29,6 +31,7 @@ export type ShortsItem = {
   readonly error?: string;
 };
 export type ShortsJob = {
+  readonly outputMode?: 'edit-tabs';
   readonly id: string;
   readonly sourceProjectId: string;
   readonly sourceAssetId: string;
@@ -39,6 +42,7 @@ export type ShortsJob = {
   /** Export retries create a fresh run; prior successful files/jobs remain intact. */
   readonly parentJobId?: string;
   readonly transcription?: { readonly jobId: string; readonly progressPercent: number; readonly status: string };
+  readonly renderProgressPercent?: number;
   readonly selection?: ShortsSelectionResult;
   /** Original source milliseconds, not candidate-relative preview timestamps. */
   readonly captions?: readonly SubtitleCue[];

@@ -7,7 +7,7 @@ import type { MediaAsset } from '../shared/timelineTypes';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { discoverFfmpeg, type FfmpegDiscoveryResult } from './ffmpegDiscovery';
 import { fail, ok } from './ipcResponses';
-import { resolveWhisperCppRuntime, transcribeOpenedAsset, type WhisperCppRuntime } from './whisperCppAdapter';
+import { resolveWhisperCppRuntime, transcribeOpenedAsset, WhisperCppProcessError, type WhisperCppRuntime } from './whisperCppAdapter';
 import { resolveVideoInspectionRange } from '../shared/videoInspectionRange';
 
 type TranscriptionServiceDependencies = {
@@ -30,6 +30,8 @@ type TranscriptionServiceDependencies = {
 export class TranscriptionService {
   private readonly jobs = new Map<string, TranscriptionJob>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly shutdownController = new AbortController();
+  private readonly inspections = new Set<Promise<unknown>>();
 
   constructor(private readonly dependencies: TranscriptionServiceDependencies) {}
 
@@ -37,30 +39,43 @@ export class TranscriptionService {
     return (await (this.dependencies.resolveRuntime ?? resolveWhisperCppRuntime)()).status;
   }
 
-  async inspectVideoSpeech(input: { projectId: string; assetId: string; startMs: number; endMs?: number }) {
+  inspectVideoSpeech(input: { projectId: string; assetId: string; startMs: number; endMs?: number }) {
+    const pending = this.inspectSpeech(input).finally(() => { this.inspections.delete(pending); });
+    this.inspections.add(pending);
+    return pending;
+  }
+
+  private async inspectSpeech(input: { projectId: string; assetId: string; startMs: number; endMs?: number }) {
+    const stopping = this.shutdownController.signal;
+    if (stopping.aborted) return { success: false, error: 'OpenScene is shutting down.' };
     const asset = await this.dependencies.getAsset(input.projectId, input.assetId);
-    if (asset?.kind !== 'video') return { success: false, error: 'Select a video asset from this project.' };
+    if (asset?.kind !== 'video' && asset?.kind !== 'audio') {
+      return { success: false, error: 'Select an audio or video file from this project.' };
+    }
     const range = resolveVideoInspectionRange(asset.metadata?.durationMs ?? 0, input.startMs, input.endMs);
-    if (range === null) return { success: false, error: 'The requested range has no video to inspect.' };
+    if (range === null) return { success: false, error: 'The requested range is outside the audio or video duration.' };
 
     const [ffmpeg, whisper] = await Promise.all([
       (this.dependencies.discoverFfmpeg ?? discoverFfmpeg)(),
       (this.dependencies.resolveRuntime ?? resolveWhisperCppRuntime)()
     ]);
-    if (ffmpeg.kind === 'unavailable' || whisper.runtime === undefined || !whisper.status.ready) {
-      return { success: false, error: 'Speech inspection requires FFmpeg and a configured local whisper.cpp runtime.' };
+    if (ffmpeg.kind === 'unavailable') return { success: false, error: ffmpeg.reason };
+    if (whisper.runtime === undefined || !whisper.status.ready) {
+      return { success: false, error: whisper.status.reason ?? 'Whisper.cpp is unavailable.' };
     }
     const source = await this.dependencies.openAsset(input.projectId, input.assetId);
-    if (source === null) return { success: false, error: 'The video file is no longer available.' };
+    if (source === null) return { success: false, error: 'The audio or video file is no longer available.' };
+    const signal = AbortSignal.any([AbortSignal.timeout(90_000), stopping]);
     try {
-      const cues = await transcribeOpenedAsset({
+      signal.throwIfAborted();
+      const cues = await (this.dependencies.transcribe ?? transcribeOpenedAsset)({
         source,
         sourceFileName: asset.displayName,
         ffmpegPath: ffmpeg.executablePath,
         runtime: whisper.runtime,
         language: 'auto',
         range,
-        signal: AbortSignal.timeout(90_000),
+        signal,
         onStage: () => undefined,
         onProgress: () => undefined
       });
@@ -73,14 +88,17 @@ export class TranscriptionService {
           return endMs > startMs ? [{ ...cue, startMs, endMs }] : [];
         })
       };
-    } catch {
-      return { success: false, error: 'Local speech inspection failed. The video may have no audio track, or the runtime may be unavailable or timed out.' };
+    } catch (error) {
+      return { success: false, error: stopping.aborted ? 'OpenScene is shutting down.' : signal.aborted
+        ? 'Local speech transcription timed out.'
+        : error instanceof WhisperCppProcessError ? error.message : 'Local speech transcription could not complete.' };
     } finally {
       await source.file.close().catch(() => undefined);
     }
   }
 
   async start(payload: unknown): Promise<ApiResponse<TranscriptionJob>> {
+    if (this.shutdownController.signal.aborted) return fail('INVALID_INPUT', 'OpenScene is shutting down.');
     const input = parseStartTranscriptionInput(payload);
     if (input === null) return fail('INVALID_INPUT', 'The transcription request was not valid.');
     const id = `transcription-job-${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -108,6 +126,13 @@ export class TranscriptionService {
 
   /** Includes process exit and input handle cleanup, unlike the cancelled status. */
   isSettled(jobId: string): boolean { return !this.controllers.has(jobId); }
+
+  async shutdown(): Promise<void> {
+    this.shutdownController.abort();
+    for (const jobId of this.controllers.keys()) this.cancel(jobId);
+    await Promise.allSettled(this.inspections);
+    while (this.controllers.size > 0) await new Promise<void>(resolve => setTimeout(resolve, 25));
+  }
 
   cancel(jobId: string): ApiResponse<{ readonly cancelled: boolean }> {
     const job = this.jobs.get(jobId);

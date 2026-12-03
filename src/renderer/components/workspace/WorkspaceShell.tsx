@@ -1,3 +1,4 @@
+import { useI18n } from '../../src/i18n';
 import { useState, type ReactElement, type ReactNode } from 'react';
 
 import {
@@ -65,6 +66,7 @@ export interface WorkspaceShellProps {
   readonly onProjectSettings?: (() => void) | undefined;
   readonly actions?: ReactNode;
   readonly showSidebar?: boolean;
+  readonly showHeader?: boolean;
   readonly showProjectMenu?: boolean;
 }
 
@@ -151,12 +153,14 @@ export function WorkspaceShell({
   onProjectSettings,
   actions,
   showSidebar = true,
+  showHeader = true,
   showProjectMenu = true,
   safety,
   saveScopeLabel,
   showCandidateNavigation = true,
   settingsDrawerContent
 }: WorkspaceShellProps): ReactElement {
+  const { t } = useI18n();
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -190,6 +194,7 @@ export function WorkspaceShell({
         className="os-ws-shell"
         data-workspace-mode={mode}
       >
+        {showHeader && <>
         <header className="os-ws-header">
           <div className="os-ws-header__left">
             {showProjectIdentity && <>
@@ -217,15 +222,9 @@ export function WorkspaceShell({
 
           <div className="os-ws-header__center">
             <TabsList className="os-ws-mode-tabs__list" aria-label="작업 모드">
-              <TabsTrigger className="os-ws-mode-tabs__trigger" value="natural" data-testid="mode-tab-natural">
-                자연어
-              </TabsTrigger>
-              <TabsTrigger className="os-ws-mode-tabs__trigger" value="precision" data-testid="mode-tab-precision">
-                정밀
-              </TabsTrigger>
-              <TabsTrigger className="os-ws-mode-tabs__trigger" value="node" data-testid="mode-tab-node">
-                노드
-              </TabsTrigger>
+              <TabsTrigger className="os-ws-mode-tabs__trigger" value="natural" data-testid="mode-tab-natural">{t("채팅")}</TabsTrigger>
+              <TabsTrigger className="os-ws-mode-tabs__trigger" value="precision" data-testid="mode-tab-precision">{t("편집")}</TabsTrigger>
+              <TabsTrigger className="os-ws-mode-tabs__trigger" value="node" data-testid="mode-tab-node">{t("노드")}</TabsTrigger>
             </TabsList>
           </div>
 
@@ -280,9 +279,7 @@ export function WorkspaceShell({
               disabled={onSave === undefined}
               onClick={onSave}
               data-testid="workspace-save-btn"
-            >
-              저장
-            </Button>
+            >{t("저장")}</Button>
             {actions}
 
           </div>
@@ -310,13 +307,15 @@ export function WorkspaceShell({
 
         </div>
 
+        </>}
+
         <div className="os-ws-body">
           {showSidebar && <aside className="os-ws-sidebar" aria-label="프로젝트 및 후보 탐색">
             <ScrollArea className="os-ws-sidebar__scroll">
               <div className="os-ws-sidebar__inner">
                 {videoList ?? <section className="os-ws-sidebar__section">
                   <div className="os-ws-sidebar__section-header">
-                    <span className="os-ws-sidebar__heading">프로젝트</span>
+                    <span className="os-ws-sidebar__heading">{t("프로젝트")}</span>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -404,7 +403,7 @@ export function WorkspaceShell({
           <main className="os-ws-main">
             {mode === 'intake' && children}
             {persistentContent && mode !== 'intake' && (
-              <TabsContent value={mode} forceMount className="os-ws-tabpanel" data-testid={`mode-tabpanel-${mode}`}>
+              <TabsContent value={mode} forceMount className="os-ws-tabpanel" data-testid={`mode-tabpanel-${mode}`} {...(!showHeader && { role: undefined, 'aria-labelledby': undefined })}>
                 {children}
               </TabsContent>
             )}

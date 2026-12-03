@@ -36,7 +36,7 @@ export function SourceTrackTimeline({ tracks, durationMs, positionMs, disabled, 
           onChange={event => onSeek(Number(event.target.value))} />
       </div>
     </div>
-    <div className="source-track-timeline__lanes">
+    {tracks.length > 0 && <div className="source-track-timeline__lanes">
       {tracks.map(track => <div className="source-track-timeline__row" data-source-track={track.kind} key={track.kind}>
         <span className="source-track-timeline__label">{LABELS[track.kind]}</span>
         <div className="source-track-timeline__lane">
@@ -49,6 +49,6 @@ export function SourceTrackTimeline({ tracks, durationMs, positionMs, disabled, 
           <span className="source-track-timeline__playhead" aria-hidden="true" style={{ left: `${durationMs > 0 ? position / durationMs * 100 : 0}%` }} />
         </div>
       </div>)}
-    </div>
+    </div>}
   </div>;
 }

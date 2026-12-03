@@ -1,47 +1,55 @@
-import type { ReactElement } from 'react';
+import { useI18n } from '../i18n';
+import { useState, type ReactElement } from 'react';
+import { Button, Input } from '../../components/ui';
 
 import { formatDuration } from '../format';
+import { ProjectSubtitleFiles } from './ProjectSubtitleFiles';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type TitleToolPanelProps = {
   readonly editor: TimelineEditorController;
+  readonly destination?: 'chat' | 'timeline' | 'canvas';
 };
 
-export function TitleToolPanel({ editor }: TitleToolPanelProps): ReactElement {
-  const title = editor.titleAtPlayhead;
+export function TitleToolPanel({ editor, destination = 'timeline' }: TitleToolPanelProps): ReactElement {
+  const { t } = useI18n();
+  const [selectedTitleId, setSelectedTitleId] = useState('');
+  const showTimelineTitles = destination === 'timeline';
   const titles = [...(editor.project?.timeline.titles ?? [])].sort((a, b) => a.timelineStartMs - b.timelineStartMs);
+  const title = titles.find(item => item.id === selectedTitleId) ?? editor.titleAtPlayhead;
 
   return (
     <section className="title-tool-panel" aria-labelledby="title-tool-heading">
       <div className="title-tool-panel__heading">
-        <h2 id="title-tool-heading">Text</h2>
-        <button className="button button--primary" type="button" onClick={editor.addTitleAtPlayhead} disabled={editor.project === null}>
-          Add title
-        </button>
+        <h2 id="title-tool-heading">{t('Subtitles')}</h2>
       </div>
+      {editor.project && <ProjectSubtitleFiles key={editor.project.id} projectId={editor.project.id}
+        onPlace={editor.placeSubtitleFile} editorBusy={editor.isBusy} inCanvas={destination === 'canvas'} />}
       {editor.project === null ? (
-        <div className="empty-slate">Open a project to add text to the timeline.</div>
-      ) : (
+        <div className="empty-slate">{t("Open a project to manage subtitles.")}</div>
+      ) : showTimelineTitles && (
         <>
-          <p className="title-tool-panel__hint">Move the playhead to place or edit a title.</p>
           {title !== null && (
             <div className="title-tool-panel__current">
-              <label className="field-label" htmlFor="editor-title-tool-text">Text at playhead</label>
-              <input
+              <label className="field-label" htmlFor="editor-title-tool-text">{t("Edit title")}</label>
+              <Input
                 id="editor-title-tool-text"
                 value={title.text}
                 onChange={(event) => editor.editTitle(title.id, { text: event.currentTarget.value })}
               />
-              <button className="button button--ghost" type="button" onClick={() => editor.deleteTitle(title.id)}>Delete title</button>
+              <Button variant="ghost" onClick={() => editor.deleteTitle(title.id)}>{t("Delete title")}</Button>
             </div>
           )}
-          <div className="title-tool-panel__list" aria-label="Timeline titles">
-            {titles.length === 0 ? <div className="empty-slate">No titles yet.</div> : titles.map((entry) => (
+          <div className="title-tool-panel__list" aria-label={t("Timeline titles")}>
+            {titles.length === 0 ? <div className="empty-slate">{t("No titles yet.")}</div> : titles.map((entry) => (
               <button
                 key={entry.id}
                 className={`title-tool-panel__item${title?.id === entry.id ? ' title-tool-panel__item--active' : ''}`}
                 type="button"
-                onClick={() => editor.setPlayheadMs(entry.timelineStartMs)}
+                onClick={() => {
+                  setSelectedTitleId(entry.id);
+                  editor.setPlayheadMs(entry.timelineStartMs);
+                }}
                 aria-current={title?.id === entry.id ? 'true' : undefined}
               >
                 <strong>{entry.text}</strong>

@@ -1,3 +1,4 @@
+import { AgentChatHistoryStore } from '../src/main/agentChatHistoryStore';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,7 +75,7 @@ describe('timeline IPC service', () => {
     });
   });
 
-  it('given a picked folder containing a project, when the folder is opened, then the project is registered and returned', async () => {
+  it('reopens the selected project folder with the same assets and chat', async () => {
     await withTempDirectory(async (directory) => {
       const workspace = join(directory, 'workspace');
       await mkdir(workspace);
@@ -92,12 +93,19 @@ describe('timeline IPC service', () => {
         throw new Error('Expected seed project creation to succeed.');
       }
       const projectFolder = join(workspace, 'Folder Cut');
-      await projects.delete(created.value.project.id);
+      const projectId = created.value.project.id;
+      const assets = new AssetLibraryStore(join(directory, 'projects'), projects);
+      const sourcePath = join(directory, 'take.webm');
+      await writeFile(sourcePath, Buffer.from([1, 2, 3]));
+      const asset = await assets.import({ projectId, sourcePath, displayName: 'Take', kind: 'video', mimeType: 'video/webm' });
+      const chat = new AgentChatHistoryStore(projects);
+      await chat.record({ projectId, conversationId: 'original-chat', messages: [{ id: 'msg-0', role: 'user', text: 'Trim the intro' }] });
+      await projects.delete(projectId);
       expect(await projects.list()).toEqual([]);
 
       const service = new TimelineIpcService({
         projects,
-        assets: new AssetLibraryStore(join(directory, 'projects'), projects),
+        assets,
         selectProjectDirectory: async () => ({ canceled: false, filePaths: [projectFolder] })
       });
       const reopened = await service.openProjectFolder(undefined);
@@ -106,6 +114,9 @@ describe('timeline IPC service', () => {
         throw new Error('Expected the project folder to open.');
       }
       expect(reopened.value.project.id).toBe(created.value.project.id);
+      expect(reopened.value.project.assets).toContainEqual(asset);
+      expect(await service.getAssetPlaybackUrl({ projectId, assetId: asset.id })).toMatchObject({ ok: true });
+      expect((await chat.get(projectId, 'original-chat'))?.messages[0]?.text).toBe('Trim the intro');
       expect((await projects.list()).map((summary) => summary.folderName)).toEqual(['Folder Cut']);
       expect(JSON.stringify(reopened)).not.toContain(directory);
     });
@@ -295,6 +306,59 @@ describe('timeline IPC service', () => {
     });
   });
 
+  it('copies edit versions independently, persists numbering, and does not publish a failed copy', async () => {
+    await withTempDirectory(async (directory) => {
+      const root = join(directory, 'projects');
+      const sourcePath = join(directory, 'take.webm');
+      await writeFile(sourcePath, Buffer.from([1, 2, 3]));
+      const projects = new ProjectStore(root);
+      const original = await projects.create({ name: 'Video project' });
+      const assets = new AssetLibraryStore(root, projects);
+      const chatHistory = new AgentChatHistoryStore(projects);
+      const service = new TimelineIpcService({ projects, assets });
+      const messages = [{ id: 'msg-0', role: 'user', text: 'Trim the intro' }] as const;
+      await chatHistory.record({ projectId: original.id, chatTab: 'edit', conversationId: 'source-chat', messages });
+      const asset = await assets.import({ projectId: original.id, sourcePath, displayName: 'Take', kind: 'video', mimeType: 'video/webm' });
+      const [firstResponse, secondResponse] = await Promise.all([
+        service.createEditVersion({ projectId: original.id }),
+        service.createEditVersion({ projectId: original.id })
+      ]);
+      if (!firstResponse.ok || !secondResponse.ok) throw new Error('Expected both edits to save.');
+      const [first, second] = [firstResponse.value, secondResponse.value];
+      expect([first.editVersion?.number, second.editVersion?.number].sort()).toEqual([2, 3]);
+      const reopened = new ProjectStore(root);
+      const reopenedHistory = new AgentChatHistoryStore(reopened);
+      expect(await reopenedHistory.list(first.id)).toEqual([]);
+      expect(await reopenedHistory.list(second.id)).toEqual([]);
+      await reopenedHistory.record({
+        projectId: first.id,
+        chatTab: 'edit',
+        conversationId: 'new-chat',
+        messages: [{ id: 'msg-0', role: 'user', text: 'Add a title' }]
+      });
+      expect((await reopenedHistory.get(original.id, 'source-chat'))?.messages).toEqual(messages);
+      expect(await reopenedHistory.list(second.id)).toEqual([]);
+      expect(await reopened.open(first.id)).toEqual(first);
+      expect((await reopened.list()).find(item => item.id === first.id)?.editVersion).toEqual(first.editVersion);
+
+      const updated = { ...first.timeline, tracks: [] };
+      await reopened.saveTimeline(first.id, updated);
+      expect((await reopened.open(first.id))?.timeline).toEqual(updated);
+      expect((await reopened.open(original.id))?.timeline).toEqual(original.timeline);
+      expect(await readFile(join(root, first.id, asset.projectRelativePath))).toEqual(Buffer.from([1, 2, 3]));
+
+      await rm(join(root, original.id, asset.projectRelativePath));
+      expect(await service.createEditVersion({ projectId: original.id })).toMatchObject({ ok: false });
+      expect(await reopened.list()).toHaveLength(3);
+      expect(await service.getAssetPlaybackUrl({ projectId: first.id, assetId: asset.id })).toMatchObject({ ok: true });
+      const nested = await service.createEditVersion({ projectId: first.id });
+      if (!nested.ok) throw new Error(nested.error.message);
+      expect((await reopened.open(nested.value.id))?.editVersion).toMatchObject({
+        rootProjectId: original.id, parentProjectId: first.id, number: 4
+      });
+    });
+  });
+
   it('given project-owned assets, when timelines and playback URLs are requested, then authorization is enforced', async () => {
     await withTempDirectory(async (directory) => {
       // Given
@@ -338,6 +402,15 @@ describe('timeline IPC service', () => {
       expect(playback).toEqual({ ok: true, value: { url: `video-tool-asset://playback/${project.id}/${asset.id}` } });
       expect(missingPlayback).toEqual({ ok: false, error: { code: 'ASSET_NOT_FOUND', message: 'The requested asset is not available for playback.' } });
       expect(JSON.stringify(playback)).not.toContain(root);
+      expect(await service.removeAsset({ projectId: project.id, assetId: asset.id })).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('timeline or canvas first') }
+      });
+      await service.saveTimeline({ projectId: project.id, timeline: { ...validTimeline, tracks: [{ ...videoTrack, clips: [] }] } });
+      const removal = await service.removeAsset({ projectId: project.id, assetId: asset.id });
+      expect(removal).toMatchObject({ ok: true, value: { assets: [] } });
+      expect((await projects.open(project.id))?.assets).toEqual([]);
+      expect(await service.getAssetPlaybackUrl({ projectId: project.id, assetId: asset.id })).toMatchObject({ ok: false });
+      expect(await readFile(sourcePath)).toEqual(Buffer.from([1]));
     });
   });
 

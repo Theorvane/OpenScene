@@ -374,7 +374,7 @@ function NaturalStudioPanels({
               rows={1}
               value={composerValue}
               disabled={composerDisabled}
-              placeholder="편집 지시를 자연어로 입력하세요 (Enter 전송 · Shift+Enter 줄바꿈)"
+              placeholder="원하는 편집을 입력하세요 (Enter 전송 · Shift+Enter 줄바꿈)"
               onChange={(event) => onComposerChange(event.target.value)}
               onKeyDown={handleComposerKeyDown}
               data-testid="natural-composer-input"
@@ -546,7 +546,7 @@ function NaturalStudioPanels({
                     onClick={onOpenPrecisionTab}
                     data-testid="inspector-open-precision-btn"
                   >
-                    정밀 탭 →
+                    편집 탭 →
                   </Button>
                 )}
               </>

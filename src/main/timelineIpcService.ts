@@ -128,6 +128,17 @@ export class TimelineIpcService {
     }
   }
 
+  async createEditVersion(payload: unknown): Promise<ApiResponse<LocalProjectSnapshot>> {
+    const input = parseOpenProjectInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit version payload was not valid.');
+    try {
+      return ok(await this.dependencies.projects.createEditVersion(input.projectId, async (projectId, assetId) =>
+        (await this.dependencies.assets.openPlaybackSource(projectId, assetId))?.file ?? null));
+    } catch (error: unknown) {
+      return safeProjectError(error, 'FILE_WRITE_FAILED', 'The edit version could not be created.');
+    }
+  }
+
   async openProject(payload: unknown): Promise<ApiResponse<LocalProjectSnapshot>> {
     const input = parseOpenProjectInput(payload);
     if (input === null) {
@@ -173,7 +184,7 @@ export class TimelineIpcService {
     try {
       const dialogInput: ImportProjectAssetsDialogInput = input.acceptedKinds === undefined
         ? { extensions: supportedAssetDialogExtensions() }
-        : { acceptedKinds: input.acceptedKinds, extensions: supportedAssetDialogExtensions() };
+        : { acceptedKinds: input.acceptedKinds, extensions: supportedAssetDialogExtensions(input.acceptedKinds) };
       const selectedFiles = await this.selectMediaFiles(dialogInput);
       if (selectedFiles.canceled) {
         return ok({ assets: [] });
@@ -188,6 +199,16 @@ export class TimelineIpcService {
         return fail('INVALID_INPUT', error.message);
       }
       return safeProjectError(error, 'FILE_WRITE_FAILED', 'Selected media could not be imported.');
+    }
+  }
+
+  async removeAsset(payload: unknown): Promise<ApiResponse<LocalProjectSnapshot>> {
+    const input = parseGetAssetPlaybackUrlInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The remove file request was invalid.');
+    try {
+      return ok(await this.dependencies.projects.removeAsset(input.projectId, input.assetId));
+    } catch (error) {
+      return safeProjectError(error, 'FILE_WRITE_FAILED', 'The file could not be removed from the project.');
     }
   }
 

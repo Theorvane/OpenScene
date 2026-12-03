@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { LocalProjectSnapshot, TimelineDocument } from '../../../shared/timelineTypes';
 import { clampPlayheadMs, findPlaybackClipAt } from './editorTimelineView';
@@ -6,13 +6,22 @@ import { clampPlayheadMs, findPlaybackClipAt } from './editorTimelineView';
 export function useTimelinePlayback(project: LocalProjectSnapshot | null) {
   const [playheadMs, setPlayheadMsState] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const positionByProject = useRef(new Map<string, number>());
+  const currentPosition = useRef({ projectId: project?.id ?? null, playheadMs });
   const activePlaybackClip = useMemo(
     () => project === null ? null : findPlaybackClipAt(project.timeline, project.assets, playheadMs),
     [playheadMs, project]
   );
 
-  const resetPlayback = useCallback(() => {
-    setPlayheadMsState(0);
+  useLayoutEffect(() => {
+    currentPosition.current = { projectId: project?.id ?? null, playheadMs };
+  }, [project?.id, playheadMs]);
+
+  const resetPlayback = useCallback((nextProject: LocalProjectSnapshot | null) => {
+    const previous = currentPosition.current;
+    if (previous.projectId !== null) positionByProject.current.set(previous.projectId, previous.playheadMs);
+    const nextPosition = nextProject === null ? 0 : clampPlayheadMs(nextProject.timeline, positionByProject.current.get(nextProject.id) ?? 0);
+    setPlayheadMsState(nextPosition);
     setIsPlaying(false);
   }, []);
 

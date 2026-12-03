@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
+import { useI18n } from '../i18n';
+import { useEffect, useState, type ReactElement } from 'react';
 
 import { EditorToolRail } from './workbench/EditorToolRail';
 import { DEFAULT_MEDIA_LIBRARY_FILTERS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
@@ -14,11 +15,13 @@ type TimelineEditorLeftDockProps = {
   readonly leftDockVisible: boolean;
   readonly projectPanelFloating: boolean;
   readonly onActiveTabChange: (tabId: EditorLeftDockTabId) => void;
+  readonly destination?: 'chat' | 'timeline' | 'canvas';
+  readonly onInsertPrompt?: (text: string) => void;
+  readonly onInsertAssetReference?: (assetId: string) => void;
 };
 
-const LEFT_DOCK_STYLE = { display: 'grid', height: '100%', minHeight: 0, overflow: 'hidden' } as const satisfies CSSProperties;
-
-export function TimelineEditorLeftDock({ activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange }: TimelineEditorLeftDockProps): ReactElement {
+export function TimelineEditorLeftDock({ activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange, destination, onInsertPrompt, onInsertAssetReference }: TimelineEditorLeftDockProps): ReactElement {
+  const { t } = useI18n();
   const [mediaFilters, setMediaFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
   const [audioFilters, setAudioFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
   const projectId = editor.project?.id ?? null;
@@ -27,16 +30,25 @@ export function TimelineEditorLeftDock({ activeTabId, editor, leftDockVisible, p
     setAudioFilters(DEFAULT_MEDIA_LIBRARY_FILTERS);
   }, [projectId]);
 
-  return <div className="editor-left-dock" id="editor-left-dock-panel" role="region" aria-label="Editor tools" style={LEFT_DOCK_STYLE} hidden={!leftDockVisible}>
-    <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} />
+  const mediaOptions = destination === 'chat' ? {
+    placeLabel: '채팅에 추가',
+    allowUnreadyPlacement: true,
+    ...(onInsertAssetReference ? { onUseAsset: onInsertAssetReference } : {})
+  } : destination === 'canvas' ? {
+    placeLabel: '노드에 소스 추가',
+    onUseAsset: (assetId: string) => { editor.placeAssetOnTimeline(assetId); }
+  } : {};
+
+  return <div className="editor-left-dock" id="editor-left-dock-panel" role="region" aria-label={t("Editor tools")} hidden={!leftDockVisible}>
+    <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} includeProject={destination === undefined} />
     <div className="editor-tool-panel" id="editor-tool-panel" role="tabpanel" aria-labelledby={`editor-tool-tab-${activeTabId}`}>
       {activeTabId === 'project'
         ? (projectPanelFloating ? <div className="empty-slate">The project panel is floating above the editor.</div> : <ProjectRail editor={editor} />)
         : activeTabId === 'media'
-          ? <AssetBin editor={editor} filters={mediaFilters} onFiltersChange={setMediaFilters} />
+          ? <AssetBin editor={editor} filters={mediaFilters} onFiltersChange={setMediaFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
           : activeTabId === 'audio'
-            ? <AssetBin editor={editor} filter="audio" filters={audioFilters} onFiltersChange={setAudioFilters} />
-            : <TitleToolPanel editor={editor} />}
+            ? <AssetBin editor={editor} filter="audio" filters={audioFilters} onFiltersChange={setAudioFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
+            : <TitleToolPanel editor={editor} destination={destination ?? 'timeline'} />}
     </div>
   </div>;
 }

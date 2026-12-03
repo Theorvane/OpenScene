@@ -185,8 +185,8 @@
   }
 
   .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__header { flex: 0 0 auto; order: 0; }
-  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__program { flex: 0 0 300px; order: 1; }
-  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__program { flex: 0 0 clamp(360px, 48dvh, 520px); order: 1; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__timeline { flex: 1 0 280px; order: 2; }
   .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__left { flex: 0 0 auto; order: 3; }
   .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__inspector { flex: 0 0 auto; order: 4; }
   .os-editor-workbench > .editor-floating-layer { order: 5; }
@@ -201,12 +201,78 @@
   }
 
   .os-editor-workbench__header { flex: 0 0 auto; order: 0; }
-  .os-editor-workbench__program { flex: 0 0 300px; order: 1; }
-  .os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }
+  .os-editor-workbench__program { flex: 0 0 clamp(360px, 48dvh, 520px); order: 1; }
+  .os-editor-workbench__timeline { flex: 1 0 280px; order: 2; }
   .os-editor-workbench__left { flex: 0 0 auto; order: 3; }
   .os-editor-workbench__inspector { flex: 0 0 auto; order: 4; }
   .os-editor-workbench > .editor-floating-layer { order: 5; }
   .os-editor-workbench > [role="separator"] { display: none; }
+}
+
+/* Precision editor tools stay alongside the preview and timeline. */
+.os-editor-workbench.os-editor-workbench--tools-right:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+  display: grid;
+  overflow-y: hidden;
+  grid-template-areas:
+    "header header header header header"
+    "program inspectsplit inspector leftsplit left"
+    "splitter inspectsplit inspector leftsplit left"
+    "timeline inspectsplit inspector leftsplit left";
+  grid-template-columns: minmax(0, 1fr) var(--space-2) min(var(--editor-inspector-width), 30%) var(--space-2) min(var(--editor-left-dock-width), 36%);
+}
+
+.os-editor-workbench.os-editor-workbench--tools-right.os-editor-workbench--inspector-left:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+  grid-template-areas:
+    "header header header header header"
+    "inspector inspectsplit program leftsplit left"
+    "inspector inspectsplit splitter leftsplit left"
+    "inspector inspectsplit timeline leftsplit left";
+  grid-template-columns: min(var(--editor-inspector-width), 30%) var(--space-2) minmax(0, 1fr) var(--space-2) min(var(--editor-left-dock-width), 36%);
+}
+
+.os-editor-workbench.os-editor-workbench--tools-right:is(.os-editor-workbench--inspector-hidden, .os-editor-workbench--inspector-floating):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+  grid-template-areas:
+    "header header header"
+    "program leftsplit left"
+    "splitter leftsplit left"
+    "timeline leftsplit left";
+  grid-template-columns: minmax(0, 1fr) var(--space-2) min(var(--editor-left-dock-width), 40%);
+}
+
+.os-editor-workbench--tools-right > .os-editor-workbench__left {
+  border-inline-start: 1px solid var(--os-ui-border);
+}
+
+.os-editor-workbench--tools-right > .editor-left-dock-splitter,
+.os-editor-workbench--tools-right > .editor-program-splitter,
+.os-editor-workbench--tools-right:not(.os-editor-workbench--inspector-hidden):not(.os-editor-workbench--inspector-floating) > .editor-inspector-splitter {
+  display: block;
+}
+
+@container (max-width: 900px) {
+  .os-editor-workbench.os-editor-workbench--tools-right:not(.os-editor-workbench--inspector-hidden):not(.os-editor-workbench--inspector-floating):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    grid-template-areas:
+      "header header header"
+      "program leftsplit left"
+      "splitter leftsplit left"
+      "timeline leftsplit left"
+      "inspector leftsplit left";
+    grid-template-columns: minmax(0, 1fr) var(--space-2) min(var(--editor-left-dock-width), 40%);
+  }
+
+  .os-editor-workbench--tools-right > .os-editor-workbench__inspector {
+    max-block-size: 26dvh;
+    overflow: auto;
+  }
+
+  .os-editor-workbench--tools-right:not(.os-editor-workbench--inspector-hidden):not(.os-editor-workbench--inspector-floating) > .editor-inspector-splitter {
+    display: none;
+  }
+}
+
+.os-editor-workbench--tools-right > .editor-floating-layer {
+  position: absolute;
+  grid-area: auto;
 }
 
 /* Accessible timing commit field */

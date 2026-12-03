@@ -1,7 +1,15 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell, systemPreferences } from 'electron';
+import { getLlmProvider } from '../shared/llmProviders';
+import { discoverProviderModels } from './providerModelDiscovery';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
+import { registerAgentExtensions } from './agentExtensions';
+import { createSubtitleExportTool } from './subtitleExportTool';
+import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
+import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
+import { registerLocalRuntimeInstaller } from './localRuntimeInstaller';
+import { resolveWhisperCppRuntime } from './whisperCppAdapter';
 
 import { IPC_CHANNELS } from '../shared/ipc';
 import { ReaVideoAnalysisService } from './reaVideoAnalysisService';
@@ -20,7 +28,7 @@ import { ReaGenerationRunner } from './reaGenerationRunner';
 import type { AppSettings, CaptureSource } from '../shared/models';
 import { SourceCatalog, type RawCaptureSource } from '../shared/sourceCatalog';
 import type { MediaKind } from '../shared/timelineTypes';
-import { installApplicationMenu } from './applicationMenu';
+import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
 import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
@@ -49,6 +57,7 @@ import { AgentChatHistoryStore } from './agentChatHistoryStore';
 import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
 import { createAgentChatModel } from './agentChatModel';
 import { AgentChatSessionManager } from './agentChatSession';
+import { localProcesses } from './localProcesses';
 import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from './agentChatTools';
 import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
 import { ChatGptOAuthService } from './chatGptOAuthService';
@@ -66,6 +75,7 @@ import { TranscriptionService } from './transcriptionService';
 import { ShortsService } from './shortsService';
 import { createShortsCandidateProvider } from './shortsCandidateProvider';
 import { discoverFfmpeg } from './ffmpegDiscovery';
+import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
 import { discoverOllama } from './ollamaDiscovery';
 import { measureExportedFile } from './exportMeasurement';
 
@@ -145,6 +155,10 @@ const timelineIpcService = new TimelineIpcService({
   })
 });
 const transcriptionService = new TranscriptionService({
+  resolveRuntime: async () => {
+    const installed = await resolveWhisperCppRuntime({ workingDirectory: app.getPath('userData') });
+    return installed.status.ready ? installed : resolveWhisperCppRuntime();
+  },
   getAsset: (projectId, assetId) => projectStore.getAsset(projectId, assetId),
   openAsset: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
 });
@@ -158,6 +172,7 @@ const resultAssetImportService = new ResultAssetImportService({
   }
 });
 const exportIpcService = new ExportIpcService({
+  selectGpuEncoder: selectGpuH264Encoder,
   projects: projectStore,
   assets: assetLibraryStore,
   jobs: exportJobStore,
@@ -166,8 +181,15 @@ const exportIpcService = new ExportIpcService({
   revealPath: (path) => shell.showItemInFolder(path)
 });
 
+function notifyProjectTimelineChanged(projectId: string): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
+  }
+}
+
 const shortsService = new ShortsService({
   projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
+  onChildSaved: notifyProjectTimelineChanged,
   jobsDirectory: join(app.getPath('userData'), 'shorts-jobs'),
   providerFor: input => createShortsCandidateProvider(createAgentChatModel([], credentialStore, chatGptOAuthService)({
     modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
@@ -196,13 +218,13 @@ function resolveRecordingsDirectory(): string {
 
 function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensions: readonly string[]): Electron.FileFilter[] {
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'image') {
-    return [{ name: 'Images', extensions: ['jpeg', 'jpg', 'png', 'webp'] }];
+    return [{ name: 'Images', extensions: [...extensions] }];
   }
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'audio') {
-    return [{ name: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'webm'] }];
+    return [{ name: 'Audio', extensions: [...extensions] }];
   }
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'video') {
-    return [{ name: 'Video', extensions: ['mov', 'mp4', 'webm'] }];
+    return [{ name: 'Video', extensions: [...extensions] }];
   }
   return [{ name: 'Media', extensions: [...extensions] }];
 }
@@ -241,11 +263,10 @@ function createWindow(): void {
     ...(appIconPath() === undefined ? {} : { icon: appIconPath() as string }),
     backgroundColor: '#10100f',
     show: false,
-    // macOS: hide the native titlebar so the renderer's product chrome acts as
-    // the draggable top bar; traffic lights are repositioned to center in it.
+    // Keep platform caption controls and let the renderer draw the title bar around them.
     ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 15 } }
-      : {}),
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      : { titleBarStyle: 'hidden' as const, titleBarOverlay: windowControlsOverlay(nativeTheme.shouldUseDarkColors ? 'dark' : 'light') }),
     webPreferences: {
       preload: resolvePreloadScriptPath(__dirname),
       contextIsolation: true,
@@ -265,8 +286,12 @@ function createWindow(): void {
     mainWindow.show();
   });
 
-  // Keep native accelerators registered while the renderer draws Windows menus.
-  if (process.platform === 'win32') mainWindow.setMenuBarVisibility(false);
+  mainWindow.on('restore', () => {
+    mainWindow.webContents.invalidate();
+  });
+
+  // Keep native accelerators registered while the renderer draws the window menu.
+  if (process.platform !== 'darwin') mainWindow.setMenuBarVisibility(false);
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -378,6 +403,8 @@ async function installIpcHandlers(): Promise<void> {
   registerTimelineIpcHandlers(ipcMain, timelineIpcService);
   registerAudioDetachIpcHandler(ipcMain, audioDetachService);
   registerTranscriptionIpcHandlers(ipcMain, transcriptionService);
+  registerLocalRuntimeInstaller(ipcMain, app.isPackaged ? process.resourcesPath : app.getAppPath(),
+    app.getPath('userData'), () => transcriptionService.runtimeStatus());
   registerResultAssetImportHandlers(ipcMain, resultAssetImportService);
   registerUpdaterIpcHandlers(ipcMain, {
     controller: updaterController,
@@ -419,6 +446,7 @@ async function installIpcHandlers(): Promise<void> {
 
   ipcMain.handle(IPC_CHANNELS.setProviderCredential, async (_event, provider: any, apiKey: string) => {
     if (typeof provider !== 'string') return fail('INVALID_INPUT', 'Invalid credential provider.');
+    if (provider.startsWith('@accounts/')) return fail('PERMISSION_DENIED', 'Use provider account operations.');
     if (provider === REA_VIDEO_CREDENTIAL_SLOT) return fail('PERMISSION_DENIED', 'Use the dedicated video credential operation.');
     if (provider === 'typesafe-jev') return fail('PERMISSION_DENIED', 'Use the dedicated Jev credential operation.');
     try {
@@ -429,17 +457,58 @@ async function installIpcHandlers(): Promise<void> {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.providerAccounts, async (_event, providerId: unknown, action: unknown) => {
+    if (typeof providerId !== 'string' || !action || typeof action !== 'object' || !('kind' in action)) {
+      return fail('INVALID_INPUT', 'Invalid provider account operation.');
+    }
+    const provider = getLlmProvider(providerId);
+    try {
+      if (providerId === 'chatgpt') {
+        if (action.kind === 'select' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.selectAccount(action.id);
+        else if (action.kind === 'remove' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.removeAccount(action.id);
+        else if (action.kind !== 'list') return fail('INVALID_INPUT', 'Use device authorization to manage ChatGPT credentials.');
+        return ok(await chatGptOAuthService.listAccounts());
+      }
+      if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown provider.');
+      if (action.kind === 'add' && 'key' in action && typeof action.key === 'string' && action.key.trim()
+        && action.key.length <= 16384 && 'label' in action && typeof action.label === 'string' && action.label.length <= 80) {
+        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: 'add', key: action.key.trim(), label: action.label.trim() });
+      } else if ((action.kind === 'select' || action.kind === 'remove') && 'id' in action && typeof action.id === 'string') {
+        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: action.kind, id: action.id });
+      } else if (action.kind !== 'list') {
+        return fail('INVALID_INPUT', 'Invalid provider account operation.');
+      }
+      return ok(await credentialStore.listProviderAccounts(provider.credentialKey));
+    } catch {
+      return fail('UNKNOWN_ERROR', 'Could not update provider accounts.');
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.providerModels, async (_event, providerId: unknown) => {
+    if (typeof providerId !== 'string') return fail('INVALID_INPUT', 'Invalid model provider.');
+    const provider = getLlmProvider(providerId === 'chatgpt' ? 'openai' : providerId);
+    if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown model provider.');
+    try {
+      if (providerId === 'chatgpt') {
+        return ok(await discoverProviderModels(provider, '', await chatGptOAuthService.acquireCredentials()));
+      }
+      const key = await credentialStore.getCredentialValue(provider.credentialKey);
+      if (!key) return fail('INVALID_INPUT', 'No active provider account.');
+      return ok(await discoverProviderModels(provider, key));
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not load provider models.');
+    }
+  });
+
   const mcpServerInstance = new OpenVideoMcpServer();
   mcpServerInstance.setServices(projectStore, exportIpcService);
+  mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
+    (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
   // so the change shows up on the timeline instead of being silently shadowed.
-  mcpServerInstance.setProjectTimelineChangeNotifier((projectId) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
-    }
-  });
+  mcpServerInstance.setProjectTimelineChangeNotifier(notifyProjectTimelineChanged);
 
   ipcMain.handle(IPC_CHANNELS.mcpGetTools, async () => {
     try {
@@ -454,13 +523,27 @@ async function installIpcHandlers(): Promise<void> {
     return executeRegisteredEditorTool(mcpServerInstance, toolName, params);
   });
 
-  const agentChatTools = await createAgentChatTools(mcpServerInstance);
+  const extensionTools = registerAgentExtensions(ipcMain, join(app.getPath('userData'), 'agent-extensions.json'));
+  const registerSubtitle = registerProjectSubtitleFiles(ipcMain, join(app.getPath('userData'), 'project-subtitles'),
+    projectId => projectStore.resolveDirectory(projectId),
+    async projectId => (await projectStore.open(projectId)) !== null,
+    path => shell.showItemInFolder(path),
+    projectId => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.projectSubtitlesChanged, projectId);
+    },
+    async () => {
+      const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
+      return result.canceled ? undefined : result.filePaths[0];
+    });
+  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle);
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);
@@ -523,13 +606,32 @@ app.on('window-all-closed', () => {
   }
 });
 
-let shortsShutdownComplete = false;
+let shutdownStarted = false;
+let shutdownComplete = false;
 app.on('before-quit', event => {
-  if (shortsShutdownComplete) return;
+  if (shutdownComplete) return;
   event.preventDefault();
-  exportIpcService.cancelAll();
-  void Promise.allSettled([shortsService.shutdown(), reaAnalysis.dispose(), reaGeneration.dispose()]).finally(() => {
-    shortsShutdownComplete = true;
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  const cleanup = Promise.allSettled([
+    activeAgentChatSessions?.shutdown(),
+    shortsService.shutdown(),
+    exportIpcService.shutdown(),
+    transcriptionService.shutdown(),
+    audioDetachService.shutdown(),
+    reaAnalysis.dispose(),
+    reaGeneration.dispose(),
+    localProcesses.shutdown()
+  ]);
+  const finish = (): void => {
+    if (shutdownComplete) return;
+    shutdownComplete = true;
+    clearTimeout(timeout);
     app.quit();
-  });
+  };
+  const timeout = setTimeout(() => {
+    console.warn('[OpenScene] Timed out while waiting for background work to settle.');
+    finish();
+  }, 10_000);
+  void cleanup.then(finish);
 });

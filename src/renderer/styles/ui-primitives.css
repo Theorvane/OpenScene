@@ -50,7 +50,7 @@
   flex-shrink: 0;
   user-select: none;
   cursor: pointer;
-  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+  transition: background-color var(--os-ui-control-motion), border-color var(--os-ui-control-motion), color var(--os-ui-control-motion);
 }
 
 .os-ui-button:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -78,6 +78,20 @@
 }
 
 /* Variants */
+.os-ui-button--navigation {
+  min-inline-size: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--os-ui-fg-muted);
+}
+
+.os-ui-button--navigation:is([aria-current]:not([aria-current="false"]), [aria-pressed="true"]) {
+  background: var(--os-ui-nav-selected);
+  color: var(--os-ui-fg);
+  font-weight: 600;
+}
+
+
 .os-ui-button--primary {
   background-color: var(--os-ui-cta-bg);
   color: var(--os-ui-cta-fg);
@@ -189,7 +203,7 @@
   font-family: var(--os-font-sans);
   font-size: var(--os-font-size-body);
   line-height: 1.45;
-  transition: border-color 110ms ease, background-color 110ms ease;
+  transition: border-color var(--os-ui-control-motion), background-color var(--os-ui-control-motion);
 }
 
 .os-ui-input {
@@ -289,7 +303,7 @@
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+  transition: background-color var(--os-ui-control-motion), color var(--os-ui-control-motion), border-color var(--os-ui-control-motion);
 }
 
 .os-ui-tabs__trigger:hover:not(:disabled):not([data-state="active"]) {
@@ -685,7 +699,7 @@
   user-select: none;
   padding: 1px;
   background-color: transparent;
-  transition: background-color 110ms ease;
+  transition: background-color var(--os-ui-control-motion);
 }
 
 .os-ui-scroll-area__scrollbar[data-orientation="vertical"] {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { describeUpdaterState, formatDownloadProgress, updaterActionFor, type UpdaterState } from '../../shared/updater';
 import type { StatusTone } from './appTypes';
 import { Button, MetadataList, StatusCard } from './ui';
+import { useI18n } from './i18n';
 
 type UpdaterSnapshot = {
   readonly state: UpdaterState;
@@ -26,6 +27,7 @@ function toneFor(state: UpdaterState): StatusTone {
 }
 
 export function UpdatesSettings(): ReactElement {
+  const { t } = useI18n();
   const [snapshot, setSnapshot] = useState<UpdaterSnapshot>(INITIAL);
   const [failure, setFailure] = useState<string>('');
 
@@ -59,18 +61,18 @@ export function UpdatesSettings(): ReactElement {
     else setFailure(response.error.message);
   }, [action.kind]);
 
-  const version = snapshot.currentVersion.length > 0 ? snapshot.currentVersion : 'unknown';
+  const version = snapshot.currentVersion.length > 0 ? snapshot.currentVersion : t('unknown');
 
   return (
     <>
       <MetadataList
         items={[
-          { term: 'Installed version', description: version },
-          { term: 'Update channel', description: 'Stable releases published on GitHub.' },
-          { term: 'Log', description: 'updater.log in the app data folder records every check, download, and failure.' }
+          { term: t('Installed version'), description: version },
+          { term: t('Update channel'), description: t('Stable releases published on GitHub.') },
+          { term: t('Log'), description: t('updater.log in the app data folder records every check, download, and failure.') }
         ]}
       />
-      <StatusCard tone={toneFor(snapshot.state)}>{describeUpdaterState(snapshot.state, version)}</StatusCard>
+      <StatusCard tone={toneFor(snapshot.state)}>{t(describeUpdaterState(snapshot.state, version))}</StatusCard>
       {snapshot.state.status === 'downloading' && (
         <div className="updater-progress">
           <progress
@@ -83,7 +85,7 @@ export function UpdatesSettings(): ReactElement {
       )}
       {failure.length > 0 ? <StatusCard tone="danger">{failure}</StatusCard> : null}
       <Button variant="default" disabled={action.kind === 'none'} onClick={() => void run()}>
-        {action.label}
+        {t(action.label)}
       </Button>
     </>
   );

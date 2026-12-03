@@ -8,7 +8,21 @@ export interface AgentChatDisplayMessage {
   readonly role: AgentChatMessageRole;
   readonly text: string;
   readonly toolName?: string | undefined;
+  readonly durationMs?: number;
 }
+
+export interface AgentChatProgress {
+  readonly conversationId: string;
+  readonly messages: readonly AgentChatDisplayMessage[];
+  readonly activity?: AgentChatToolActivity;
+}
+
+export type AgentChatToolProgress = {
+  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media';
+  readonly percent?: number;
+};
+
+export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName: string };
 
 export interface AgentToolCallProposal {
   readonly toolCallId: string;
@@ -18,6 +32,7 @@ export interface AgentToolCallProposal {
 
 export type AgentChatStatus = 'idle' | 'thinking' | 'awaiting-approval' | 'error';
 export type AgentChatInteractionMode = 'project-tools';
+export type AgentChatApprovalMode = 'ask' | 'auto-edit';
 
 /**
  * How much of the model's context window the conversation is using, measured
@@ -42,6 +57,7 @@ export interface AgentChatSendInput {
   readonly conversationId: string;
   readonly text: string;
   readonly modelId: string;
+  readonly approvalMode?: AgentChatApprovalMode;
   /** Explicit opt-in; omitted requests retain ordinary project-tool behavior. */
   readonly interactionMode?: AgentChatInteractionMode | undefined;
   readonly hasUnsavedTimeline?: boolean | undefined;
@@ -98,6 +114,7 @@ export interface AgentChatCancelInput {
 /** One persisted Edit Agent conversation, stored inside its project folder. */
 export interface AgentChatStoredConversation {
   readonly id: string;
+  readonly chatTab?: import('./editAgentContext').EditAgentChatTab;
   readonly title: string;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -107,6 +124,7 @@ export interface AgentChatStoredConversation {
 /** Path-free summary row for the home screen chat history list. */
 export interface AgentChatHistoryEntry {
   readonly projectId: string;
+  readonly chatTab?: import('./editAgentContext').EditAgentChatTab;
   readonly projectName: string;
   readonly conversationId: string;
   readonly title: string;

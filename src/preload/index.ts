@@ -11,10 +11,12 @@ import type {
   AgentChatResetInput,
   AgentChatSendInput,
   AgentChatStoredConversation,
+  AgentChatProgress,
   AgentChatTurnState
 } from '../shared/agentChat';
 import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
 import type { ExportJobActionInput, LocalExportJob, LocalFfmpegRuntimeStatus, StartExportJobInput } from '../shared/exportTypes';
+import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agentExtensions';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { JEV_CREDENTIAL_CHANNELS, type JevCredentialApi } from '../shared/jevCredentials';
 import { JEV_CONFIG_CHANNELS, type JevConfigApi } from '../shared/jevConfig';
@@ -83,6 +85,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   shortsExport(input: ShortsExportInput): Promise<ApiResponse<ShortsJob>>;
   getTitleFontData(request: TitleFontRequest): Promise<ApiResponse<TitleFontData>>;
   performWindowMenuAction(action: WindowMenuAction): void;
+  setWindowCaptionTheme(mode: 'light' | 'dark'): void;
   onTimelineMenuCommand(listener: (commandId: TimelineMenuCommandId) => void): () => void;
   onProjectTimelineChanged(listener: (projectId: string) => void): () => void;
   updateTimelineMenuState(state: TimelineMenuState): void;
@@ -99,6 +102,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   revealResult(input: ResultActionInput): Promise<ApiResponse<{ revealed: boolean }>>;
   listProjects(): Promise<ApiResponse<readonly LocalProjectSummary[]>>;
   createProject(input: CreateProjectInput): Promise<ApiResponse<CreateProjectResult>>;
+  createEditVersion(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProject(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProjectFolder(input?: { readonly projectType: import('../shared/projectTypes').ProjectType }): Promise<ApiResponse<OpenProjectFolderResult>>;
   deleteProject(input: DeleteProjectInput): Promise<ApiResponse<{ readonly deleted: boolean }>>;
@@ -108,8 +112,16 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
+  removeProjectAsset(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<LocalProjectSnapshot>>;
+  listProjectSubtitles(projectId: string): Promise<ApiResponse<readonly { id: string; name: string }[]>>;
+  revealProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<true>>;
+  importProjectSubtitle(projectId: string): Promise<ApiResponse<boolean>>;
+  readProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<readonly import('../shared/narrationPlan').SubtitleCue[]>>;
+  removeProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<true>>;
+  onProjectSubtitlesChanged(listener: (projectId: string) => void): () => void;
   saveTimeline(input: SaveTimelineInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   saveAiProjectDocument(input: SaveAiProjectDocumentInput): Promise<ApiResponse<LocalProjectSnapshot>>;
+  installLocalRuntime(runtime: 'ffmpeg' | 'whisper'): Promise<ApiResponse<true>>;
   getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>>;
   startExportJob(input: StartExportJobInput): Promise<ApiResponse<LocalExportJob>>;
   getExportJob(input: ExportJobActionInput): Promise<ApiResponse<LocalExportJob>>;
@@ -120,6 +132,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   startTranscription(input: StartTranscriptionInput): Promise<ApiResponse<TranscriptionJob>>;
   getTranscriptionJob(jobId: string): Promise<ApiResponse<TranscriptionJob>>;
   cancelTranscriptionJob(jobId: string): Promise<ApiResponse<{ readonly cancelled: boolean }>>;
+  providerAccounts(provider: string, action: import('../shared/providerAccounts').ProviderAccountAction): Promise<ApiResponse<readonly import('../shared/providerAccounts').ProviderAccount[]>>;
+  providerModels(provider: string): Promise<ApiResponse<readonly import('../shared/aiDomainModels').AiDomainModelConfig[]>>;
   getProviderCredentialStatus(): Promise<ApiResponse<Record<string, boolean>>>;
   setProviderCredential(provider: string, apiKey: string): Promise<ApiResponse<{ readonly updated: boolean }>>;
   getChatGptOAuthStatus(): Promise<ApiResponse<ChatGptOAuthStatus>>;
@@ -136,6 +150,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   }): Promise<ApiResponse<{ ok: boolean; modelId: string; providerId: string; completion?: string; error?: string }>>;
   mcpGetTools(): Promise<ApiResponse<unknown>>;
   mcpExecuteTool(toolName: string, params: unknown): Promise<ApiResponse<unknown>>;
+  agentExtensions(action: AgentExtensionAction): Promise<ApiResponse<readonly AgentExtensionSummary[]>>;
+  onAgentChatProgress(listener: (progress: AgentChatProgress) => void): () => void;
   agentChatSend(input: AgentChatSendInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatCancel(input: AgentChatCancelInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatApprove(input: AgentChatApprovalInput): Promise<ApiResponse<AgentChatTurnState>>;
@@ -195,6 +211,7 @@ const videoTool: VideoToolApi = {
   shortsExport: input => ipcRenderer.invoke(IPC_CHANNELS.shortsExport, input) as Promise<ApiResponse<ShortsJob>>,
   getTitleFontData: request => ipcRenderer.invoke(IPC_CHANNELS.getTitleFontData, request) as Promise<ApiResponse<TitleFontData>>,
   performWindowMenuAction: (action) => ipcRenderer.send(IPC_CHANNELS.windowMenuAction, action),
+  setWindowCaptionTheme: (mode) => ipcRenderer.send(IPC_CHANNELS.windowCaptionTheme, mode),
   onTimelineMenuCommand: (listener) => {
     const subscription = (_event: IpcRendererEvent, payload: unknown): void => {
       const commandId = parseTimelineMenuCommandId(payload);
@@ -228,6 +245,7 @@ const videoTool: VideoToolApi = {
   revealResult: (input) => ipcRenderer.invoke(IPC_CHANNELS.revealResult, input) as Promise<ApiResponse<{ revealed: boolean }>>,
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.projectsList) as Promise<ApiResponse<readonly LocalProjectSummary[]>>,
   createProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreate, input) as Promise<ApiResponse<CreateProjectResult>>,
+  createEditVersion: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreateEditVersion, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpen, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProjectFolder: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpenFolder, input) as Promise<ApiResponse<OpenProjectFolderResult>>,
   deleteProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDelete, input) as Promise<ApiResponse<{ readonly deleted: boolean }>>,
@@ -236,6 +254,17 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   importRecordingResultAsset: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectRecordingResultImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
+  removeProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetRemove, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
+  listProjectSubtitles: projectId => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitlesList, projectId),
+  revealProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleReveal, projectId, id),
+  importProjectSubtitle: projectId => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleImport, projectId),
+  readProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleRead, projectId, id),
+  removeProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleRemove, projectId, id),
+  onProjectSubtitlesChanged: listener => {
+    const subscription = (_event: IpcRendererEvent, projectId: string): void => listener(projectId);
+    ipcRenderer.on(IPC_CHANNELS.projectSubtitlesChanged, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.projectSubtitlesChanged, subscription);
+  },
   updateAssetMetadata: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetMetadataUpdate, input) as Promise<ApiResponse<MediaAsset>>,
   detachVideoAudio: (input) =>
@@ -245,6 +274,7 @@ const videoTool: VideoToolApi = {
   saveTimeline: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectTimelineSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   saveAiProjectDocument: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAiDocumentSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
+  installLocalRuntime: runtime => ipcRenderer.invoke(IPC_CHANNELS.installLocalRuntime, runtime) as Promise<ApiResponse<true>>,
   getFfmpegRuntimeStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getFfmpegRuntimeStatus) as Promise<ApiResponse<LocalFfmpegRuntimeStatus>>,
   startExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.startExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
   getExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.getExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
@@ -258,6 +288,8 @@ const videoTool: VideoToolApi = {
   startTranscription: (input) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionStart, input) as Promise<ApiResponse<TranscriptionJob>>,
   getTranscriptionJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionGetJob, jobId) as Promise<ApiResponse<TranscriptionJob>>,
   cancelTranscriptionJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionCancelJob, jobId) as Promise<ApiResponse<{ readonly cancelled: boolean }>>,
+  providerAccounts: (provider, action) => ipcRenderer.invoke(IPC_CHANNELS.providerAccounts, provider, action),
+  providerModels: (provider) => ipcRenderer.invoke(IPC_CHANNELS.providerModels, provider),
   getProviderCredentialStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getProviderCredentials) as Promise<ApiResponse<Record<string, boolean>>>,
   setProviderCredential: (provider, apiKey) =>
@@ -279,6 +311,12 @@ const videoTool: VideoToolApi = {
   mcpGetTools: () => ipcRenderer.invoke(IPC_CHANNELS.mcpGetTools) as Promise<ApiResponse<unknown>>,
   mcpExecuteTool: (toolName: string, params: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpExecuteTool, toolName, params) as Promise<ApiResponse<unknown>>,
+  agentExtensions: action => ipcRenderer.invoke(IPC_CHANNELS.agentExtensions, action),
+  onAgentChatProgress: (listener) => {
+    const subscription = (_event: Electron.IpcRendererEvent, progress: AgentChatProgress): void => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.agentChatProgress, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentChatProgress, subscription);
+  },
   agentChatSend: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatSend, input) as Promise<ApiResponse<AgentChatTurnState>>,
   agentChatCancel: input => ipcRenderer.invoke(IPC_CHANNELS.agentChatCancel, input) as Promise<ApiResponse<AgentChatTurnState>>,
   agentChatApprove: (input) =>

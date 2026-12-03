@@ -1,7 +1,8 @@
+import { useI18n } from './i18n';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 
 import type { LlmProviderInfo } from '../../shared/llmProviders';
-import { Button } from './ui';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from '../components/ui';
 
 /**
  * Optional second sign-in method for a provider (the "Select login
@@ -11,6 +12,7 @@ import { Button } from './ui';
 export type ProviderOAuthMethod = {
   readonly label: string;
   readonly description: string;
+  readonly isConnected: boolean;
   readonly isConnecting: boolean;
   readonly deviceAuthorization?: { readonly verificationUrl: string; readonly userCode: string } | undefined;
   readonly error?: string | undefined;
@@ -20,7 +22,7 @@ export type ProviderOAuthMethod = {
 
 type ProviderConnectDialogProps = {
   readonly provider: LlmProviderInfo;
-  readonly onConnect: (apiKey: string, workspaceId?: string) => Promise<boolean>;
+  readonly onConnect: (apiKey: string, accountLabel?: string) => Promise<boolean>;
   readonly onClose: () => void;
   readonly oauthMethod?: ProviderOAuthMethod | undefined;
 };
@@ -35,6 +37,8 @@ type DialogStep = 'method' | 'api-key' | 'oauth';
  * storage and is never rendered back.
  */
 export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMethod }: ProviderConnectDialogProps): ReactElement {
+  const { t } = useI18n();
+  const [accountLabel, setAccountLabel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [state, setState] = useState<ConnectState>('idle');
   const [step, setStep] = useState<DialogStep>(oauthMethod === undefined ? 'api-key' : 'method');
@@ -45,12 +49,14 @@ export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMetho
   }, [step]);
 
   useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+    if (step === 'oauth' && oauthMethod?.isConnected) onClose();
+  }, [step, oauthMethod?.isConnected, onClose]);
+
+  const dismiss = (): void => {
+    if (state === 'saving') return;
+    if (step === 'oauth' && oauthMethod?.isConnecting) void oauthMethod.onCancel();
+    onClose();
+  };
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -59,7 +65,7 @@ export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMetho
       return;
     }
     setState('saving');
-    const saved = await onConnect(apiKey.trim());
+    const saved = await onConnect(apiKey.trim(), accountLabel.trim());
     if (saved) {
       onClose();
       return;
@@ -77,52 +83,45 @@ export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMetho
   };
 
   return (
-    <div className="provider-connect-dialog__backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="provider-connect-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="provider-connect-dialog-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h3 id="provider-connect-dialog-title" className="provider-connect-dialog__title">Connect {provider.label}</h3>
+    <Dialog open onOpenChange={(open) => { if (!open) dismiss(); }}>
+      <DialogContent className="provider-connect-dialog" closeLabel={t('Close dialog')} showCloseButton={state !== 'saving'}>
+        <DialogTitle>{t('Connect {provider}', { provider: provider.label })}</DialogTitle>
 
         {step === 'method' && oauthMethod !== undefined && (
           <>
-            <p className="provider-connect-dialog__description">Select a login method for {provider.label}.</p>
-            <div className="provider-connect-dialog__methods" role="list">
-              <button type="button" role="listitem" className="provider-connect-dialog__method" onClick={() => void startSignIn()}>
-                <span className="provider-connect-dialog__method-label">{oauthMethod.label}</span>
-                <span className="provider-connect-dialog__method-note">{oauthMethod.description}</span>
-              </button>
-              <button type="button" role="listitem" className="provider-connect-dialog__method" onClick={() => setStep('api-key')}>
-                <span className="provider-connect-dialog__method-label">API key</span>
+            <DialogDescription>{t('Select a login method for {provider}.', { provider: provider.label })}</DialogDescription>
+            <div className="provider-connect-dialog__methods" role="group" aria-label="Login methods">
+              <Button variant="default" className="provider-connect-dialog__method" onClick={() => void startSignIn()}>
+                <span className="provider-connect-dialog__method-label">{t(oauthMethod.label)}</span>
+                <span className="provider-connect-dialog__method-note">{t(oauthMethod.description)}</span>
+              </Button>
+              <Button variant="default" className="provider-connect-dialog__method" onClick={() => setStep('api-key')}>
+                <span className="provider-connect-dialog__method-label">{t("API key")}</span>
                 <span className="provider-connect-dialog__method-note">
-                  Paste a {provider.label} API key for the public API.
+                  {t('Paste a {provider} API key for the public API.', { provider: provider.label })}
                 </span>
-              </button>
+              </Button>
             </div>
             {oauthMethod.error !== undefined && (
               <p role="alert" className="provider-connect-dialog__error">{oauthMethod.error}</p>
             )}
             <div className="provider-connect-dialog__actions">
-              <Button variant="ghost" type="button" onClick={onClose}>Cancel</Button>
+              <Button variant="ghost" type="button" onClick={onClose}>{t("Cancel")}</Button>
             </div>
           </>
         )}
 
         {step === 'oauth' && oauthMethod !== undefined && (
           <>
-            <p className="provider-connect-dialog__description">
-              {oauthMethod.deviceAuthorization === undefined
+            <DialogDescription>
+              {t(oauthMethod.deviceAuthorization === undefined
                 ? 'Requesting a Codex device code…'
-                : 'Open this URL on any browser-capable device, sign in, and enter the one-time code.'}
-            </p>
+                : 'Open this URL on any browser-capable device, sign in, and enter the one-time code.')}
+            </DialogDescription>
+            {oauthMethod.error && <p role="alert" className="provider-connect-dialog__error">{oauthMethod.error}</p>}
             {oauthMethod.deviceAuthorization !== undefined && (
               <div className="provider-connect-dialog__device-code">
-                <Button variant="ghost" type="button" onClick={() => void window.videoTool.openChatGptDeviceAuthorizationPage()}>
-                  Open {oauthMethod.deviceAuthorization.verificationUrl}
-                </Button>
+                <Button variant="ghost" type="button" onClick={() => void window.videoTool.openChatGptDeviceAuthorizationPage()}>{t("Open authorization page")}</Button>
                 <strong>{oauthMethod.deviceAuthorization.userCode}</strong>
               </div>
             )}
@@ -134,26 +133,25 @@ export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMetho
                   void oauthMethod.onCancel();
                   setStep('method');
                 }}
-              >
-                Cancel sign-in
-              </Button>
+              >{t("Cancel sign-in")}</Button>
             </div>
           </>
         )}
 
         {step === 'api-key' && (
           <>
-            <p className="provider-connect-dialog__description">
-              Paste your {provider.label} API key. It is stored in main-process safe storage and never shown again.
-            </p>
+            <DialogDescription>
+              {t('Paste your {provider} API key. It is stored in main-process safe storage and never shown again.', { provider: provider.label })}
+            </DialogDescription>
             <form className="provider-connect-dialog__form" onSubmit={(event) => void submit(event)}>
+              <label className="field-label">{t("Account name")}<Input value={accountLabel} onChange={(event) => setAccountLabel(event.currentTarget.value)} maxLength={80} placeholder={t("Optional")} />
+              </label>
               <label className="field-label" htmlFor="provider-connect-api-key">
-                {provider.label} API key
-                <input
+                {t('{provider} API key', { provider: provider.label })} <Input
                   id="provider-connect-api-key"
                   ref={inputRef}
                   type="password"
-                  placeholder={provider.keyPlaceholder ?? 'API key'}
+                  placeholder={provider.keyPlaceholder ?? t("API key")}
                   value={apiKey}
                   onChange={(event) => {
                     setApiKey(event.target.value);
@@ -164,21 +162,21 @@ export function ProviderConnectDialog({ provider, onConnect, onClose, oauthMetho
                 />
               </label>
 
-              {state === 'required' && <p role="alert" className="provider-connect-dialog__error">{provider.id === 'alibaba_dashscope' ? 'API key and valid Singapore Workspace ID are required' : 'API key is required'}</p>}
-              {state === 'error' && <p role="alert" className="provider-connect-dialog__error">The key could not be saved. Try again.</p>}
+              {state === 'required' && <p role="alert" className="provider-connect-dialog__error">{provider.id === 'alibaba_dashscope' ? 'API key and valid Singapore Workspace ID are required' : t("API key is required")}</p>}
+              {state === 'error' && <p role="alert" className="provider-connect-dialog__error">{t("The key could not be saved. Try again.")}</p>}
               <div className="provider-connect-dialog__actions">
                 {oauthMethod !== undefined && (
-                  <Button variant="ghost" type="button" onClick={() => setStep('method')} disabled={state === 'saving'}>Back</Button>
+                  <Button variant="ghost" type="button" onClick={() => setStep('method')} disabled={state === 'saving'}>{t("Back")}</Button>
                 )}
-                <Button variant="ghost" type="button" onClick={onClose} disabled={state === 'saving'}>Cancel</Button>
+                <Button variant="ghost" type="button" onClick={onClose} disabled={state === 'saving'}>{t("Cancel")}</Button>
                 <Button variant="primary" type="submit" disabled={state === 'saving'}>
-                  {state === 'saving' ? 'Connecting…' : 'Connect'}
+                  {state === 'saving' ? t("Connecting…") : t("Connect")}
                 </Button>
               </div>
             </form>
           </>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

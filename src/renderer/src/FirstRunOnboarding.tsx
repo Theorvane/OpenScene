@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { Button } from './ui';
+import { useI18n } from './i18n';
 
 type FirstRunOnboardingProps = {
   readonly onComplete: () => void;
@@ -17,8 +18,8 @@ const ONBOARDING_STEPS = [
   {
     kicker: 'Welcome',
     title: 'Welcome to OpenScene',
-    body: 'Edit your videos with natural-language requests, then refine the same project in the precision timeline or node canvas.',
-    bullets: ['Create or open a project from the left sidebar.', 'Add footage and send editing requests in Natural mode.', 'Your project and editing history stay connected across all three modes.']
+    body: 'Edit videos in Chat, then refine the same project in the timeline or node canvas.',
+    bullets: ['Create or open a project from the left sidebar.', 'Add footage and send editing requests in Chat.', 'Your project and editing history stay connected across all three modes.']
   },
   {
     kicker: 'Local readiness',
@@ -35,7 +36,7 @@ const ONBOARDING_STEPS = [
   {
     kicker: 'Edit Agent',
     title: 'Edit Agent',
-    body: 'Send editing commands in the chat below your video in Natural mode. Precision and Nodes give you focused manual control.',
+    body: 'Send editing requests in Chat. Use the timeline and nodes for hands-on editing.',
     bullets: ['Connect a provider such as Ollama in Settings, then select a model yourself.', 'Review proposed editing actions before approving them.', 'Request highlights or shorts in chat when you need them.']
   },
   {
@@ -53,12 +54,12 @@ const ONBOARDING_STEPS = [
 ] as const satisfies readonly OnboardingStep[];
 
 export function FirstRunOnboarding({ onComplete }: FirstRunOnboardingProps): ReactElement {
+  const { t } = useI18n();
   const [stepIndex, setStepIndex] = useState(0);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const step = ONBOARDING_STEPS[stepIndex] ?? ONBOARDING_STEPS[0];
   const isFirstStep = stepIndex === 0;
   const isFinalStep = stepIndex === ONBOARDING_STEPS.length - 1;
-  const progressText = useMemo(() => `${stepIndex + 1} of ${ONBOARDING_STEPS.length}`, [stepIndex]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -76,29 +77,29 @@ export function FirstRunOnboarding({ onComplete }: FirstRunOnboardingProps): Rea
     >
       <section className="first-run-onboarding__panel">
         <header className="first-run-onboarding__header">
-          <p className="section-kicker">First-run setup</p>
-          <p className="first-run-onboarding__progress">Step {progressText}</p>
-          <h1 id="first-run-onboarding-title">{step.title}</h1>
-          <p>{step.body}</p>
+          <p className="section-kicker">{t('First-run setup')}</p>
+          <p className="first-run-onboarding__progress">{t('{current} of {total}', { current: stepIndex + 1, total: ONBOARDING_STEPS.length })}</p>
+          <h1 id="first-run-onboarding-title">{t(step.title)}</h1>
+          <p>{t(step.body)}</p>
         </header>
-        <ol className="first-run-onboarding__rail" aria-label="Onboarding progress">
+        <ol className="first-run-onboarding__rail" aria-label={t('Onboarding progress')}>
           {ONBOARDING_STEPS.map((item, index) => (
             <li key={item.kicker} className={index === stepIndex ? 'first-run-onboarding__rail-step first-run-onboarding__rail-step--active' : 'first-run-onboarding__rail-step'}>
-              {item.kicker}
+              {t(item.kicker)}
             </li>
           ))}
         </ol>
         <ul className="first-run-onboarding__bullets">
-          {step.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
+          {step.bullets.map((bullet) => <li key={bullet}>{t(bullet)}</li>)}
         </ul>
         <footer className="first-run-onboarding__actions">
-          <Button onClick={onComplete} variant="ghost">Skip setup</Button>
+          <Button onClick={onComplete} variant="ghost">{t('Skip setup')}</Button>
           <div className="first-run-onboarding__step-actions">
-            <Button disabled={isFirstStep} onClick={() => setStepIndex((current) => Math.max(0, current - 1))}>Back</Button>
+            <Button disabled={isFirstStep} onClick={() => setStepIndex((current) => Math.max(0, current - 1))}>{t('Back')}</Button>
             {isFinalStep ? (
-              <Button onClick={onComplete} variant="primary">Start using OpenScene</Button>
+              <Button onClick={onComplete} variant="primary">{t('Start using OpenScene')}</Button>
             ) : (
-              <Button autoFocus onClick={() => setStepIndex((current) => Math.min(ONBOARDING_STEPS.length - 1, current + 1))} variant="primary">Next</Button>
+              <Button autoFocus onClick={() => setStepIndex((current) => Math.min(ONBOARDING_STEPS.length - 1, current + 1))} variant="primary">{t('Next')}</Button>
             )}
           </div>
         </footer>
