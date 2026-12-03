@@ -398,3 +398,8 @@ it('uses shared theme controls throughout settings and theme-derived primitive s
   expect(settingsWorkspaceSource).toContain('item[mode].accentColor');
   expect(settingsWorkspaceSource).toContain('item[mode].bgPreview');
 });
+
+it('reserves macOS traffic-light space only once for desktop titlebar tabs', () => {
+  expect(rendererStyles).toContain(':root[data-platform="darwin"] .product-chrome:not(.desktop-shell__chrome)');
+  expect(desktopNavigationStyles).toContain('--chrome-leading-inset: 86px');
+});

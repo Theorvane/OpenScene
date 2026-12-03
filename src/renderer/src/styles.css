@@ -496,7 +496,7 @@ button {
 }
 
 /* Reserve room for the macOS traffic lights inside the titlebar. */
-:root[data-platform="darwin"] .product-chrome {
+:root[data-platform="darwin"] .product-chrome:not(.desktop-shell__chrome) {
   padding-left: 84px;
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
 }
