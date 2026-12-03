@@ -330,7 +330,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             {visibleTitles.length > 0 && titleFonts.ready && (
               <div className="preview-titles" aria-label="Titles at the playhead">
                 {visibleTitles.map((title) => {
-                  const layout = titlePreviewLayout(title, frameSize, titleReferenceFrame ?? undefined);
+                  const layout = titlePreviewLayout(title, frameSize, titleReferenceFrame ?? undefined, titleFonts.fonts);
                   const titleStyle = resolvedTitleStyle(title);
                   const background = titleStyle.backgroundOpacity <= 0
                     ? 'transparent'
@@ -342,6 +342,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                       style={{
                         color: title.color,
                         fontSize: `${layout.fontSizePx}px`,
+                        lineHeight: layout.lineHeight,
+                        whiteSpace: 'pre',
+                        width: layout.blockWidthPx === undefined ? undefined : `${layout.blockWidthPx}px`,
+                        boxSizing: layout.blockWidthPx === undefined ? undefined : 'content-box',
                         fontWeight: titleStyle.fontWeight === 'bold' ? 700 : 400,
                         fontFamily: `"${titleFontCssFamily(titleStyle.fontFamily ?? 'sans')}"`,
                         fontSynthesis: 'none',
@@ -354,7 +358,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                         transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx}px)`
                       }}
                     >
-                      {title.text}
+                      {layout.text}
                     </span>
                   );
                 })}

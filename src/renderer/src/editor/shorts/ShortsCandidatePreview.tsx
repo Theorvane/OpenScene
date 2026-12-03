@@ -323,7 +323,7 @@ export function ShortsCandidatePreview({
           aria-live="off"
         >
           {resultProject !== null && titleFonts.ready && activeTitles.map((title) => {
-            const layout = titlePreviewLayout(title, viewportSize, REFERENCE_FRAME);
+            const layout = titlePreviewLayout(title, viewportSize, REFERENCE_FRAME, titleFonts.fonts);
             const style = resolvedTitleStyle(title);
             const background =
               style.backgroundOpacity <= 0
@@ -335,7 +335,11 @@ export function ShortsCandidatePreview({
                 className="shorts-crop-viewport__caption-item"
                 style={{
                   color: title.color,
-                  fontSize: `${Math.max(11, layout.fontSizePx)}px`,
+                  fontSize: `${layout.fontSizePx}px`,
+                  lineHeight: layout.lineHeight,
+                  whiteSpace: 'pre',
+                  width: layout.blockWidthPx === undefined ? undefined : `${layout.blockWidthPx}px`,
+                  boxSizing: layout.blockWidthPx === undefined ? undefined : 'content-box',
                   fontWeight: style.fontWeight === 'bold' ? 700 : 400,
                   fontFamily: `"${titleFontCssFamily(style.fontFamily ?? 'sans')}"`,
                   textShadow:
@@ -350,7 +354,7 @@ export function ShortsCandidatePreview({
                   transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx}px)`
                 }}
               >
-                {title.text}
+                {layout.text}
               </span>
             );
           })}

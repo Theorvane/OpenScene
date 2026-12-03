@@ -395,6 +395,7 @@ export class ExportIpcService {
         // Only looked for when there is something to draw: an export with no
         // titles must not fail because the machine has an unusual font layout.
         titleFontPaths,
+        titleFontBytes,
         outputPath,
         ...dimensions,
         frameRate,
