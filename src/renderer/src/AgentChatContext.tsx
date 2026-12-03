@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatToolActivity } from '../../shared/agentChat';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
-import { prepareProjectForAgentApproval, prepareProjectForAgentSend } from '../../shared/agentChat';
+import { CLAUDE_CODE_CHAT_MODEL_ID, prepareProjectForAgentApproval, prepareProjectForAgentSend } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AiDomainModelConfig } from '../../shared/aiDomainModels';
 import { isProviderConnected } from '../../shared/llmProviders';
@@ -38,6 +38,8 @@ interface AgentChatController {
   readonly hasConnectedProvider: boolean;
   /** True when the selected model's provider is usable: local, or cloud with a stored key. */
   readonly modelReady: boolean;
+  readonly useClaudeCode: boolean;
+  readonly setUseClaudeCode: (enabled: boolean) => void;
   /** Thinking effort chosen for the active model (undefined = provider default). */
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly setReasoningEffort: (effort: ReasoningEffort | undefined) => void;
@@ -91,6 +93,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const { providerConfig, credentialStatus } = useLlmModel();
   const { selectedModel: getSelectedDomainModel, hasConnectedProvider } = useAiDomainModel();
   const selectedModel = getSelectedDomainModel('edit-agent');
+  const [useClaudeCode, setUseClaudeCode] = useState(false);
   const conversationIdRef = useRef<string>(createConversationId());
 
   const projectId = activeProject?.projectId ?? null;
@@ -164,8 +167,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       return next;
     });
   };
-  const modelReady = selectedModel.available && selectedModel.id.length > 0 &&
-    (openAiAuthMode === 'chatgpt' || isProviderConnected(selectedModel.providerId, credentialStatus));
+  const modelReady = useClaudeCode || (selectedModel.available && selectedModel.id.length > 0 &&
+    (openAiAuthMode === 'chatgpt' || isProviderConnected(selectedModel.providerId, credentialStatus)));
 
   const activeSessionKeyRef = useRef(sessionKey);
   activeSessionKeyRef.current = sessionKey;
@@ -313,7 +316,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
     let unsubscribe: (() => void) | undefined;
     try {
-      if (activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
+      if (!useClaudeCode && activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
         throw new Error('Save the open timeline before asking the agent to edit it.');
       }
       if (!isCurrent()) return;
@@ -322,13 +325,13 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         conversationId: conversationIdRef.current,
         text,
         approvalMode,
-        modelId: selectedModel.id,
+        modelId: useClaudeCode ? CLAUDE_CODE_CHAT_MODEL_ID : selectedModel.id,
         interactionMode,
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
         activeProject: activeProject ?? undefined,
-        openAiAuthMode,
-        reasoningEffort,
+        openAiAuthMode: useClaudeCode ? undefined : openAiAuthMode,
+        reasoningEffort: useClaudeCode ? undefined : reasoningEffort,
         restoredMessages: restoredSeedRef.current ?? undefined
       });
 
@@ -588,6 +591,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     hasConnectedProvider,
     isLocalModel,
     modelReady,
+    useClaudeCode,
+    setUseClaudeCode,
     reasoningEffort,
     setReasoningEffort,
     input,

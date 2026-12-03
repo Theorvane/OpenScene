@@ -2,6 +2,7 @@ import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgent
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
 
 export type AgentChatMessageRole = 'user' | 'assistant' | 'tool';
+export const CLAUDE_CODE_CHAT_MODEL_ID = 'local-cli:claude-code';
 
 export interface AgentChatDisplayMessage {
   readonly id: string;

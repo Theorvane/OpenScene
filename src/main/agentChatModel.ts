@@ -3,7 +3,8 @@ import { ollamaNativeModelId } from '../shared/ollamaModels';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
-import { toolsForAgentInteractionMode } from '../shared/agentChat';
+import { CLAUDE_CODE_CHAT_MODEL_ID, toolsForAgentInteractionMode } from '../shared/agentChat';
+import { invokeClaudeCode } from './claudeCodeChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { resolveDiscoveredLlmModel, discoveredCodexModel } from './providerModelDiscovery';
@@ -231,6 +232,7 @@ export function createAgentChatModel(
   chatGptOAuthService: ChatGptOAuthCredentialsService | null = null
 ): AgentChatModelFactory {
   return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools' }) => {
+    if (modelId === CLAUDE_CODE_CHAT_MODEL_ID) return { invoke: invokeClaudeCode };
     const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);
     const usageEpoch = providerRequestUsage.epoch();

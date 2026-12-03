@@ -14,6 +14,9 @@ type AgentModelPickerProps = {
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly onReasoningEffortChange: (effort: ReasoningEffort | undefined) => void;
   readonly onOpenSettings?: (() => void) | undefined;
+  readonly useClaudeCode?: boolean | undefined;
+  readonly onClaudeCodeChange?: ((enabled: boolean) => void) | undefined;
+  readonly runtimeLocked?: boolean;
 };
 
 const POPOVER_WIDTH_PX = 380;
@@ -28,7 +31,7 @@ const EFFORT_LABELS: Readonly<Record<string, string>> = {
  * their provider is connected in Settings. The popover renders through a portal
  * because the chat panel and the prompt card both clip overflow.
  */
-export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onOpenSettings }: AgentModelPickerProps): ReactElement {
+export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onOpenSettings, useClaudeCode = false, onClaudeCodeChange, runtimeLocked = false }: AgentModelPickerProps): ReactElement {
   const { t } = useI18n();
   const { selectedModel, setSelectedModelId, models, modelsLoading, hasConnectedProvider, modelLoadErrors, refreshModels } = useAiDomainModel();
   const { credentialStatus } = useLlmModel();
@@ -115,7 +118,12 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
       aria-label={t('Model selection')}
       style={anchorStyle}
     >
-      {hasConnectedProvider && (
+      {onClaudeCodeChange && <div className="agent-model-picker__models" role="group" aria-label={t('Chat runtime')}>
+        <Button variant="ghost" size="sm" aria-pressed={!useClaudeCode} disabled={runtimeLocked} onClick={() => onClaudeCodeChange(false)}>{t('Connected providers')}</Button>
+        <Button variant="ghost" size="sm" aria-pressed={useClaudeCode} disabled={runtimeLocked} onClick={() => onClaudeCodeChange(true)}>Claude Code</Button>
+        {useClaudeCode && <p className="agent-model-picker__hint">{t('Install the official CLI and run claude auth login in a terminal. This mode supports text chat.')}</p>}
+      </div>}
+      {!useClaudeCode && hasConnectedProvider && (
         <div className="agent-model-picker__refresh">
           {Object.keys(modelLoadErrors).length > 0 && <span role="status">{t('Could not refresh some model lists.')}</span>}
           <Button variant="ghost" size="sm" disabled={modelsLoading} onClick={refreshModels}>
@@ -123,7 +131,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
           </Button>
         </div>
       )}
-      {groups.length === 0 && (
+      {!useClaudeCode && groups.length === 0 && (
         <div className="agent-model-picker__empty">
           <p role="status">{modelsLoading ? t("모델 목록을 불러오는 중…") : hasConnectedProvider ? t("선택할 수 있는 모델이 없습니다.") : t("모델 제공자 연결이 필요합니다.")}</p>
           {!modelsLoading && onOpenSettings && (
@@ -131,7 +139,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
           )}
         </div>
       )}
-      {provider && <>
+      {!useClaudeCode && provider && <>
         <div className="agent-model-picker__filters">
           <label>
             <span>{t('Provider')}</span>
@@ -188,9 +196,9 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
         title={t('Model selection')}
         onClick={() => { setProviderId(null); setQuery(''); setIsOpen(!isOpen); }}
       >
-        <span className="agent-model-picker__trigger-label">{activeModel.label}</span>
-        <span className="agent-model-picker__trigger-provider">{activeModel.providerLabel}</span>
-        {reasoningEffort !== undefined && <span className="agent-model-picker__trigger-provider">{effortLabel(reasoningEffort)}</span>}
+        <span className="agent-model-picker__trigger-label">{useClaudeCode ? 'Claude Code' : activeModel.label}</span>
+        {!useClaudeCode && <span className="agent-model-picker__trigger-provider">{activeModel.providerLabel}</span>}
+        {!useClaudeCode && reasoningEffort !== undefined && <span className="agent-model-picker__trigger-provider">{effortLabel(reasoningEffort)}</span>}
         <span aria-hidden="true" className="agent-model-picker__trigger-caret">▾</span>
       </button>
       {isOpen && createPortal(popover, document.body)}
