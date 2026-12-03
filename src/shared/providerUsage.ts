@@ -1,6 +1,9 @@
+import type { LocalChatRuntime } from './agentChat';
+
 /** Main-only credentials are intentionally absent from the status-bar contract. */
 export type ProviderQuotaWindow = {
   readonly usedPercent: number;
+  readonly label?: string;
   readonly windowSeconds?: number;
   readonly resetsAt?: number;
 };
@@ -14,6 +17,7 @@ export type ProviderRecentRequest = {
 };
 export type ProviderUsageSnapshot = {
   readonly codex: CodexQuota | null;
-  /** Latest completed Edit Agent/AutoClip request this app process observed, not an account total. */
+  readonly cliQuotas?: Partial<Record<LocalChatRuntime, readonly ProviderQuotaWindow[]>>;
+  /** Latest completed request observed by this app process, keyed by connection. */
   readonly recentRequests: Readonly<Record<string, ProviderRecentRequest>>;
 };

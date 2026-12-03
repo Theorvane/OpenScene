@@ -175,7 +175,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         </aside>
       </>}
     </div>
-    <ProviderUsageBar />
+    <ProviderUsageBar onManageAccounts={() => { if (onOpenSettingsSection) onOpenSettingsSection('providers'); else onPageChange('settings'); }} />
     {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }} />}
   </main>;
 }

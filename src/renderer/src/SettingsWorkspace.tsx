@@ -20,6 +20,7 @@ import { MetadataList, StatusCard } from './ui';
 import { classNames } from './ui/classNames';
 import { UpdatesSettings } from './UpdatesSettings';
 import { EditorLayoutSettings } from './EditorLayoutSettings';
+import { LocalChatRuntimeSettings, PROVIDER_LOCAL_RUNTIMES } from './LocalChatRuntimeSettings';
 const SETTINGS_GROUPS = ['Workspace', 'AI', 'System'] as const;
 
 const SETTINGS_SECTIONS = [
@@ -54,6 +55,7 @@ type SettingsWorkspaceProps = {
   readonly onBack: () => void;
   readonly activeSectionId: SettingsSectionId;
   readonly onSectionChange: (sectionId: SettingsSectionId) => void;
+  readonly visible?: boolean;
 };
 
 // Cloud LLM provider rows derive from the shared provider
@@ -84,7 +86,7 @@ function ffmpegStatusText(state: FfmpegStatusState): { readonly tone: 'neutral' 
   }
 }
 
-export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSectionId, onSectionChange }: SettingsWorkspaceProps): ReactElement {
+export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSectionId, onSectionChange, visible = true }: SettingsWorkspaceProps): ReactElement {
   const { t, language, setLanguage } = useI18n();
   const { mode, preference, preset, setPreset, setPreference } = useTheme();
   const { credentialStatus, providerConfig, accountRevision, refreshCredentialStatus } = useLlmModel();
@@ -246,12 +248,13 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
     const apiAccounts = accounts[provider.id] ?? [];
     const oauthAccounts = provider.id === 'openai' ? accounts.chatgpt ?? [] : [];
     const linked = isProviderLinked(provider);
+    const runtime = PROVIDER_LOCAL_RUNTIMES[provider.id];
 
     return (
       <div key={provider.id} className="settings-provider-account">
         <div className="settings-provider-account__heading">
           <h4>{provider.label}</h4>
-          <span className="settings-tag" data-active={linked}>{linked ? t("Active") : t("Not connected")}</span>
+          {(!runtime || linked) && <span className="settings-tag" data-active={linked}>{linked ? t("Active") : t("Not connected")}</span>}
         </div>
         <div className="settings-list">
           <div className="settings-list__row">
@@ -277,6 +280,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
               </div>
             </div>
           ))}
+          {runtime && <LocalChatRuntimeSettings runtime={runtime.id} name={runtime.name} visible={visible} />}
         </div>
         {[provider.id, ...(provider.id === 'openai' ? ['chatgpt'] : [])].filter(source => modelLoadErrors?.[source]).map(source => (
           <StatusCard key={source} tone="warning">{t('Could not load {provider} models. {error}', { provider: source === 'chatgpt' ? 'ChatGPT' : provider.label, error: modelLoadErrors[source]! })}</StatusCard>
@@ -402,6 +406,12 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
                 {popularProviders.map(renderProviderAccount)}
               </div>
             )}
+            <div className="settings-group">
+              <h3 className="settings-subheading">OpenCode</h3>
+              <div className="settings-list">
+                <LocalChatRuntimeSettings runtime="opencode" name="OpenCode CLI" visible={visible} />
+              </div>
+            </div>
             <OllamaProviderSettings />
 
             {!showAllProviders ? (

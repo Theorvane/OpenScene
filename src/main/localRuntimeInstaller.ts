@@ -13,7 +13,7 @@ import { localProcesses } from './localProcesses';
 const execute = promisify(execFile);
 const installOptions = { windowsHide: true, timeout: 20 * 60_000, maxBuffer: 2 * 1024 * 1024 };
 
-async function executeInstaller(executable: string, args: string[]): Promise<void> {
+export async function executeInstaller(executable: string, args: string[]): Promise<void> {
   localProcesses.assertAvailable();
   if (process.platform === 'win32') {
     const pending = execute(executable, args, installOptions);

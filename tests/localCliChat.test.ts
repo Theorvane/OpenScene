@@ -1,0 +1,141 @@
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { describe, expect, it, vi } from 'vitest';
+import { discoverClaudeCodeModels, invokeLocalChat } from '../src/main/localCliChat';
+import { parseAgyModels } from '../src/main/localChatRuntimeSetup';
+
+const fixture = vi.hoisted(() => ({ mode: 'success', args: [] as string[] }));
+
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    spawn: (_file: string, args: string[], options: Parameters<typeof actual.spawn>[2]) => {
+      fixture.args = args;
+    const script = String.raw`
+        let prompt = '';
+        process.stdin.setEncoding('utf8');
+        const respond = () => {
+          if (prompt.includes('PROJECT_INTERNALS') || !prompt.includes('Shorten this')) process.exit(2);
+          const emit = event => console.log(JSON.stringify(event));
+          if (process.argv[1] === 'opencode') {
+            const config = JSON.parse(require('node:fs').readFileSync('opencode.json', 'utf8'));
+            if (!config.policies.some(rule => rule.action === 'tool.use' && rule.effect === 'deny')) process.exit(4);
+            emit({type: 'step_start', part: {type: 'step-start'}});
+            emit({type: 'text', part: {type: 'text', text: 'Try a tighter cut.'}});
+            emit({type: 'step_finish', part: {type: 'step-finish'}});
+            return;
+          }
+          if (process.argv[1] === 'codex') {
+            emit({type: 'item.completed', item: {type: 'reasoning', text: 'Hidden'}});
+            emit({type: 'item.completed', item: {type: 'agent_message', text: 'Try a tighter cut.'}});
+            emit({type: 'turn.completed'});
+            return;
+          }
+          if (process.argv[1] === 'agy') {
+            const request = JSON.parse(prompt);
+            if (request.event !== 'user' || !request.message.content.includes('Shorten this')) process.exit(3);
+            emit({event: 'step_update', step_update: {step_type: 'thinking', text_delta: 'Hidden'}});
+            emit({event: 'step_update', step_update: {step_type: 'agent_response', text_delta: 'Try '}});
+            emit({event: 'step_update', step_update: {step_type: 'agent_response', text_delta: 'a tighter cut.'}});
+            emit({event: 'result', result: {status: 'SUCCESS', response: 'Try a tighter cut.'}});
+            return;
+          }
+          if (process.argv[1] === 'auth-error') {
+            emit({type: 'result', subtype: 'error', is_error: true, result: 'Not logged in'});
+            process.exitCode = 1;
+            return;
+          }
+          for (const text of ['Try ', 'a tighter cut.']) {
+            emit({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text}}});
+          }
+          emit({type: 'result', subtype: 'success', result: 'Try a tighter cut.'});
+        };
+        if (process.argv[1] === 'claude-models') {
+          process.stdin.once('data', chunk => {
+            const request = JSON.parse(chunk);
+            if (request.request.subtype !== 'initialize') process.exit(5);
+            console.log(JSON.stringify({ type: 'control_response', response: { request_id: request.request_id,
+              response: { models: [
+                { value: 'default', displayName: 'Default', description: 'Opus 5.5 · Default', supportedEffortLevels: ['low', 'high'] },
+                { value: 'opus', displayName: 'Opus 5.5', supportedEffortLevels: ['high', 'low'] },
+                { value: 'claude-sonnet-5', displayName: 'Sonnet 5' },
+                { value: '--invalid', displayName: 'Invalid' }
+              ] } } }));
+          });
+        } else if (process.argv[1] === 'agy') {
+          process.stdin.on('data', function read(chunk) {
+            prompt += chunk;
+            if (prompt.includes('\n')) { process.stdin.removeListener('data', read); respond(); }
+          });
+        } else {
+          process.stdin.on('data', chunk => { prompt += chunk; });
+          process.stdin.on('end', respond);
+        }`;
+      return actual.spawn(process.execPath, ['-e', script, fixture.mode], options);
+    }
+  };
+});
+
+describe('Local CLI chat runtimes', () => {
+  it('groups Antigravity effort variants under the base model', () => {
+    expect(parseAgyModels([
+      'Fetching available models...', 'gemini-4-neon-high\tGemini 4 Neon (High)',
+      'gemini-4-neon-low\tGemini 4 Neon (Low)', 'gemini-pro-orchestrator\tOrchestrator (Carbon)'
+    ].join('\n'))).toEqual([
+      { id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'high'] },
+      { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' }
+    ]);
+  });
+  it('uses the versioned display names from the Claude Code model catalog', async () => {
+    fixture.mode = 'claude-models';
+    await expect(discoverClaudeCodeModels()).resolves.toEqual([
+      { id: 'default', label: 'Opus 5.5', efforts: ['low', 'high'], isDefault: true },
+      { id: 'opus', label: 'Opus 5.5', efforts: ['low', 'high'] }, { id: 'claude-sonnet-5', label: 'Sonnet 5' }
+    ]);
+    expect(fixture.args).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--safe-mode']));
+  });
+  it('streams cumulative text and sends only the chat transcript to the CLI', async () => {
+    fixture.mode = 'success';
+    const onText = vi.fn();
+    const response = await invokeLocalChat('claude-code', [new SystemMessage('PROJECT_INTERNALS'), new HumanMessage('Shorten this')], { onText });
+    expect(response.content).toBe('Try a tighter cut.');
+    expect(onText.mock.calls).toEqual([['Try '], ['Try a tighter cut.']]);
+    expect(fixture.args).toContain('--strict-mcp-config');
+    expect(fixture.args.slice(fixture.args.indexOf('--tools'), fixture.args.indexOf('--tools') + 2)).toEqual(['--tools', '']);
+  });
+
+  it('surfaces a useful login error from the official CLI', async () => {
+    fixture.mode = 'auth-error';
+    await expect(invokeLocalChat('claude-code', [new HumanMessage('Shorten this')])).rejects.toThrow('claude auth login');
+  });
+
+  it('sends Antigravity a JSON prompt and streams only final-answer deltas', async () => {
+    fixture.mode = 'agy';
+    const onText = vi.fn();
+    const response = await invokeLocalChat('agy', [new HumanMessage('Shorten this')], { onText }, 'gemini-4-carbon', 'low');
+    expect(response.content).toBe('Try a tighter cut.');
+    expect(onText.mock.calls).toEqual([['Try '], ['Try a tighter cut.']]);
+    const settings = JSON.parse(fixture.args[fixture.args.indexOf('--settings') + 1]!);
+    expect(settings.permissions.deny).toEqual(expect.arrayContaining(['read_file(*)', 'command(*)', 'mcp(*)']));
+    expect(fixture.args.slice(-4)).toEqual(['--model', 'gemini-4-carbon', '--effort', 'low']);
+  });
+
+  it('shows Codex agent messages and waits for turn completion', async () => {
+    fixture.mode = 'codex';
+    const onText = vi.fn();
+    const response = await invokeLocalChat('codex', [new HumanMessage('Shorten this')], { onText }, 'gpt-6.2-sol', 'xhigh');
+    expect(response.content).toBe('Try a tighter cut.');
+    expect(onText.mock.calls).toEqual([['Try a tighter cut.']]);
+    expect(fixture.args).toEqual(expect.arrayContaining(['--ignore-user-config', '--ephemeral', 'read-only', 'shell_tool']));
+    expect(fixture.args.slice(-5)).toEqual(['--model', 'gpt-6.2-sol', '--config', 'model_reasoning_effort="xhigh"', '-']);
+  });
+
+  it('streams OpenCode text from an archived standalone run with tools denied', async () => {
+    fixture.mode = 'opencode';
+    const onText = vi.fn();
+    const response = await invokeLocalChat('opencode', [new HumanMessage('Shorten this')], { onText }, 'openai/gpt-6.2-sol', 'high');
+    expect(response.content).toBe('Try a tighter cut.');
+    expect(onText.mock.calls).toEqual([['Try a tighter cut.']]);
+    expect(fixture.args).toEqual(['run', '--standalone', '--archived', '--format', 'json', '--model', 'openai/gpt-6.2-sol#high']);
+  });
+});

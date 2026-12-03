@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import { LocalChatRuntimeSettings } from '../src/renderer/src/LocalChatRuntimeSettings';
+import { setLanguage } from '../src/renderer/src/i18n';
+
+it('starts provider installation and sign-in and refreshes when the user returns', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  setLanguage('en');
+  const request = vi.fn()
+    .mockResolvedValueOnce({ ok: true, value: 'not-installed' })
+    .mockResolvedValueOnce({ ok: true, value: 'sign-in-required' })
+    .mockResolvedValueOnce({ ok: true, value: 'unknown' })
+    .mockResolvedValueOnce({ ok: true, value: 'connected' });
+  vi.stubGlobal('videoTool', { localChatRuntime: request });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  async function click(text: string): Promise<void> {
+    const button = Array.from(host.querySelectorAll('button')).find(button => button.textContent === text);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+  }
+  try {
+    await act(async () => root.render(createElement(LocalChatRuntimeSettings, { runtime: 'codex', name: 'Codex CLI', visible: true })));
+    await click('Install CLI');
+    await click('Connect CLI');
+    expect(host.textContent).toContain('Complete sign-in');
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(host.textContent).toContain('Connected');
+    expect(request.mock.calls).toEqual([['codex', 'status'], ['codex', 'install'], ['codex', 'connect'], ['codex', 'status']]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

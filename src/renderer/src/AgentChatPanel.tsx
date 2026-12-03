@@ -62,8 +62,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     setApprovalMode,
     activity,
     modelReady,
-    useClaudeCode,
-    setUseClaudeCode,
+    localChatRuntime,
+    localChatModel,
+    setLocalChatRuntime,
     input,
     setInput,
     messages,
@@ -399,7 +400,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               emptyLabel={t(isMention ? (projectAssets.length === 0 ? 'No files in this project.' : 'No matching project files.') : 'No matching commands.')}
               onActive={setActiveIndex} onChoose={chooseSlashItem} />}
             <div className="agent-chat-prompt-card__toolbar">
-              {!useClaudeCode && <DropdownMenu>
+              {!localChatRuntime && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger"
                     disabled={isBusy || pendingApproval !== null} aria-label={t('Agent permissions')}>
@@ -424,7 +425,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               </DropdownMenu>}
               <div className="agent-chat-prompt-card__meta">
                 <AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings}
-                  useClaudeCode={useClaudeCode} onClaudeCodeChange={setUseClaudeCode} runtimeLocked={queueing} />
+                  localChatRuntime={localChatRuntime} localChatModel={localChatModel} onLocalChatRuntimeChange={setLocalChatRuntime} runtimeLocked={queueing} />
               </div>
               {queueing && canSend && !isCancelling && <Button type="button" size="sm" variant="ghost" onClick={() => sendMessageNow(messageToSend)}>{t('Send now')}</Button>}
               {(isBusy || pendingApproval !== null || isCancelling) && <Button type="button" size="sm" variant="destructive" disabled={isCancelling}

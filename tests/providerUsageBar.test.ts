@@ -43,5 +43,40 @@ it('never presents an unknown quota as zero percent and exposes a refresh action
   await act(async () => root.render(createElement(ProviderUsageBar)));
   expect(host.querySelector('meter')).toBeNull();
   expect(host.textContent).toContain('한도 확인 불가');
-  expect(host.querySelector('button')?.getAttribute('aria-label')).toBe('사용량 새로고침');
+  expect(host.querySelector('button[aria-label="사용량 새로고침"]')).not.toBeNull();
+});
+
+it('opens the usage panel, switches density and opens provider accounts', async () => {
+  setLanguage('en');
+  const manage = vi.fn();
+  bridge(async () => ({ ok: true, value: { codex: { state: 'available', windows: [{ usedPercent: 28, resetsAt: 1800000000000 }] }, recentRequests: {} } }));
+  await act(async () => root.render(createElement(ProviderUsageBar, { onManageAccounts: manage })));
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')?.click());
+  const panel = document.body.querySelector('#provider-usage-panel')!;
+  expect(panel.querySelector('meter')?.getAttribute('value')).toBe('28');
+  expect(panel.querySelector('time')).not.toBeNull();
+  const compact = [...panel.querySelectorAll('button')].find(button => button.textContent === 'Compact');
+  await act(async () => compact?.click());
+  expect(compact?.getAttribute('aria-pressed')).toBe('true');
+  expect(panel.querySelector('time')).toBeNull();
+  const accounts = [...panel.querySelectorAll('button')].find(button => button.textContent?.includes('Manage accounts'));
+  await act(async () => accounts?.click());
+  expect(manage).toHaveBeenCalledOnce();
+  expect(document.body.querySelector('#provider-usage-panel')).toBeNull();
+});
+
+it('opens detailed usage by clicking the CLI percentage in the status bar', async () => {
+  setLanguage('en');
+  state.connected = false;
+  bridge(async () => ({ ok: true, value: { codex: null,
+    cliQuotas: { agy: [{ label: 'Gemini · weekly', usedPercent: 28.4 }] },
+    recentRequests: { 'local-cli:claude-code': { totalTokens: 1200, reportedAt: Date.now() } }
+  } }));
+  await act(async () => root.render(createElement(ProviderUsageBar)));
+  const percentage = [...host.querySelectorAll('.provider-usage-bar__window span')].find(node => node.textContent === '28.4%') as HTMLElement;
+  await act(async () => percentage.click());
+  const panel = document.body.querySelector('#provider-usage-panel');
+  expect(panel?.textContent).toContain('Antigravity CLI');
+  expect(panel?.textContent).toContain('Claude Code');
+  expect(panel?.querySelector('meter')?.getAttribute('value')).toBe('28.4');
 });

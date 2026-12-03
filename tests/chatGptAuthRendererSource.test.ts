@@ -52,10 +52,11 @@ describe('unified OpenAI provider renderer contract', () => {
 
     expect(settings).toContain('isProviderLinked');
     expect(chatContext).toContain("selectedModel.openAiAuthMode ?? 'api-key'");
-    expect(chatContext).toContain('openAiAuthMode,');
+    expect(chatContext).toContain('openAiAuthMode: localModelId === null ? openAiAuthMode : undefined');
     // The picker's list rule lives in a pure, unit-tested module.
     expect(picker).toContain('buildAgentModelGroups');
     expect(picker).toContain('chatGptConnected: chatGptAuth.isConnected');
+    expect(picker).toContain("model.openAiAuthMode === 'chatgpt' ? t('ChatGPT sign-in for Codex') : t('API key')");
     expect(pickerModel).toContain('isOpenAiCodexModelKey');
     // An OpenAI group carried only by a sign-in says so, so an empty-looking
     // model list is never a mystery.

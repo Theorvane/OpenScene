@@ -22,7 +22,7 @@ describe('Edit Agent workspace wiring', () => {
     expect(context).toContain('sendMessage');
     expect(panel).not.toContain('agent-chat-panel__title');
     expect(panel).toContain('<AgentModelPicker reasoningEffort={reasoningEffort}');
-    expect(panel).toContain('onClaudeCodeChange={setUseClaudeCode}');
+    expect(panel).toContain('onLocalChatRuntimeChange={setLocalChatRuntime}');
     expect(panel).not.toContain('AgentChatSessionPicker');
     expect(sidebar).toContain('videoChatTabs={editTree(project, props.projects.filter(child => child.editVersion?.rootProjectId === project.id))}');
     expect(sidebar).toContain('onOpenVideoChat={props.onOpenVideoChat}');

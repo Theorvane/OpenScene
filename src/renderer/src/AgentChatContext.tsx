@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatToolActivity } from '../../shared/agentChat';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
-import { CLAUDE_CODE_CHAT_MODEL_ID, prepareProjectForAgentApproval, prepareProjectForAgentSend } from '../../shared/agentChat';
+import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AiDomainModelConfig } from '../../shared/aiDomainModels';
 import { isProviderConnected } from '../../shared/llmProviders';
@@ -38,8 +38,9 @@ interface AgentChatController {
   readonly hasConnectedProvider: boolean;
   /** True when the selected model's provider is usable: local, or cloud with a stored key. */
   readonly modelReady: boolean;
-  readonly useClaudeCode: boolean;
-  readonly setUseClaudeCode: (enabled: boolean) => void;
+  readonly localChatRuntime: LocalChatRuntime | null;
+  readonly localChatModel: LocalChatModel | null;
+  readonly setLocalChatRuntime: (runtime: LocalChatRuntime | null, model?: LocalChatModel) => void;
   /** Thinking effort chosen for the active model (undefined = provider default). */
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly setReasoningEffort: (effort: ReasoningEffort | undefined) => void;
@@ -93,7 +94,14 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const { providerConfig, credentialStatus } = useLlmModel();
   const { selectedModel: getSelectedDomainModel, hasConnectedProvider } = useAiDomainModel();
   const selectedModel = getSelectedDomainModel('edit-agent');
-  const [useClaudeCode, setUseClaudeCode] = useState(false);
+  const [{ runtime: localChatRuntime, model: localChatModel }, setLocalSelection] = useState<{
+    runtime: LocalChatRuntime | null; model: LocalChatModel | null;
+  }>({ runtime: null, model: null });
+  const setLocalChatRuntime = (runtime: LocalChatRuntime | null, model?: LocalChatModel): void => {
+    setLocalSelection({ runtime, model: runtime && model ? model : null });
+  };
+  const localModelId = localChatRuntime
+    ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : null;
   const conversationIdRef = useRef<string>(createConversationId());
 
   const projectId = activeProject?.projectId ?? null;
@@ -152,11 +160,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   // OpenAI has two connection methods: a stored API key, or ChatGPT sign-in for
   // Codex-family models. Either one makes the model runnable.
   const openAiAuthMode = selectedModel.openAiAuthMode ?? 'api-key';
-  const reasoningEffort = resolveReasoningEffort(reasoningEfforts, selectedModel);
+  const reasoningModel = localModelId ? { id: localModelId, efforts: localChatModel?.efforts } : selectedModel;
+  const reasoningEffort = resolveReasoningEffort(reasoningEfforts, reasoningModel);
 
   const setReasoningEffort = (effort: ReasoningEffort | undefined): void => {
     setReasoningEfforts((current) => {
-      const next = withReasoningEffort(current, selectedModel.id, effort);
+      const next = withReasoningEffort(current, reasoningModel.id, effort);
       if (next !== current) {
         try {
           window.localStorage.setItem(REASONING_EFFORT_STORAGE_KEY, serializeReasoningEfforts(next));
@@ -167,7 +176,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       return next;
     });
   };
-  const modelReady = useClaudeCode || (selectedModel.available && selectedModel.id.length > 0 &&
+  const modelReady = localModelId !== null || (selectedModel.available && selectedModel.id.length > 0 &&
     (openAiAuthMode === 'chatgpt' || isProviderConnected(selectedModel.providerId, credentialStatus)));
 
   const activeSessionKeyRef = useRef(sessionKey);
@@ -316,7 +325,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
     let unsubscribe: (() => void) | undefined;
     try {
-      if (!useClaudeCode && activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
+      if (localModelId === null && activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
         throw new Error('Save the open timeline before asking the agent to edit it.');
       }
       if (!isCurrent()) return;
@@ -325,13 +334,13 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         conversationId: conversationIdRef.current,
         text,
         approvalMode,
-        modelId: useClaudeCode ? CLAUDE_CODE_CHAT_MODEL_ID : selectedModel.id,
+        modelId: localModelId ?? selectedModel.id,
         interactionMode,
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
         activeProject: activeProject ?? undefined,
-        openAiAuthMode: useClaudeCode ? undefined : openAiAuthMode,
-        reasoningEffort: useClaudeCode ? undefined : reasoningEffort,
+        openAiAuthMode: localModelId === null ? openAiAuthMode : undefined,
+        reasoningEffort,
         restoredMessages: restoredSeedRef.current ?? undefined
       });
 
@@ -591,8 +600,9 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     hasConnectedProvider,
     isLocalModel,
     modelReady,
-    useClaudeCode,
-    setUseClaudeCode,
+    localChatRuntime,
+    localChatModel,
+    setLocalChatRuntime,
     reasoningEffort,
     setReasoningEffort,
     input,

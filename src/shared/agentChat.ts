@@ -3,6 +3,21 @@ import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
 
 export type AgentChatMessageRole = 'user' | 'assistant' | 'tool';
 export const CLAUDE_CODE_CHAT_MODEL_ID = 'local-cli:claude-code';
+export const AGY_CHAT_MODEL_ID = 'local-cli:agy';
+export const CODEX_CLI_CHAT_MODEL_ID = 'local-cli:codex';
+export type LocalChatRuntime = 'claude-code' | 'agy' | 'codex' | 'opencode';
+export const LOCAL_CHAT_MODEL_IDS: Readonly<Record<LocalChatRuntime, string>> = {
+  'claude-code': CLAUDE_CODE_CHAT_MODEL_ID, agy: AGY_CHAT_MODEL_ID, codex: CODEX_CLI_CHAT_MODEL_ID, opencode: 'local-cli:opencode'
+};
+export type LocalChatRuntimeAction = 'status' | 'install' | 'connect';
+export type LocalChatRuntimeStatus = 'not-installed' | 'sign-in-required' | 'connected' | 'unknown';
+export type LocalChatModelRuntime = LocalChatRuntime;
+export type LocalChatModel = { readonly id: string; readonly label: string; readonly efforts?: readonly string[]; readonly isDefault?: boolean };
+export const LOCAL_CHAT_MODEL_NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
+export const CLI_REASONING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export function localReasoningLevels(values: readonly unknown[]): string[] {
+  return CLI_REASONING_LEVELS.filter(level => values.includes(level));
+}
 
 export interface AgentChatDisplayMessage {
   readonly id: string;

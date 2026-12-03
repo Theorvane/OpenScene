@@ -434,7 +434,7 @@ export function App(): ReactElement {
             tabIndex={-1}
           >
             <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}
-              activeSectionId={settingsSectionId} onSectionChange={setSettingsSectionId}
+              activeSectionId={settingsSectionId} onSectionChange={setSettingsSectionId} visible={activePageId === 'settings'}
               onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')} />
           </section>
       </div>
