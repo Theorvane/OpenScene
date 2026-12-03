@@ -1,0 +1,81 @@
+// Run with Electron: npx electron scripts/verify-renderer-palette.cjs
+// Uses production CSS and representative selectors; does not open user projects.
+const { app, BrowserWindow } = require('electron');
+const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const styles = [
+  'src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css',
+  'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css',
+  'src/renderer/src/editor/videoCanvas.css', 'src/renderer/src/editor/editorWorkbench.css',
+  'src/renderer/src/editor/shorts/shortsReview.css',
+  'src/renderer/components/workspace/rea-video-analysis.css'
+];
+const checks = [
+  ['.desktop-sidebar', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
+  ['.settings-workspace__nav', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
+  ['.video-canvas', 'backgroundColor', 'var(--os-ui-canvas)'],
+  ['.video-node', 'backgroundColor', 'var(--os-ui-surface)'],
+  ['.rea-analysis select', 'backgroundColor', 'var(--os-ui-surface)'],
+  ['.rea-analysis select', 'color', 'var(--os-ui-fg)'],
+  ['.export-panel__frame', 'color', 'var(--os-ui-fg-muted)'],
+  ['.text-style-presets button', 'backgroundColor', 'var(--os-ui-media-surface)'],
+  ['.text-style-presets small', 'color', 'var(--os-ui-media-fg)'],
+  ['.shorts-crop-viewport', 'backgroundColor', 'var(--os-ui-media-surface)'],
+  ['.os-ui-dialog__content', 'backgroundColor', 'var(--os-ui-surface)'],
+  ['.os-ui-dropdown__content', 'backgroundColor', 'var(--os-ui-surface-elevated)'],
+  ['.workbench-menu__popover', 'boxShadow', 'var(--shadow-panel)'],
+  ['#navigation', 'backgroundColor', 'var(--os-ui-nav-selected)'],
+  ['#project', 'backgroundColor', 'color-mix(in srgb, var(--primary) 10%, var(--card))'],
+  ['#asset', 'backgroundColor', 'color-mix(in srgb, var(--primary) 8%, transparent)']
+];
+let directory;
+app.whenReady().then(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'openscene-palette-'));
+  const html = `<html><head>${styles.map(file => `<link rel="stylesheet" href="${pathToFileURL(resolve(file)).href}">`).join('')}</head><body>
+    <aside class="desktop-sidebar"></aside><nav class="settings-workspace__nav"></nav>
+    <section class="video-canvas"><div class="video-node"></div></section>
+    <section class="rea-analysis"><select><option>Model</option></select></section>
+    <label class="export-panel__frame">Export frame</label>
+    <div class="text-style-presets"><button><small>Preset</small></button></div>
+    <div class="shorts-crop-viewport"></div><div class="os-ui-dialog__content"></div>
+    <div class="os-ui-dropdown__content"></div><div class="workbench-menu__popover"></div>
+    <button id="navigation" class="os-ui-button os-ui-button--navigation" aria-pressed="true">Canvas</button>
+    <button id="project" class="projects-home__project projects-home__project--active">Project</button>
+    <button id="asset" class="asset-tile asset-tile--selected">Asset</button>
+    <div id="reference"></div></body></html>`;
+  const path = join(directory, 'palette.html'); writeFileSync(path, html);
+  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  await window.loadFile(path);
+  window.webContents.debugger.attach('1.3');
+  await window.webContents.debugger.sendCommand('DOM.enable');
+  await window.webContents.debugger.sendCommand('CSS.enable');
+  let count = 0;
+  for (const platform of ['win32', 'darwin', 'linux']) for (const mode of ['light', 'dark']) for (const preset of ['dark-zinc', 'daylight-glass', 'midnight-neon', 'obsidian-pro']) {
+    await window.webContents.executeJavaScript(`Object.assign(document.documentElement.dataset, ${JSON.stringify({ platform, theme: mode, preset })}); document.documentElement.style.colorScheme=${JSON.stringify(mode)};`);
+    for (const state of ['normal', 'hover', 'active']) {
+      const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
+      for (const selector of ['#navigation', '#project', '#asset']) {
+        const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
+        await window.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: state === 'normal' ? [] : [state] });
+      }
+      const failures = await window.webContents.executeJavaScript(`(()=>{
+        document.getAnimations().forEach(animation=>animation.finish());
+        const reference=document.querySelector('#reference');
+        return ${JSON.stringify(checks)}.flatMap(([selector,property,value])=>{
+          reference.style[property]=value;
+          const expected=getComputedStyle(reference)[property];
+          const actual=getComputedStyle(document.querySelector(selector))[property];
+          return actual===expected?[]:[{selector,property,actual,expected}];
+        });
+      })()`);
+      if (failures.length) throw new Error(JSON.stringify({ platform, mode, preset, state, failures }));
+      count += checks.length;
+    }
+  }
+  console.log(`Palette verification passed: ${count} computed-color checks across 3 platform styles, 4 presets, 2 modes and normal/hover/active states.`);
+  rmSync(directory, { recursive: true, force: true }); directory = undefined;
+  app.exit(0);
+}).catch(error => { if (directory) rmSync(directory, { recursive: true, force: true }); console.error(error); app.exit(1); });
+app.on('will-quit', () => { if (directory) rmSync(directory, { recursive: true, force: true }); });

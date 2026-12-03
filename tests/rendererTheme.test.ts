@@ -423,3 +423,22 @@ it('keeps Command Desk dark foreground and inset surfaces from inheriting the li
   expect(getContrastRatio(value('--foreground'), value('--card'))).toBeGreaterThanOrEqual(4.5);
   expect(value('--surface-inset')).toBe('#1d1a16');
 });
+
+it('keeps active editor, analysis, project and export chrome on shared theme roles', () => {
+  expect(rendererStyles).not.toContain('--text-muted, #9aa0aa');
+  expect(rendererStyles).not.toContain('background: #253044');
+  expect(rendererStyles).not.toContain('--workspace-accent: #');
+  expect(desktopNavigationStyles).toContain('background: var(--os-ui-sidebar-surface)');
+  const analysis = readFileSync(new URL('../src/renderer/components/workspace/rea-video-analysis.css', import.meta.url), 'utf8');
+  expect(analysis).not.toContain('--os-text-primary');
+  expect(analysis).toContain('var(--os-ui-fg)');
+  const shortsExport = readFileSync(new URL('../src/renderer/src/editor/shorts/ShortsBatchExportPanel.tsx', import.meta.url), 'utf8');
+  expect(shortsExport).not.toContain('--danger, #ef4444');
+  expect(shortsExport).toContain('var(--os-ui-danger)');
+});
+
+it('preserves selected navigation and project colors during pointer feedback', () => {
+  const primitives = readFileSync(new URL('../src/renderer/styles/ui-primitives.css', import.meta.url), 'utf8');
+  expect(primitives).toContain('[aria-pressed="true"]):is(:hover, :active)');
+  expect(rendererStyles).toContain('.projects-home__project.projects-home__project--active:is(:hover, :focus-visible)');
+});

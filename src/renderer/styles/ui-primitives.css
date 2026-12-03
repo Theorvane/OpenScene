@@ -92,6 +92,13 @@
 }
 
 
+.os-ui-button--navigation:is([aria-current]:not([aria-current="false"]), [aria-pressed="true"]):is(:hover, :active):not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--os-ui-nav-selected);
+  color: var(--os-ui-fg);
+  border-color: transparent;
+}
+
+
 .os-ui-button--primary {
   background-color: var(--os-ui-cta-bg);
   color: var(--os-ui-cta-fg);

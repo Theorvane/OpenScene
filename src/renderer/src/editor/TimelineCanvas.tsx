@@ -1160,7 +1160,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     outlineOffset: dragOverTrackId === track.id ? '-1.5px' : undefined,
                     background: dragOverTrackId === track.id ? 'color-mix(in srgb, var(--primary) 7%, var(--surface-inset))' : undefined,
                     backgroundImage: lockedTracks[track.id]
-                      ? 'repeating-linear-gradient(45deg, rgba(0,0,0,0.08) 0px, rgba(0,0,0,0.08) 6px, transparent 6px, transparent 12px)'
+                      ? 'repeating-linear-gradient(45deg, var(--os-ui-pattern-line) 0px, var(--os-ui-pattern-line) 6px, transparent 6px, transparent 12px)'
                       : undefined,
                     cursor: lockedTracks[track.id] ? 'not-allowed' : activeTool === 'razor' ? 'crosshair' : 'default',
                     position: 'relative'

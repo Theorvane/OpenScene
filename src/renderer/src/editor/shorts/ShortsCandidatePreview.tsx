@@ -282,11 +282,11 @@ export function ShortsCandidatePreview({
         onKeyDown={handleViewportKeyDown}
       >
         {candidate === null && resultProject === null ? (
-          <p className="shorts-muted" style={{ padding: 16, textAlign: 'center', color: '#cbd5e1' }}>
+          <p className="shorts-muted" style={{ padding: 16, textAlign: 'center', color: 'var(--os-ui-media-fg)' }}>
             후보 카드를 선택하면 9:16 캔버스(Contain · 얼굴추적 미포함) 미리보기가 표시됩니다.
           </p>
         ) : playbackUrl === null ? (
-          <p className="shorts-muted" style={{ padding: 16, textAlign: 'center', color: '#cbd5e1' }}>
+          <p className="shorts-muted" style={{ padding: 16, textAlign: 'center', color: 'var(--os-ui-media-fg)' }}>
             로컬 영상 프리뷰를 불러오는 중…
           </p>
         ) : (

@@ -260,7 +260,7 @@
   max-height: 100%;
   max-width: 100%;
   min-height: 220px;
-  background: #000;
+  background: var(--os-ui-media-surface);
   border: 2px solid var(--border-strong, var(--border));
   border-radius: 10px;
   overflow: hidden;

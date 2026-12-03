@@ -50,6 +50,7 @@
 
   --os-ui-media-surface: #08090b;
   --os-ui-media-fg: #b7bdc9;
+  --os-ui-pattern-line: color-mix(in srgb, var(--foreground) 8%, transparent);
 
   /* Foreground hierarchy */
   --os-ui-fg: var(--foreground);
