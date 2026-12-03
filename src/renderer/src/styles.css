@@ -2802,7 +2802,7 @@ button {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1);
   padding: var(--space-1);
-  background: var(--surface-inset);
+  background: var(--os-ui-sidebar-surface);
 }
 
 .editor-tool-tab {
@@ -2817,18 +2817,24 @@ button {
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
-  color: var(--text-weak);
+  color: var(--os-ui-fg-muted);
   cursor: pointer;
   font-size: 10px;
 }
 
-.editor-tool-tab:hover,
-.editor-tool-tab--active {
-  background: var(--surface-control-selected);
-  color: var(--color-primary);
+.editor-tool-rail .editor-tool-tab:hover {
+  background: var(--os-ui-hover);
+  color: var(--os-ui-fg);
 }
 
-.editor-tool-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.editor-tool-rail .editor-tool-tab--active,
+.editor-tool-rail .editor-tool-tab--active:is(:hover, :active) {
+  background: var(--os-ui-nav-selected);
+  color: var(--os-ui-fg);
+  font-weight: 600;
+}
+
+.editor-tool-tab:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
 
 .editor-tool-panel { min-width: 0; min-height: 0; overflow: hidden; }
 .editor-tool-panel > * { height: 100%; }

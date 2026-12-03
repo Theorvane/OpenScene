@@ -27,6 +27,9 @@ const checks = [
   ['.os-ui-dropdown__content', 'backgroundColor', 'var(--os-ui-surface-elevated)'],
   ['.workbench-menu__popover', 'boxShadow', 'var(--shadow-panel)'],
   ['#navigation', 'backgroundColor', 'var(--os-ui-nav-selected)'],
+  ['#resource-tab', 'backgroundColor', 'var(--os-ui-nav-selected)'],
+  ['#resource-tab', 'color', 'var(--os-ui-fg)'],
+  ['.editor-tool-rail', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
   ['#project', 'backgroundColor', 'color-mix(in srgb, var(--primary) 10%, var(--card))'],
   ['#asset', 'backgroundColor', 'color-mix(in srgb, var(--primary) 8%, transparent)']
 ];
@@ -42,6 +45,7 @@ app.whenReady().then(async () => {
     <div class="shorts-crop-viewport"></div><div class="os-ui-dialog__content"></div>
     <div class="os-ui-dropdown__content"></div><div class="workbench-menu__popover"></div>
     <button id="navigation" class="os-ui-button os-ui-button--navigation" aria-pressed="true">Canvas</button>
+    <div class="editor-tool-rail"><button id="resource-tab" class="editor-tool-tab editor-tool-tab--active" role="tab" aria-selected="true">Files</button></div>
     <button id="project" class="projects-home__project projects-home__project--active">Project</button>
     <button id="asset" class="asset-tile asset-tile--selected">Asset</button>
     <div id="reference"></div></body></html>`;
@@ -56,7 +60,7 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(`Object.assign(document.documentElement.dataset, ${JSON.stringify({ platform, theme: mode, preset })}); document.documentElement.style.colorScheme=${JSON.stringify(mode)};`);
     for (const state of ['normal', 'hover', 'active']) {
       const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
-      for (const selector of ['#navigation', '#project', '#asset']) {
+      for (const selector of ['#navigation', '#resource-tab', '#project', '#asset']) {
         const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
         await window.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: state === 'normal' ? [] : [state] });
       }
