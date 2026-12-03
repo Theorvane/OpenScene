@@ -31,3 +31,13 @@ Windows still uses taskkill /PID /T /F for tracked trees. The parent-exited POSI
 At 4d6a64a, fresh local macOS typecheck, build and 1547 tests passed (4 skipped). All Windows/macOS/Linux desktop matrix jobs passed: https://github.com/Theorvane/OpenScene/actions/runs/47147753717 . This supersedes the prior Windows symlink/license failures for the hosted CI environment; ordinary Windows developer symlink permissions remain environment-dependent. Original 107 targeted Windows passes are owner-supplied evidence, not independently repeated as that exact subset.
 
 Read-only status succeeded for local codex-cli 0.173.0, Claude Code 2.1.334 and Antigravity 1.5.22. Desktop GUI, installer/login flows, paid model responses, distribution packages and native Windows/Linux CLI auth were not exercised.
+
+A retained Windows Job Object must own the process before it can create descendants. Node child_process exposes neither job assignment nor suspended creation, so attaching a PowerShell/CIM PID watcher after spawn still races process creation and PID reuse. A safe implementation needs a native launch supervisor (CreateProcess suspended, AssignProcessToJobObject, kill-on-close, then resume), pipe/exit forwarding, packaged binaries for Windows x64/ARM64, nested-job/error handling and native offline CI fixtures. This is a separate ownership design, not a safe taskkill argument change. Existing Windows behavior is retained and exited PIDs are never passed to taskkill by the correction.
+
+Scope options: keep this PR blocked while adding that supervisor with Windows validation, or defer the new Windows CLI surfaces behind a clear unavailable state and track the supervisor separately. Changing shared installer ownership also affects pre-existing FFmpeg/transcription installation and must not silently disable those flows.
+
+Windows ownership references:
+
+- https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
+- https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject
+- https://nodejs.org/api/child_process.html

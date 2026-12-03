@@ -42,7 +42,9 @@ export class LocalProcessRegistry {
       if (pid === undefined) return entry.closed;
       // An exited leader may leave descendants holding its pipes open. Its
       // detached POSIX group still belongs to this tracked launch.
-      if (!tree && (child.exitCode !== null || child.signalCode !== null)) return entry.closed;
+      // Windows has no retained tree handle here. Never taskkill an exited
+      // PID: it can be reused by an unrelated process. A job supervisor is needed.
+      if ((!tree || process.platform === 'win32') && (child.exitCode !== null || child.signalCode !== null)) return entry.closed;
       if (tree && process.platform === 'win32') {
         const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
         await new Promise<void>(resolve => {
