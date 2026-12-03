@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import { parseThemePreference, resolveThemeMode, toggleThemeMode } from '../src/renderer/src/theme';
 
-const rendererStyles = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8');
+const paletteStyles = readFileSync(new URL('../src/renderer/styles/theme-palettes.css', import.meta.url), 'utf8');
+const roleStyles = readFileSync(new URL('../src/renderer/styles/design-roles.css', import.meta.url), 'utf8');
+const rendererStyles = paletteStyles + '\n' + roleStyles + '\n' + readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8');
 const desktopNavigationStyles = readFileSync(new URL('../src/renderer/src/desktopNavigation.css', import.meta.url), 'utf8');
 const uiTokens = readFileSync(new URL('../src/renderer/styles/ui-tokens.css', import.meta.url), 'utf8');
 const appShellSource = readFileSync(new URL('../src/renderer/src/AppShell.tsx', import.meta.url), 'utf8');
@@ -14,11 +16,7 @@ const minimumExpressiveColorChroma = 24;
 const minimumDistinctSemanticColorDistance = 64;
 const minimumDistinctSurfaceColorDistance = 80;
 const commandDeskPresetTokens = [
-  '--background: #f4efe5;',
-  '--foreground: #1f2933;',
-  '--card: #fdfaf2;',
-  '--primary: #9a4f1f;',
-  '--accent: #047d8a;'
+  '--background: #f7f3ec;', '--foreground: #302b24;', '--card: #fffdf9;', '--primary: #5c4931;'
 ] as const;
 
 const commandDeskSurfaceSelectors = [
@@ -100,7 +98,8 @@ function getThemeTokenBlock(mode: ThemeMode): string {
 }
 
 function getThemeCustomPropertyValue(mode: ThemeMode, name: string): string {
-  const declaration = new RegExp(`^\\s*${name}:\\s*([^;]+);`, 'm').exec(getThemeTokenBlock(mode));
+  const pattern = new RegExp(`^\\s*${name}:\\s*([^;]+);`, 'm');
+  const declaration = pattern.exec(getThemeTokenBlock(mode)) ?? pattern.exec(roleStyles);
 
   if (declaration?.[1] === undefined) {
     throw new Error(`${name} declaration was not found in ${mode} theme.`);
@@ -111,6 +110,8 @@ function getThemeCustomPropertyValue(mode: ThemeMode, name: string): string {
 
 function getThemeHexCustomProperty(mode: ThemeMode, name: string): string {
   const value = getThemeCustomPropertyValue(mode, name);
+  const reference = /^var\((--[a-z0-9-]+)\)$/.exec(value)?.[1];
+  if (reference) return getThemeHexCustomProperty(mode, reference);
   const hexValue = /^#[0-9a-fA-F]{6}$/.exec(value)?.[0];
 
   if (hexValue === undefined) {
@@ -239,20 +240,16 @@ describe('renderer theme contract', () => {
     expect(contrastRatio).toBeGreaterThanOrEqual(minimumNormalTextContrast);
   });
 
-  it.each(themeModes)('Given %s theme semantic action tokens, When primary is inspected, Then it is not grayscale', (mode) => {
+  it.each(themeModes)('Given %s theme semantic action tokens, When primary is inspected, Then it uses the restrained Orca neutral action hierarchy', (mode) => {
     const primary = getThemeHexCustomProperty(mode, '--primary');
 
-    expect(getColorChroma(primary)).toBeGreaterThanOrEqual(minimumExpressiveColorChroma);
+    expect(getColorChroma(primary)).toBeLessThan(minimumExpressiveColorChroma);
   });
 
-  it.each(themeModes)('Given %s theme semantic accent tokens, When accent is inspected, Then it is a distinct cool accent', (mode) => {
+  it.each(themeModes)('keeps %s selection backgrounds quiet and their labels readable', mode => {
     const accent = getThemeHexCustomProperty(mode, '--accent');
-    const primary = getThemeHexCustomProperty(mode, '--primary');
-    const { blue, green, red } = parseHexColor(accent);
-
-    expect(green).toBeGreaterThan(red);
-    expect(blue).toBeGreaterThan(red);
-    expect(getRgbDistance(accent, primary)).toBeGreaterThanOrEqual(minimumDistinctSemanticColorDistance);
+    expect(getContrastRatio(getThemeHexCustomProperty(mode, '--foreground'), accent)).toBeGreaterThanOrEqual(minimumNormalTextContrast);
+    expect(getRgbDistance(accent, getThemeHexCustomProperty(mode, '--card'))).toBeLessThan(minimumDistinctSemanticColorDistance);
   });
 
   it.each(themeModes)('Given %s theme primary foreground tokens, When contrast is computed, Then it meets WCAG AA normal text contrast', (mode) => {
@@ -306,7 +303,7 @@ describe('renderer theme contract', () => {
   });
 
   it('Given Issue #63 reference design language, When the default light preset is checked, Then it keeps the warm command desk identity', () => {
-    const daylightPresetBlock = /:root\[data-preset="daylight-glass"\]\[data-theme="light"\],\s*:root\[data-preset="daylight-glass"\]\s*\{([\s\S]*?)\}/.exec(
+    const daylightPresetBlock = /:root\[data-preset="daylight-glass"\]\[data-theme="light"\]\s*\{([\s\S]*?)\}/.exec(
       rendererStyles
     )?.[1];
 
@@ -343,7 +340,7 @@ describe('renderer theme contract', () => {
     }
 
     expect(getThemeCustomPropertyValue('light', '--shadow-panel')).not.toBe(getThemeCustomPropertyValue('dark', '--shadow-panel'));
-    expect(getThemeCustomPropertyValue('light', '--surface-control')).not.toBe(getThemeCustomPropertyValue('dark', '--surface-control'));
+    expect(getResolvedThemeHexCustomProperty('light', '--surface-control')).not.toBe(getResolvedThemeHexCustomProperty('dark', '--surface-control'));
   });
 
   it('Given Issue #84 slim titlebar, When theme controls are checked, Then they live only in Settings Appearance', () => {
@@ -421,7 +418,7 @@ it('keeps Command Desk dark foreground and inset surfaces from inheriting the li
   const block = /:root\[data-preset="daylight-glass"\]\[data-theme="dark"\]\s*\{([^}]+)\}/s.exec(rendererStyles)?.[1] ?? '';
   const value = (name: string) => new RegExp(`${name}: (#[a-f0-9]+);`).exec(block)?.[1] ?? '';
   expect(getContrastRatio(value('--foreground'), value('--card'))).toBeGreaterThanOrEqual(4.5);
-  expect(value('--surface-inset')).toBe('#1d1a16');
+  expect(getRelativeLuminance(value('--canvas'))).toBeLessThan(getRelativeLuminance(value('--card')));
 });
 
 it('keeps active editor, analysis, project and export chrome on shared theme roles', () => {

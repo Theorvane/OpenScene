@@ -740,6 +740,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await clickButton('Send Edit Agent prompt', chat);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(chat.querySelector('[data-testid="agent-chat-shorts-card"]')?.textContent).toContain('상단 편집 탭');
+    expect(chat.querySelector('[data-testid="agent-chat-shorts-card"]')?.getAttribute('data-stage')).toBe('completed');
     expect(chat.querySelector('[data-testid="agent-chat-shorts-card"] button')).toBeNull();
     expect(container.querySelector('.desktop-shell__title')?.textContent).toContain('Project A');
     await clickButton('쇼츠 1', tabs);

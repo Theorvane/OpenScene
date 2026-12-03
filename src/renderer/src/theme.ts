@@ -1,3 +1,5 @@
+import palettes from '../styles/theme-palettes.json';
+
 export const THEME_STORAGE_KEY = 'window-loom-theme';
 export const THEME_PRESET_STORAGE_KEY = 'window-loom-theme-preset';
 
@@ -19,60 +21,12 @@ export interface ThemePreset {
   readonly dark: ThemePresetVariant;
 }
 
-export const THEME_PRESETS: readonly ThemePreset[] = [
-  {
-    id: 'dark-zinc',
-    label: 'Dark Zinc',
-    description: 'Minimalist neutral zinc studio',
-    light: {
-      accentColor: '#4f46e5',
-      bgPreview: '#f8f8f8'
-    },
-    dark: {
-      accentColor: '#818cf8',
-      bgPreview: '#101010'
-    }
-  },
-  {
-    id: 'daylight-glass',
-    label: 'Command Desk',
-    description: 'Warm glass studio command desk',
-    light: {
-      accentColor: '#9a4f1f',
-      bgPreview: '#f4efe5'
-    },
-    dark: {
-      accentColor: '#d97706',
-      bgPreview: '#141210'
-    }
-  },
-  {
-    id: 'midnight-neon',
-    label: 'Midnight Neon',
-    description: 'Cyberpunk neon glow studio',
-    light: {
-      accentColor: '#7c3aed',
-      bgPreview: '#f5f3ff'
-    },
-    dark: {
-      accentColor: '#818cf8',
-      bgPreview: '#08090d'
-    }
-  },
-  {
-    id: 'obsidian-pro',
-    label: 'Graphite Pro',
-    description: 'Unified graphite workbench with blue controls',
-    light: {
-      accentColor: '#4e52ad',
-      bgPreview: '#eef0f3'
-    },
-    dark: {
-      accentColor: '#aeaef5',
-      bgPreview: '#191c22'
-    }
-  }
-] as const;
+export const THEME_PRESETS: readonly ThemePreset[] = (['dark-zinc', 'daylight-glass', 'midnight-neon', 'obsidian-pro'] as const).map(id => {
+  const preset = palettes.presets[id];
+  return { id, label: preset.label, description: preset.description,
+    light: { accentColor: preset.light.primary, bgPreview: preset.light.background },
+    dark: { accentColor: preset.dark.primary, bgPreview: preset.dark.background } };
+});
 
 export function parseThemePreference(storedTheme: string | null | undefined): ThemePreference {
   switch (storedTheme) {

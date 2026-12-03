@@ -1,24 +1,29 @@
 // Run with Electron: npx electron scripts/verify-renderer-palette.cjs
 // Uses production CSS and representative selectors; does not open user projects.
 const { app, BrowserWindow } = require('electron');
-const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, writeFileSync, rmSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const styles = [
+let styles = [
   'src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css',
+  'src/renderer/styles/theme-palettes.css', 'src/renderer/styles/design-roles.css',
   'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css',
   'src/renderer/src/editor/videoCanvas.css', 'src/renderer/src/editor/editorWorkbench.css',
   'src/renderer/src/editor/shorts/shortsReview.css',
   'src/renderer/components/workspace/rea-video-analysis.css'
 ];
+if (process.argv.includes('--built')) {
+  const { readdirSync } = require('node:fs');
+  styles = readdirSync('out/renderer/assets').filter(file => file.endsWith('.css')).map(file => `out/renderer/assets/${file}`);
+  if (!styles.length) throw new Error('Build renderer before --built verification');
+}
 const checks = [
   ['.desktop-sidebar', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
   ['.settings-workspace__nav', 'backgroundColor', 'var(--os-ui-sidebar-surface)'],
   ['.video-canvas', 'backgroundColor', 'var(--os-ui-canvas)'],
   ['.video-node', 'backgroundColor', 'var(--os-ui-surface)'],
-  ['.rea-analysis select', 'backgroundColor', 'var(--os-ui-surface)'],
-  ['.rea-analysis select', 'color', 'var(--os-ui-fg)'],
+  ...(!process.argv.includes('--built') ? [['.rea-analysis select', 'backgroundColor', 'var(--os-ui-surface)'], ['.rea-analysis select', 'color', 'var(--os-ui-fg)']] : []),
   ['.export-panel__frame', 'color', 'var(--os-ui-fg-muted)'],
   ['.text-style-presets button', 'backgroundColor', 'var(--os-ui-media-surface)'],
   ['.text-style-presets small', 'color', 'var(--os-ui-media-fg)'],
@@ -33,7 +38,14 @@ const checks = [
   ['#project', 'backgroundColor', 'color-mix(in srgb, var(--primary) 10%, var(--card))'],
   ['#asset', 'backgroundColor', 'color-mix(in srgb, var(--primary) 8%, transparent)'],
   ['#asset', 'borderTopColor', 'var(--os-ui-border-strong)'],
-  ['#asset-row', 'borderTopColor', 'var(--os-ui-border-strong)']
+  ['#asset-row', 'borderTopColor', 'var(--os-ui-border-strong)'],
+  ['#app-chrome', 'backgroundColor', 'var(--chrome)'],
+  ['#app-tab', 'backgroundColor', 'var(--tab-active)'],
+  ['#app-prompt', 'backgroundColor', 'var(--chat-composer-surface)'],
+  ['#app-text', 'color', 'var(--chat-foreground)'],
+  ['#app-code', 'backgroundColor', 'var(--chat-code-surface)'],
+  ['#app-input', 'backgroundColor', 'var(--input)'],
+  ['#app-heading', 'fontSize', 'var(--type-title)']
 ];
 let directory;
 app.whenReady().then(async () => {
@@ -51,10 +63,15 @@ app.whenReady().then(async () => {
     <button id="project" class="projects-home__project projects-home__project--active">Project</button>
     <button id="asset" class="asset-tile asset-tile--selected">Asset</button>
     <button id="asset-row" class="asset-row asset-row--selected">Asset row</button>
+    <div class="desktop-shell"><header id="app-chrome" class="desktop-shell__chrome"><div id="app-tab" class="edit-version-tabs__tab" data-active="true"><button class="os-ui-button os-ui-button--navigation edit-version-tabs__select" aria-pressed="true">편집 1</button></div></header>
+    <h2 id="app-heading">자연어로 영상 편집</h2><article class="agent-chat-message agent-chat-message--assistant"><p id="app-text" class="agent-chat-message__text">영상의 시작 부분을 다듬어줘.</p><pre id="app-code" class="agent-chat-message__pre">00:03.240</pre></article>
+    <div class="agent-chat-prompt-card" id="app-prompt"><input class="os-ui-input" id="app-input" placeholder="원하는 편집을 입력하세요"></div></div>
+    <span id="authored-caption" class="preview-title" style="font-family: UserSubtitle; font-size: 64px; color: white">Authored caption</span>
     <div id="reference"></div></body></html>`;
   const path = join(directory, 'palette.html'); writeFileSync(path, html);
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   await window.loadFile(path);
+  await window.webContents.executeJavaScript(`document.fonts.load('500 14px Geist')`);
   window.webContents.debugger.attach('1.3');
   await window.webContents.debugger.sendCommand('DOM.enable');
   await window.webContents.debugger.sendCommand('CSS.enable');
@@ -77,11 +94,14 @@ app.whenReady().then(async () => {
           return actual===expected?[]:[{selector,property,actual,expected}];
         });
       })()`);
+      const contract = await window.webContents.executeJavaScript(readFileSync(resolve('scripts/renderer-theme-contract.js'), 'utf8'));
+      failures.push(...contract.failures);
+      count += contract.checks;
       if (failures.length) throw new Error(JSON.stringify({ platform, mode, preset, state, failures }));
       count += checks.length;
     }
   }
-  console.log(`Palette verification passed: ${count} computed-color checks across 3 platform styles, 4 presets, 2 modes and normal/hover/active states.`);
+  console.log(`Palette verification passed: ${count} color, typography, font, role and contrast checks across 3 platform styles, 4 presets, 2 modes and normal/hover/active states.`);
   rmSync(directory, { recursive: true, force: true }); directory = undefined;
   app.exit(0);
 }).catch(error => { if (directory) rmSync(directory, { recursive: true, force: true }); console.error(error); app.exit(1); });

@@ -121,27 +121,37 @@ export function AgentChatMessageView({
       <>
         {details}
         {shortsCards.map((card) => (
-          <section
+          <article
             key={`${card.sourceProjectId}:${card.jobId}`}
             className="status-card agent-chat-shorts-card"
             data-testid="agent-chat-shorts-card"
+            data-stage={card.stage}
             data-shorts-job-id={card.jobId}
             data-source-project-id={card.sourceProjectId}
             aria-label={t('요청한 쇼츠 작업 {id}', { id: card.jobId })}
           >
-            <p>
-              <strong>{t("요청한 쇼츠 작업")}</strong> · {card.stageLabel}
-              {card.candidateCount > 0 ? ` · ${t('후보 {count}개', { count: card.candidateCount })}` : ''}
-              {card.resultCount > 0 ? ` · ${t('결과 {count}개', { count: card.resultCount })}` : ''}
-            </p>
+            <header className="agent-chat-shorts-card__header">
+              <span className="agent-chat-shorts-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={card.stage === 'completed' ? 'm5 12 4 4L19 6' : card.stage === 'failed' ? 'm6 6 12 12M18 6 6 18' : card.stage === 'partial' ? 'M12 3 2 21h20L12 3ZM12 9v4m0 4h.01' : 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2'} />
+                </svg>
+              </span>
+              <h3>{t("요청한 쇼츠 작업")}</h3>
+              <span className="agent-chat-shorts-card__stage">{card.stageLabel}</span>
+            </header>
+            <div className="agent-chat-shorts-card__meta">
+              {card.candidateCount > 0 && <span>{t('후보 {count}개', { count: card.candidateCount })}</span>}
+              {card.resultCount > 0 && <span>{t('결과 {count}개', { count: card.resultCount })}</span>}
+            </div>
             {card.editTabs && card.resultCount > 0 && <p>{t("생성된 쇼츠는 상단 편집 탭에서 열 수 있습니다.")}</p>}
             {!card.editTabs && resolvedOpenShortsReview && (
-              <button
+              <footer className="agent-chat-shorts-card__actions"><button
+                className="os-ui-button os-ui-button--ghost os-ui-button--sm"
                 type="button"
                 onClick={() => resolvedOpenShortsReview(card.sourceProjectId, card.jobId)}
-              >{t("요청한 쇼츠 검토 열기")}</button>
+              >{t("요청한 쇼츠 검토 열기")}</button></footer>
             )}
-          </section>
+          </article>
         ))}
       </>
     );

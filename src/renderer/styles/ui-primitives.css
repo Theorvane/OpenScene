@@ -205,7 +205,7 @@
   min-width: 0;
   border-radius: var(--os-ui-radius-sm);
   border: 1px solid var(--os-ui-border-strong);
-  background-color: var(--os-ui-bg);
+  background-color: var(--input);
   color: var(--os-ui-fg);
   font-family: var(--os-font-sans);
   font-size: var(--os-font-size-body);
