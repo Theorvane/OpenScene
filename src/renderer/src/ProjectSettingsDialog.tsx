@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactElement } from '
 
 import type { LocalProjectSnapshot, LocalProjectSummary } from '../../shared/timelineTypes';
 import { formatTimestamp } from './format';
-import { Button } from './ui';
+import { Button, Input } from '../components/ui';
 
 type ProjectSettingsDialogProps = {
   readonly project: LocalProjectSnapshot;
@@ -57,7 +57,7 @@ export function ProjectSettingsDialog({ project, summary, isBusy, onRename, onRe
         <form className="project-settings__section" onSubmit={(event) => void submitRename(event)}>
           <label className="project-settings__field">
             <span className="project-settings__label">Name</span>
-            <input
+            <Input
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -89,7 +89,7 @@ export function ProjectSettingsDialog({ project, summary, isBusy, onRename, onRe
           </div>
           {confirmingRemove ? (
             <div className="project-settings__confirm">
-              <Button variant="stop" disabled={isBusy} onClick={() => void onRemove()}>
+              <Button variant="destructive" disabled={isBusy} onClick={() => void onRemove()}>
                 {isExternal ? 'Remove' : 'Delete'}
               </Button>
               <Button variant="ghost" disabled={isBusy} onClick={() => setConfirmingRemove(false)}>Cancel</Button>
