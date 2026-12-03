@@ -106,7 +106,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
             </svg>
           </Button>
         )}
-        <Button variant="navigation" size="icon" className="desktop-icon-button desktop-shell__settings"
+        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-shell__settings"
           aria-label={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
           aria-pressed={activePage.id === 'settings'}
           title={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
