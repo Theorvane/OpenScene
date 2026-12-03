@@ -51,11 +51,11 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: 'Midnight Neon',
     description: 'Cyberpunk neon glow studio',
     light: {
-      accentColor: '#c026d3',
+      accentColor: '#7c3aed',
       bgPreview: '#f5f3ff'
     },
     dark: {
-      accentColor: '#f439a0',
+      accentColor: '#818cf8',
       bgPreview: '#08090d'
     }
   },

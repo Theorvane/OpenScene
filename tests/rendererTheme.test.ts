@@ -408,3 +408,18 @@ it('keeps titlebar content height independent of its bottom divider', () => {
   expect(desktopNavigationStyles).toMatch(/\.desktop-shell > \.desktop-shell__chrome\s*\{[^}]*box-sizing: content-box/s);
   expect(desktopNavigationStyles).toMatch(/\.desktop-shell__chrome-content\s*\{[^}]*block-size: var\(--chrome-height\)/s);
 });
+
+it('uses the same sidebar surface and selection border in settings and the project explorer', () => {
+  const settingsNav = /\.settings-workspace__nav\s*\{([^}]+)\}/s.exec(rendererStyles)?.[1];
+  expect(settingsNav).toContain('background: var(--os-ui-sidebar-surface)');
+  expect(desktopNavigationStyles).toMatch(/\.desktop-sidebar\s*\{[^}]*background: var\(--os-ui-sidebar-surface\)/s);
+  const selected = /\.settings-workspace__nav-group \.os-ui-button\[aria-pressed="true"\][^{]*\{([^}]+)\}/s.exec(rendererStyles)?.[1];
+  expect(selected).toContain('border-color: var(--os-ui-border)');
+});
+
+it('keeps Command Desk dark foreground and inset surfaces from inheriting the light palette', () => {
+  const block = /:root\[data-preset="daylight-glass"\]\[data-theme="dark"\]\s*\{([^}]+)\}/s.exec(rendererStyles)?.[1] ?? '';
+  const value = (name: string) => new RegExp(`${name}: (#[a-f0-9]+);`).exec(block)?.[1] ?? '';
+  expect(getContrastRatio(value('--foreground'), value('--card'))).toBeGreaterThanOrEqual(4.5);
+  expect(value('--surface-inset')).toBe('#1d1a16');
+});

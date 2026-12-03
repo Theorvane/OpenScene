@@ -334,6 +334,9 @@
 }
 
 :root[data-preset="daylight-glass"][data-theme="dark"] {
+  --foreground: #ededed;
+  --surface-inset: #1d1a16;
+  --surface-inset-strong: #242019;
   --background: #141210;
   --card: #1b1815;
   --popover: #211d1a;
@@ -5294,7 +5297,7 @@ button {
   overflow: auto;
   padding: var(--os-space-3);
   border-inline-end: 1px solid var(--os-ui-border);
-  background: var(--os-ui-canvas);
+  background: var(--os-ui-sidebar-surface);
 }
 
 .settings-workspace__nav-group {
@@ -5316,8 +5319,9 @@ button {
   min-block-size: var(--os-ui-height-sm);
 }
 
-.settings-workspace__nav-group .os-ui-button[aria-pressed="true"] {
-  border-color: var(--os-ui-focus-ring);
+.settings-workspace__nav-group .os-ui-button[aria-pressed="true"],
+.settings-workspace__nav .settings-workspace__nav-group .os-ui-button[aria-pressed="true"]:is(:hover, :focus-visible) {
+  border-color: var(--os-ui-border);
   background: var(--os-ui-nav-selected);
   color: var(--os-ui-fg);
 }
