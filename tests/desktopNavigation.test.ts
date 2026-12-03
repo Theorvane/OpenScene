@@ -68,7 +68,7 @@ it('keeps settings and menus in the custom title bar while the native overlay ow
   }
 });
 
-it('groups settings and sidebar actions before the editing tabs', async () => {
+it('keeps project actions left and source/settings actions right of editing tabs', async () => {
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
   try {
     await act(async () => root.render(createElement(AppShell, {
@@ -76,8 +76,9 @@ it('groups settings and sidebar actions before the editing tabs', async () => {
       onPageChange: vi.fn(), activeProjectContext: null, children: 'Editor', exportEditor: { project: null, isBusy: false } as any,
       editorTabs: createElement(EditVersionTabs, { versions: [{ id: 'one', label: 'Video 1' }, { id: 'two', label: 'Video 2' }], activeId: 'one', closedIds: [], busy: false, onSelect: vi.fn(), onClose: vi.fn(), onCreate: vi.fn() })
     })));
-    expect(host.querySelector('.desktop-shell__chrome-leading .desktop-shell__settings')).not.toBeNull();
-    expect(host.querySelector('.desktop-shell__chrome-leading [aria-controls="desktop-resource-sidebar"]')).not.toBeNull();
+    expect(host.querySelector('.desktop-shell__chrome-leading .desktop-shell__settings')).toBeNull();
+    expect(host.querySelector('.desktop-shell__chrome-trailing .desktop-shell__settings')).not.toBeNull();
+    expect(host.querySelector('.desktop-shell__chrome-trailing [aria-controls="desktop-resource-sidebar"]')).not.toBeNull();
     if (process.env.OPENSCENE_THEME_SNAPSHOTS) {
       const styles = ['src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css', 'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css'];
       writeFileSync('/tmp/openscene-real-shell.html', `<!doctype html><html><head>${styles.map(path => `<link rel="stylesheet" href="file://${process.cwd()}/${path}">`).join('')}</head><body>${host.innerHTML.replace(/src="[^"]*icon-128[^"]*"/, `src="data:image/png;base64,${readFileSync('resources/icon-128.png').toString('base64')}"`)}</body></html>`);

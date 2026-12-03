@@ -29,11 +29,6 @@
 }
 
 :root[data-platform="darwin"] .desktop-shell__chrome-content { --chrome-leading-inset: 86px; width: 100%; margin-left: 0; }
-/* Keep every chrome action on the leading edge; reserve enough room for the
-   native traffic lights and all four compact controls at the minimum width. */
-:root[data-platform="darwin"] .desktop-shell {
-  --desktop-sidebar-width: max(var(--desktop-sidebar-preferred-width), calc(86px + var(--os-ui-icon-size) + 4 * var(--os-ui-height-sm) + 4 * var(--os-space-1) + var(--os-space-2)));
-}
 .desktop-shell__chrome-leading { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-start; gap: var(--os-space-1); }
 .desktop-shell__chrome-leading .os-ui-button--icon { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
 .desktop-shell__chrome-leading .application-menu { display: flex; align-items: center; }
@@ -322,5 +317,8 @@
   grid-area: 2 / 1 / 3 / 3;
   border-block-start: 1px solid var(--os-ui-border);
 }
-.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__drag-space { grid-area: 1 / 2 / 2 / 4; }
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__drag-space { grid-area: 1 / 2 / 2 / 3; }
 .desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__unsaved { grid-area: 2 / 3 / 3 / 4; padding-inline: var(--os-space-2); }
+
+.desktop-shell__chrome-trailing { display: flex; flex: 0 0 auto; align-items: center; gap: var(--os-space-2); }
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__chrome-trailing { grid-area: 1 / 3 / 2 / 4; padding-inline-end: var(--os-space-2); }
