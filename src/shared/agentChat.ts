@@ -9,6 +9,7 @@ export type LocalChatRuntime = 'claude-code' | 'agy' | 'codex' | 'opencode';
 export const LOCAL_CHAT_MODEL_IDS: Readonly<Record<LocalChatRuntime, string>> = {
   'claude-code': CLAUDE_CODE_CHAT_MODEL_ID, agy: AGY_CHAT_MODEL_ID, codex: CODEX_CLI_CHAT_MODEL_ID, opencode: 'local-cli:opencode'
 };
+export const OPENCODE_CHAT_UNAVAILABLE = "OpenCode chat is unavailable because its text-only isolation cannot be enforced. Use another local CLI.";
 export type LocalChatRuntimeAction = 'status' | 'install' | 'connect';
 export type LocalChatRuntimeStatus = 'not-installed' | 'sign-in-required' | 'connected' | 'unknown';
 export type LocalChatModelRuntime = LocalChatRuntime;

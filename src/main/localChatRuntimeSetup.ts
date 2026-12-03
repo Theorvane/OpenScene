@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
-import { LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime, type LocalChatRuntimeStatus } from '../shared/agentChat';
+import { OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime, type LocalChatRuntimeStatus } from '../shared/agentChat';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { fail, ok } from './ipcResponses';
 import { discoverClaudeCodeModels, localChatExecutable, openCodeWindowsInstallPath } from './localCliChat';
@@ -70,6 +70,7 @@ async function discoverOpenCodeDefault(): Promise<LocalChatModel[]> {
 }
 
 export async function readLocalChatRuntimeStatus(runtime: LocalChatRuntime): Promise<LocalChatRuntimeStatus> {
+  if (runtime === 'opencode') throw new Error(OPENCODE_CHAT_UNAVAILABLE);
   const bin = localChatExecutable(runtime);
   const options = { cwd: tmpdir(), windowsHide: true, timeout: 12_000, maxBuffer: 256 * 1024 };
   try {
@@ -78,12 +79,7 @@ export async function readLocalChatRuntimeStatus(runtime: LocalChatRuntime): Pro
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not-installed' : 'unknown';
   }
   try {
-    const { stdout } = await run(bin, statusArgs[runtime], options);
-    if (runtime === 'opencode') {
-      const integrations: unknown = JSON.parse(stdout);
-      if (!Array.isArray(integrations)) return 'unknown';
-      return integrations.some(entry => Array.isArray(entry?.connections) && entry.connections.length > 0) ? 'connected' : 'sign-in-required';
-    }
+    await run(bin, statusArgs[runtime], options);
     return 'connected';
   } catch (error) {
     const failure = error as { code?: string | number; stdout?: string; stderr?: string };
@@ -161,13 +157,13 @@ export function registerLocalChatRuntimeSetup(ipcMain: IpcMain, isTrustedSender:
   const installing = new Set<LocalChatRuntime>();
   ipcMain.handle(IPC_CHANNELS.localChatModels, async (event, runtime: unknown) => {
     if (!isTrustedSender(event) || (runtime !== 'agy' && runtime !== 'claude-code' && runtime !== 'codex' && runtime !== 'opencode')) return fail('INVALID_INPUT', 'Invalid local model request.');
+    if (runtime === 'opencode') return fail('INVALID_INPUT', OPENCODE_CHAT_UNAVAILABLE);
     try {
       if (runtime === 'claude-code') {
         if (await readLocalChatRuntimeStatus(runtime) !== 'connected') return ok([]);
         return ok(await discoverClaudeCodeModels());
       }
       if (runtime === 'codex') return ok(await discoverCodexModels());
-      if (runtime === 'opencode') return ok(await discoverOpenCodeDefault());
       const { stdout } = await run(localChatExecutable(runtime), ['models'], { cwd: tmpdir(), windowsHide: true, timeout: 12_000, maxBuffer: 256 * 1024 });
       return ok(parseAgyModels(stdout));
     } catch {
@@ -177,6 +173,7 @@ export function registerLocalChatRuntimeSetup(ipcMain: IpcMain, isTrustedSender:
   ipcMain.handle(IPC_CHANNELS.localChatRuntime, async (event, runtime: unknown, action: unknown) => {
     if (!isTrustedSender(event) || (runtime !== 'codex' && runtime !== 'claude-code' && runtime !== 'agy' && runtime !== 'opencode') ||
       (action !== 'status' && action !== 'install' && action !== 'connect')) return fail('INVALID_INPUT', 'Invalid local CLI request.');
+    if (runtime === 'opencode') return fail('INVALID_INPUT', OPENCODE_CHAT_UNAVAILABLE);
     try {
       if (action === 'install') {
         if (installing.has(runtime)) return fail('INVALID_INPUT', 'This CLI is already being installed.');

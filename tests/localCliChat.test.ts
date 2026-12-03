@@ -1,7 +1,9 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
 import { discoverClaudeCodeModels, invokeLocalChat } from '../src/main/localCliChat';
-import { parseAgyModels } from '../src/main/localChatRuntimeSetup';
+import type { IpcMain, IpcMainInvokeEvent } from 'electron';
+import { IPC_CHANNELS } from '../src/shared/ipc';
+import { readLocalChatRuntimeStatus, registerLocalChatRuntimeSetup, parseAgyModels } from '../src/main/localChatRuntimeSetup';
 
 const fixture = vi.hoisted(() => ({ mode: 'success', args: [] as string[] }));
 
@@ -130,12 +132,21 @@ describe('Local CLI chat runtimes', () => {
     expect(fixture.args.slice(-5)).toEqual(['--model', 'gpt-6.2-sol', '--config', 'model_reasoning_effort="xhigh"', '-']);
   });
 
-  it('streams OpenCode text from an archived standalone run with tools denied', async () => {
-    fixture.mode = 'opencode';
-    const onText = vi.fn();
-    const response = await invokeLocalChat('opencode', [new HumanMessage('Shorten this')], { onText }, 'openai/gpt-6.2-sol', 'high');
-    expect(response.content).toBe('Try a tighter cut.');
-    expect(onText.mock.calls).toEqual([['Try a tighter cut.']]);
-    expect(fixture.args).toEqual(['run', '--standalone', '--archived', '--format', 'json', '--model', 'openai/gpt-6.2-sol#high']);
+  it('rejects OpenCode before launching a subprocess or sending the transcript', async () => {
+    fixture.args = [];
+    await expect(invokeLocalChat('opencode', [new HumanMessage('Shorten this')]))
+      .rejects.toThrow('text-only isolation cannot be enforced');
+    expect(fixture.args).toEqual([]);
   });
+});
+
+it('rejects every OpenCode setup and discovery IPC path before invoking the CLI', async () => {
+  const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>();
+  registerLocalChatRuntimeSetup({ handle: (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>) => handlers.set(channel, handler) } as unknown as IpcMain, () => true);
+  const event = {} as IpcMainInvokeEvent;
+  for (const action of ['status', 'install', 'connect']) {
+    await expect(handlers.get(IPC_CHANNELS.localChatRuntime)!(event, 'opencode', action)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining('text-only isolation') } });
+  }
+  await expect(handlers.get(IPC_CHANNELS.localChatModels)!(event, 'opencode')).resolves.toMatchObject({ ok: false });
+  await expect(readLocalChatRuntimeStatus('opencode')).rejects.toThrow('text-only isolation');
 });

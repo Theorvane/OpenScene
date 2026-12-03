@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 
 import type { ReasoningEffort } from '../../shared/openAiAuth';
+import { OPENCODE_CHAT_UNAVAILABLE } from '../../shared/agentChat';
 import type { LocalChatModel, LocalChatModelRuntime, LocalChatRuntime } from '../../shared/agentChat';
 import { Button, Input } from '../components/ui';
 import { buildAgentModelGroups } from './agentModelPickerModel';
@@ -22,9 +23,9 @@ type AgentModelPickerProps = {
 };
 
 const POPOVER_WIDTH_PX = 380;
-const DISCOVERABLE_RUNTIMES = ['claude-code', 'agy', 'codex', 'opencode'] as const;
+const DISCOVERABLE_RUNTIMES = ['claude-code', 'agy', 'codex'] as const;
 const LOCAL_CONNECTIONS = {
-  opencode: { providerId: 'opencode', providerLabel: 'OpenCode', label: 'OpenCode CLI', hint: 'Connect a provider in OpenCode before starting a text chat.' },
+  opencode: { providerId: 'opencode', providerLabel: 'OpenCode', label: 'OpenCode CLI', hint: OPENCODE_CHAT_UNAVAILABLE },
   codex: { providerId: 'openai', providerLabel: 'OpenAI', label: 'Codex CLI', hint: 'Run codex login in a terminal. This mode supports text chat.' },
   'claude-code': { providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude Code', hint: 'Install the official CLI and run claude auth login in a terminal. This mode supports text chat.' },
   agy: { providerId: 'google_gemini', providerLabel: 'Google', label: 'Antigravity CLI', hint: 'Run agy in a terminal to sign in. This mode supports text chat.' }
@@ -202,7 +203,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
             return options.map(model => {
               const isActive = localChatRuntime === runtime && (localChatModel?.id ?? null) === (model?.id ?? null);
               return <button key={`${runtime}/${model?.id ?? ''}`} type="button" className="agent-model-picker__option" aria-pressed={isActive}
-                disabled={runtimeLocked} onClick={() => onLocalChatRuntimeChange?.(runtime, model ?? undefined)}>
+                disabled={runtimeLocked || runtime === 'opencode'} onClick={() => onLocalChatRuntimeChange?.(runtime, model ?? undefined)}>
                 <span className="agent-model-picker__option-copy">
                   <span className="agent-model-picker__option-label">{model?.label ?? connection.label}</span>
                   <small>{model?.isDefault ? `${connection.label} · ${t('CLI default model')}` : model ? connection.label : modelsForRuntime(runtime).length ? t('CLI default model') : t(connection.hint)}</small>

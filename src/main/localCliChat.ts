@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AIMessage, type BaseMessage } from '@langchain/core/messages';
-import { LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
+import { OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
 import { localProcesses } from './localProcesses';
 import { localCliTokenTotal, providerRequestUsage } from './providerUsage';
 
@@ -138,9 +138,16 @@ export async function discoverClaudeCodeModels(): Promise<LocalChatModel[]> {
   } finally { await localProcesses.terminate(child); }
 }
 
+function assertChatAvailable(runtime: LocalChatRuntime): void {
+  if (runtime === 'opencode') throw new Error(OPENCODE_CHAT_UNAVAILABLE);
+}
+
 export async function invokeLocalChat(runtime: LocalChatRuntime,
   messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void }, model?: string, reasoningEffort?: string
 ): Promise<AIMessage> {
+  // V1 ignores V2 policies; V2 global/system policies can override project denies.
+  // Fail before launching any subprocess until an enforceable profile exists.
+  assertChatAvailable(runtime);
   const timeout = AbortSignal.timeout(5 * 60 * 1000);
   const usageEpoch = providerRequestUsage.epoch();
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -155,7 +162,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
     delete env.CLAUDECODE;
     if (runtime === 'opencode') await writeFile(join(cwd, 'opencode.json'), JSON.stringify({
       permissions: [{ action: '*', resource: '*', effect: 'deny' }],
-      policies: ['tool.use', 'mcp.connect', 'plugin.load'].map(action => ({ action, resource: '*', effect: 'deny' })),
+      policies: ['tool.use', 'mcp.use', 'plugin.use'].map(action => ({ action, resource: '*', effect: 'deny' })),
       snapshots: false
     }));
     signal.throwIfAborted();

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { OPENCODE_CHAT_UNAVAILABLE } from '../../shared/agentChat';
 import type { LocalChatRuntime, LocalChatRuntimeAction, LocalChatRuntimeStatus } from '../../shared/agentChat';
 import { Button } from '../components/ui';
 import { useI18n } from './i18n';
@@ -48,23 +49,23 @@ export function LocalChatRuntimeSettings({ runtime, name, visible }: {
   }, [runtime]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || runtime === 'opencode') return;
     const refresh = (): void => { void request('status'); };
     refresh();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [request, visible]);
+  }, [request, visible, runtime]);
 
   return <div className="settings-list__row">
     <div className="settings-list__main settings-list__main--stacked">
       <span className="settings-list__name">{name}</span>
-      <span className="settings-list__note" role="status">{t(busy === 'install' ? 'Installing CLI…' : busy === 'status' || status === null ? 'Checking CLI…' : STATUS_LABELS[status])}</span>
+      <span className="settings-list__note" role="status">{runtime === 'opencode' ? t(OPENCODE_CHAT_UNAVAILABLE) : t(busy === 'install' ? 'Installing CLI…' : busy === 'status' || status === null ? 'Checking CLI…' : STATUS_LABELS[status])}</span>
       {message && <span className="settings-list__note" role={message.error ? 'alert' : 'status'}>{t(message.text)}</span>}
     </div>
     <div className="settings-list__actions">
-      <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void request('status')}>{t('Refresh CLI status')}</Button>
-      {status === 'not-installed' ? <Button size="sm" disabled={busy !== null} onClick={() => void request('install')}>{t('Install CLI')}</Button>
-        : status !== null && <Button size="sm" disabled={busy !== null} onClick={() => void request('connect')}>{t(status === 'connected' ? 'Sign in again' : 'Connect CLI')}</Button>}
+      <Button size="sm" variant="ghost" disabled={busy !== null || runtime === 'opencode'} onClick={() => void request('status')}>{t('Refresh CLI status')}</Button>
+      {status === 'not-installed' ? <Button size="sm" disabled={busy !== null || runtime === 'opencode'} onClick={() => void request('install')}>{t('Install CLI')}</Button>
+        : status !== null && <Button size="sm" disabled={busy !== null || runtime === 'opencode'} onClick={() => void request('connect')}>{t(status === 'connected' ? 'Sign in again' : 'Connect CLI')}</Button>}
     </div>
   </div>;
 }

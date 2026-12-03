@@ -39,7 +39,10 @@ export class LocalProcessRegistry {
     const { tree } = entry;
     const stopping = (async () => {
       const pid = child.pid;
-      if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return entry.closed;
+      if (pid === undefined) return entry.closed;
+      // An exited leader may leave descendants holding its pipes open. Its
+      // detached POSIX group still belongs to this tracked launch.
+      if (!tree && (child.exitCode !== null || child.signalCode !== null)) return entry.closed;
       if (tree && process.platform === 'win32') {
         const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
         await new Promise<void>(resolve => {

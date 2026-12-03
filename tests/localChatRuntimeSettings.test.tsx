@@ -36,3 +36,22 @@ it('starts provider installation and sign-in and refreshes when the user returns
     vi.unstubAllGlobals();
   }
 });
+
+it('explains the OpenCode isolation gate without probing or changing its login', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  setLanguage('en');
+  const request = vi.fn();
+  vi.stubGlobal('videoTool', { localChatRuntime: request });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(LocalChatRuntimeSettings, { runtime: 'opencode', name: 'OpenCode CLI', visible: true })));
+    expect(host.textContent).toContain('text-only isolation cannot be enforced');
+    expect([...host.querySelectorAll('button')].every(button => button.disabled)).toBe(true);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

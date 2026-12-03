@@ -341,6 +341,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "ChatGPT sign-in for Codex": { ko: "ChatGPT 로그인 · Codex", en: "ChatGPT sign-in · Codex" },
   "CLI default model": { ko: "CLI 기본 모델", en: "CLI default model" },
   "Connect a provider in OpenCode before starting a text chat.": { ko: "OpenCode에서 공급자 계정을 연결한 뒤 텍스트 채팅을 시작하세요.", en: "Connect a provider in OpenCode before starting a text chat." },
+  "OpenCode chat is unavailable because its text-only isolation cannot be enforced. Use another local CLI.": { ko: "텍스트 전용 격리를 보장할 수 없어 OpenCode 채팅을 사용할 수 없습니다. 다른 로컬 CLI를 사용하세요.", en: "OpenCode chat is unavailable because its text-only isolation cannot be enforced. Use another local CLI." },
   "CLI not installed": { ko: "CLI 미설치", en: "CLI not installed" },
   "Sign-in required": { ko: "로그인 필요", en: "Sign-in required" },
   "Check CLI connection": { ko: "CLI 연결 확인 필요", en: "Check CLI connection" },
