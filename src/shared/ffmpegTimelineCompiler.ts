@@ -265,19 +265,13 @@ function dipToBlackFilters(
 }
 
 /**
- * Escapes a string for `drawtext`'s `text=` option.
- *
- * The filter graph is one string, so a colon ends an option, a backslash escapes
- * and a single quote ends the quoting — a title containing any of them would
- * otherwise rewrite the command rather than appear in the picture.
+ * Escape an unquoted drawtext option through both FFmpeg parsers: option values
+ * first, then filtergraph syntax. spawn uses shell:false, so no shell layer is
+ * involved. The caller disables drawtext expansion to keep percent text literal.
  */
 export function escapeDrawtext(text: string): string {
-  return text
-    .replace(/\\/g, '\\\\')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
-    .replace(/%/g, '\\%')
-    .replace(/\n/g, ' ');
+  const option = text.replace(/\n/g, ' ').replace(/[\\':\s]/g, character => `\\${character}`);
+  return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
 function titleFilter(
@@ -297,7 +291,8 @@ function titleFilter(
   const y = `(h-text_h)/2+${Math.round(position.y)}`;
   return [
     `[${inputLabel}]drawtext=fontfile='${selectedFontPath}'`,
-    `text='${escapeDrawtext(title.text)}'`,
+    `text=${escapeDrawtext(title.text)}`,
+    'expansion=none',
     `fontsize=${Math.round(title.sizePx)}`,
     `fontcolor=${title.color}`,
     ...(style.shadow && style.shadow.opacity > 0 ? [
