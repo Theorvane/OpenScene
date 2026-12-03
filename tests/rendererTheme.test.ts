@@ -386,3 +386,8 @@ describe('renderer theme contract', () => {
     }
   });
 });
+
+it('reserves macOS traffic-light space only once for desktop titlebar tabs', () => {
+  expect(rendererStyles).toContain(':root[data-platform="darwin"] .product-chrome:not(.desktop-shell__chrome)');
+  expect(desktopNavigationStyles).toContain('--chrome-leading-inset: 86px');
+});
