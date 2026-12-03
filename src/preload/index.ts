@@ -134,6 +134,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   cancelTranscriptionJob(jobId: string): Promise<ApiResponse<{ readonly cancelled: boolean }>>;
   providerAccounts(provider: string, action: import('../shared/providerAccounts').ProviderAccountAction): Promise<ApiResponse<readonly import('../shared/providerAccounts').ProviderAccount[]>>;
   providerModels(provider: string): Promise<ApiResponse<readonly import('../shared/aiDomainModels').AiDomainModelConfig[]>>;
+  getProviderUsage(): Promise<ApiResponse<import('../shared/providerUsage').ProviderUsageSnapshot>>;
   getProviderCredentialStatus(): Promise<ApiResponse<Record<string, boolean>>>;
   setProviderCredential(provider: string, apiKey: string): Promise<ApiResponse<{ readonly updated: boolean }>>;
   getChatGptOAuthStatus(): Promise<ApiResponse<ChatGptOAuthStatus>>;
@@ -290,6 +291,7 @@ const videoTool: VideoToolApi = {
   cancelTranscriptionJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionCancelJob, jobId) as Promise<ApiResponse<{ readonly cancelled: boolean }>>,
   providerAccounts: (provider, action) => ipcRenderer.invoke(IPC_CHANNELS.providerAccounts, provider, action),
   providerModels: (provider) => ipcRenderer.invoke(IPC_CHANNELS.providerModels, provider),
+  getProviderUsage: () => ipcRenderer.invoke(IPC_CHANNELS.getProviderUsage),
   getProviderCredentialStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getProviderCredentials) as Promise<ApiResponse<Record<string, boolean>>>,
   setProviderCredential: (provider, apiKey) =>

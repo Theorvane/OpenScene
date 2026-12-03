@@ -10,6 +10,7 @@ import { TitleToolPanel } from './TitleToolPanel';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type TimelineEditorLeftDockProps = {
+  readonly hideToolRail?: boolean;
   readonly activeTabId: EditorLeftDockTabId;
   readonly editor: TimelineEditorController;
   readonly leftDockVisible: boolean;
@@ -20,7 +21,7 @@ type TimelineEditorLeftDockProps = {
   readonly onInsertAssetReference?: (assetId: string) => void;
 };
 
-export function TimelineEditorLeftDock({ activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange, destination, onInsertPrompt, onInsertAssetReference }: TimelineEditorLeftDockProps): ReactElement {
+export function TimelineEditorLeftDock({ hideToolRail = false, activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange, destination, onInsertPrompt, onInsertAssetReference }: TimelineEditorLeftDockProps): ReactElement {
   const { t } = useI18n();
   const [mediaFilters, setMediaFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
   const [audioFilters, setAudioFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
@@ -40,7 +41,7 @@ export function TimelineEditorLeftDock({ activeTabId, editor, leftDockVisible, p
   } : {};
 
   return <div className="editor-left-dock" id="editor-left-dock-panel" role="region" aria-label={t("Editor tools")} hidden={!leftDockVisible}>
-    <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} includeProject={destination === undefined} />
+    {!hideToolRail && <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} includeProject={destination === undefined} />}
     <div className="editor-tool-panel" id="editor-tool-panel" role="tabpanel" aria-labelledby={`editor-tool-tab-${activeTabId}`}>
       {activeTabId === 'project'
         ? (projectPanelFloating ? <div className="empty-slate">The project panel is floating above the editor.</div> : <ProjectRail editor={editor} />)

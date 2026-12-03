@@ -696,7 +696,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
   it('changes the display language from Settings without remounting the editor', async () => {
     await mountActualApp();
     try {
-      await clickButton('설정', container.querySelector('.desktop-shell__chrome')!);
+      await clickButton('설정', container.querySelector('.desktop-sidebar__footer')!);
+      expect(container.querySelector('#desktop-sidebar')?.hasAttribute('hidden')).toBe(true);
+      expect(container.querySelector('.desktop-shell__chrome [aria-controls="desktop-sidebar"]')).toBeNull();
       await clickButton('언어', container.querySelector('.settings-workspace__nav')!);
       const select = container.querySelector<HTMLSelectElement>('#settings-language')!;
       expect(select.value).toBe('ko');

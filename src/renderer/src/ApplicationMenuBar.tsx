@@ -7,6 +7,7 @@ import { useI18n } from './i18n';
 
 type Item = { readonly label: string; readonly run: () => void; readonly disabled?: boolean; readonly checked?: boolean; readonly shortcut?: string } | null;
 type Props = {
+  readonly brandLabel?: string;
   readonly editorActive: boolean;
   readonly onExport?: (() => void) | undefined;
   readonly canExport?: boolean;
@@ -151,14 +152,14 @@ export function ApplicationMenuBar(props: Props): ReactElement {
   const category = typeof open === 'number' ? menus[open] : undefined;
   return (
     <div className="application-menu" ref={root} onKeyDown={onKeyDown}>
-      <Button ref={trigger} variant="ghost" size="icon" className="desktop-icon-button"
-        id="application-menu-trigger" aria-label={t('Application menu')} title={t('Application menu')}
+      <Button ref={trigger} variant="ghost" size="icon" className={props.brandLabel ? "desktop-icon-button desktop-shell__brand" : "desktop-icon-button"}
+        id="application-menu-trigger" aria-label={props.brandLabel ? `${props.brandLabel} · ${t('Application menu')}` : t('Application menu')} title={t('Application menu')}
         aria-haspopup="menu" aria-expanded={open !== null} aria-controls={open === null ? undefined : 'application-menu-popup'}
         onPointerDown={rememberFocus}
         onClick={() => { rememberFocus(); setOpen(current => current === null ? 'categories' : null); }}>
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        {props.brandLabel ?? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
-        </svg>
+        </svg>}
       </Button>
       {open !== null && (
         <div className="application-menu__popup" id="application-menu-popup" role="menu" aria-label={t(category?.label ?? 'Application menu')}>
