@@ -460,11 +460,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
 
   return (
     <div className="settings-workspace">
-      <header className="settings-workspace__header">
-        <h1 id="settings-title">{t("Settings")}</h1>
-        <span aria-hidden="true">/</span>
-        <span>{t(activeSection.title)}</span>
-      </header>
+      <h1 id="settings-title" className="visually-hidden">{t("Settings")}</h1>
 
       <nav className="settings-workspace__nav" aria-label={t("Settings categories")}>
         <Button variant="ghost" className="settings-workspace__back" onClick={onBack}>

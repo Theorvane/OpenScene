@@ -5269,30 +5269,11 @@ button {
 
 .settings-workspace {
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(160px, 220px) minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(160px, 220px) minmax(0, 1fr);
   block-size: 100%;
   min-block-size: 0;
   overflow: hidden;
   background: var(--os-ui-surface);
-}
-
-.settings-workspace__header {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: var(--os-space-2);
-  min-block-size: 44px;
-  padding-inline: var(--os-space-4);
-  border-block-end: 1px solid var(--os-ui-border);
-  font-size: var(--os-font-size-sm);
-  color: var(--os-ui-fg-muted);
-}
-
-.settings-workspace__header h1 {
-  margin: 0;
-  font: inherit;
-  font-weight: 600;
-  color: var(--os-ui-fg);
 }
 
 .settings-workspace__nav {
