@@ -391,3 +391,8 @@ it('reserves macOS traffic-light space only once for desktop titlebar tabs', () 
   expect(rendererStyles).toContain(':root[data-platform="darwin"] .product-chrome:not(.desktop-shell__chrome)');
   expect(desktopNavigationStyles).toContain('--chrome-leading-inset: 86px');
 });
+
+it('keeps titlebar content height independent of its bottom divider', () => {
+  expect(desktopNavigationStyles).toMatch(/\.desktop-shell > \.desktop-shell__chrome\s*\{[^}]*box-sizing: content-box/s);
+  expect(desktopNavigationStyles).toMatch(/\.desktop-shell__chrome-content\s*\{[^}]*block-size: var\(--chrome-height\)/s);
+});

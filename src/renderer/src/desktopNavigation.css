@@ -1,5 +1,7 @@
 .desktop-shell { --desktop-sidebar-width: var(--os-shell-sidebar-width); padding: 0; gap: 0; block-size: 100dvb; min-block-size: 0; display: flex; flex-direction: column; }
 .desktop-shell > .desktop-shell__chrome {
+  /* The divider sits outside the control area, keeping its center on whole pixels. */
+  box-sizing: content-box;
   --chrome-height: max(var(--os-shell-chrome-height), env(titlebar-area-height, 0px));
   display: flex;
   flex: 0 0 var(--chrome-height);
@@ -20,7 +22,7 @@
   gap: var(--os-space-2);
   width: env(titlebar-area-width, 100%);
   min-width: 0;
-  height: 100%;
+  block-size: var(--chrome-height);
   margin-left: env(titlebar-area-x, 0px);
   padding-inline: var(--os-space-2);
   padding-inline-start: var(--chrome-leading-inset);

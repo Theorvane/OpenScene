@@ -265,7 +265,7 @@ function createWindow(): void {
     show: false,
     // Keep platform caption controls and let the renderer draw the title bar around them.
     ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } }
       : { titleBarStyle: 'hidden' as const, titleBarOverlay: windowControlsOverlay(nativeTheme.shouldUseDarkColors ? 'dark' : 'light') }),
     webPreferences: {
       preload: resolvePreloadScriptPath(__dirname),
