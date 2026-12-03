@@ -1,0 +1,46 @@
+name: Desktop platforms
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    name: desktop (${{ matrix.os }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Checkout the gitlink commits; never track submodule branches.
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --no-progress -y
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - name: Install FFmpeg on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Calibrate synthetic shorts media checks
+        shell: bash
+        run: node scripts/shorts-media.mjs self-test "$RUNNER_TEMP/shorts-media-smoke" smoke
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Check Unix installer syntax
+        if: runner.os != 'Windows'
+        run: |
+          bash -n scripts/install-transcription-runtime.sh
+          bash -n scripts/install-transcription-runtime-linux.sh

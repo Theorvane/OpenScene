@@ -34,12 +34,12 @@ upstream binary. A regular executable wrapper satisfies the runtime resolver's
 symlink protection. The model and runtime live under Electron userData, not in the
 application bundle. The Linux shell script is included as a packaged resource.
 
-The proposed workflow in docs/ci/desktop-runtime-platforms.yml runs runtime boundary
-tests, typecheck and production builds on Windows, macOS and Linux, alongside the
-full repository test job. Move it into .github/workflows/ to activate it. Publishing
-actions workflows requires GitHub workflow write permission; the current credentials
-cannot publish that directory. Ubuntu also verifies the official
-binary without downloading the model. Native OS permission prompts, package
+The active pull-request workflow in `.github/workflows/desktop-runtime-platforms.yml`
+runs the full desktop test suite, typecheck, production build and synthetic media
+calibration on Windows, macOS and Linux, with the pinned source submodules. The
+existing `CI` workflow and its required `verify` check retain their triggers and
+behavior. These portable checks do not establish native caption overlay behavior,
+installer GUI or runtime installation success. Native OS permission prompts, package
 repositories and all Linux distributions still require explicit testing; platform
 selector mocks do not establish native installation success.
 
