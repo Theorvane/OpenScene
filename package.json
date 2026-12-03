@@ -17,7 +17,8 @@
     "setup:transcription": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-transcription-runtime.ps1",
     "theme:generate": "node scripts/generate-theme-palettes.cjs",
     "theme:check": "node scripts/generate-theme-palettes.cjs --check",
-    "theme:extract-orca": "node scripts/extract-orca-theme-tokens.cjs"
+    "theme:extract-orca": "node scripts/extract-orca-theme-tokens.cjs",
+    "verify:titlebar": "electron scripts/verify-titlebar-layout.cjs"
   },
   "dependencies": {
     "@langchain/anthropic": "^1.5.2",

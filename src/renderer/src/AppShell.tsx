@@ -1,5 +1,5 @@
 import { useI18n } from './i18n';
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import { Button } from '../components/ui';
 import { isWorkspacePageId, type AppPage, type AppPageId } from './appPages';
@@ -72,7 +72,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
     const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
     if (asset) insertPrompt(projectAssetReference(asset));
   };
-  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible}>
+  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible}
+    style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>
     <header className="product-chrome desktop-shell__chrome" aria-label={t("Application chrome")}>
       <div className="desktop-shell__chrome-content" data-has-tabs={editorActive && Boolean(editorTabs)}>
         <div className="desktop-shell__chrome-leading">
@@ -84,12 +85,12 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </Button>}
 
+        {hasUnsavedTimeline && editorActive && Boolean(editorTabs) && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
         </div>
         {editorActive && editorTabs ? (
           <>
             <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
             <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
-            {hasUnsavedTimeline && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
             <div className="desktop-shell__drag-space" aria-hidden="true" />
           </>
         ) : (

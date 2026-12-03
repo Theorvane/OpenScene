@@ -322,3 +322,50 @@
 
 .desktop-shell__chrome-trailing { display: flex; flex: 0 0 auto; align-items: center; gap: var(--os-space-2); }
 .desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__chrome-trailing { grid-area: 1 / 3 / 2 / 4; padding-inline-end: var(--os-space-2); }
+
+/* Bound the root's implicit grid column: a long tab strip must not size the
+   whole workbench. The list owns overflow; its actions never scroll away. */
+.app-shell.desktop-shell { display: flex; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; }
+.desktop-shell > .desktop-shell__chrome { min-inline-size: 0; max-inline-size: 100%; }
+.desktop-shell__layout { inline-size: 100%; max-inline-size: 100%; overflow: hidden; }
+.desktop-shell__chrome-content[data-has-tabs='true'] {
+  --desktop-caption-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+  --desktop-resource-span: min(var(--desktop-resource-width, 0px), 36vw);
+  --desktop-header-resource-span: max(72px, calc(var(--desktop-resource-span) - var(--desktop-caption-right) - var(--os-space-2)));
+}
+:root[data-platform='darwin'] .desktop-shell__chrome-content { --desktop-caption-right: 0px; }
+.desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__editor-tabs { flex: 1 1 0; overflow: hidden; }
+.desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__drag-space { display: none; }
+.desktop-shell__editor-tabs > .edit-version-tabs { flex: 1 1 0; inline-size: 100%; min-inline-size: 0; gap: 0; }
+.edit-version-tabs__list { flex: 1 1 0; min-inline-size: 0; }
+.edit-version-tabs__actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--os-space-1); min-inline-size: 0; }
+.edit-version-tabs__actions > .os-ui-button { flex: 0 0 auto; }
+.desktop-shell[data-resources-open='true'] .desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__chrome-trailing {
+  flex: 0 0 var(--desktop-header-resource-span);
+  align-self: stretch;
+  justify-content: flex-end;
+  margin-inline-start: calc(-1 * var(--os-space-2));
+  padding-inline-start: var(--os-space-2);
+  border-inline-start: 1px solid var(--os-ui-border);
+}
+.desktop-shell[data-sidebar-open='false'] .desktop-shell__chrome-content[data-has-tabs='true'] { grid-template-columns: minmax(0, 1fr) auto; }
+.desktop-shell[data-sidebar-open='false'][data-resources-open='true'] .desktop-shell__chrome-content[data-has-tabs='true'] {
+  grid-template-columns: minmax(0, 1fr) max(72px, calc(var(--desktop-resource-span) - var(--desktop-caption-right)));
+}
+.desktop-shell[data-sidebar-open='false'] .desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__chrome-leading { grid-area: 1 / 1 / 2 / 2; }
+.desktop-shell[data-sidebar-open='false'] .desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__chrome-trailing { grid-area: 1 / 2 / 2 / 3; margin-inline-start: 0; padding-inline: var(--os-space-2); border-inline-start: 0; }
+.desktop-shell[data-sidebar-open='false'] .desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__editor-tabs { grid-area: 2 / 1 / 3 / -1; }
+.desktop-shell[data-sidebar-open='false'][data-resources-open='true'] .desktop-shell__chrome-content[data-has-tabs='true'] > .desktop-shell__editor-tabs { grid-area: 2 / 1 / 3 / 2; }
+
+/* Single-line UI names ellipsize; reading content and authored captions wrap. */
+.desktop-project-sessions__tab { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; }
+.asset-bin__header { display: flex; min-inline-size: 0; gap: var(--os-space-2); }
+.asset-bin__title { flex: 1 1 0; min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-bin__view-toggle { flex: 0 0 auto; }
+.asset-tile__name, .asset-row__name, .edit-version-tabs__label, .desktop-project-sessions__title { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-project-sessions__list { grid-template-columns: minmax(0, 1fr); }
+.desktop-project-sessions__list > li,
+.desktop-project-autoclip,
+.desktop-project-sessions { min-inline-size: 0; max-inline-size: 100%; }
+.desktop-project-sessions .desktop-project-sessions__session { min-inline-size: 0; max-inline-size: 100%; }
+.edit-version-tabs :is(.edit-version-tabs__select, .edit-version-tabs__close, .edit-version-tabs__actions .os-ui-button):focus-visible { outline-offset: -2px; }
