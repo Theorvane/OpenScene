@@ -8,7 +8,7 @@ installations; the tools are checked again before success is reported.
 | OS | FFmpeg | Whisper.cpp |
 | --- | --- | --- |
 | Windows | Per-user WinGet Gyan.FFmpeg | Official b4938 x64 binary and pinned model |
-| macOS | Existing Homebrew, `ffmpeg` formula | Existing Homebrew, `whisper.cpp` formula and pinned model |
+| macOS | Existing Homebrew, `ffmpeg-full` formula | Existing Homebrew, `whisper.cpp` formula and pinned model |
 | Linux | System package manager with graphical polkit authorization | Official b4938 Ubuntu x64/arm64 binary and pinned model |
 
 Linux FFmpeg supports apt-get, dnf (`ffmpeg-free` on Fedora), pacman and zypper.
@@ -42,3 +42,12 @@ cannot publish that directory. Ubuntu also verifies the official
 binary without downloading the model. Native OS permission prompts, package
 repositories and all Linux distributions still require explicit testing; platform
 selector mocks do not establish native installation success.
+
+
+FFmpeg readiness includes the drawtext filter required by titles and automatic
+captions, not just executable discovery. On macOS, the full Homebrew keg is
+preferred without relinking the system installation. An explicit
+VIDEO_TOOL_FFMPEG_PATH always wins; an incompatible override must be changed or
+removed rather than silently replaced. Automatic shorts check readiness before
+source rendering, transcription or paid candidate selection. Windows/Linux use
+the same filter capability check before and after tool installation.

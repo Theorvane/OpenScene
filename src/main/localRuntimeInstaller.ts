@@ -7,6 +7,7 @@ import type { IpcMain } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { fail, ok } from './ipcResponses';
+import { FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE, FFMPEG_CAPTION_UNAVAILABLE, supportsCaptionRendering } from './ffmpegCaptionReadiness';
 import { localProcesses } from './localProcesses';
 
 const execute = promisify(execFile);
@@ -49,6 +50,16 @@ export function registerLocalRuntimeInstaller(
   userDataDirectory: string,
   whisperStatus: () => Promise<{ ready: boolean; reason?: string }>
 ): void {
+  const ffmpegReady = async (): Promise<boolean> => {
+    const runtime = await discoverFfmpeg();
+    if (runtime.kind === 'unavailable') return false;
+    const ready = await supportsCaptionRendering(runtime.executablePath);
+    if (!ready && runtime.kind === 'configured') throw new Error(FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE);
+    return ready;
+  };
+  const verifyFfmpeg = async (): Promise<void> => {
+    if (!await ffmpegReady()) throw new Error(FFMPEG_CAPTION_UNAVAILABLE);
+  };
   let installing = false;
   ipcMain.handle(IPC_CHANNELS.installLocalRuntime, async (event, runtime: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame || (runtime !== 'ffmpeg' && runtime !== 'whisper')) {
@@ -61,7 +72,7 @@ export function registerLocalRuntimeInstaller(
     try {
       if (process.platform === 'linux') {
         if (runtime === 'ffmpeg') {
-          if ((await discoverFfmpeg()).kind !== 'unavailable') return ok(true);
+          if (await ffmpegReady()) return ok(true);
           const managers: readonly [string, string[]][] = [
             ['/usr/bin/apt-get', ['install', '-y', 'ffmpeg']],
             ['/usr/bin/dnf', ['install', '-y', 'ffmpeg-free']],
@@ -75,8 +86,7 @@ export function registerLocalRuntimeInstaller(
           if (!manager) throw new Error('Install FFmpeg using your Linux distribution package manager, then check again.');
           if (!await access('/usr/bin/pkexec', constants.X_OK).then(() => true, () => false)) throw new Error('Linux installation requires a desktop polkit authentication agent. Install FFmpeg using your system package manager, then check again.');
           await executeInstaller('/usr/bin/pkexec', ['--disable-internal-agent', manager[0], ...manager[1]]);
-          const status = await discoverFfmpeg();
-          if (status.kind === 'unavailable') throw new Error(status.reason);
+          await verifyFfmpeg();
         } else {
           if ((await whisperStatus()).ready) return ok(true);
           if (process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('The Linux Whisper.cpp installer supports x64 and arm64.');
@@ -85,7 +95,7 @@ export function registerLocalRuntimeInstaller(
           if (!status.ready) throw new Error(status.reason ?? 'Whisper.cpp was installed but failed its readiness check.');
         }
       } else if (process.platform === 'darwin') {
-        if (runtime === 'ffmpeg' ? (await discoverFfmpeg()).kind !== 'unavailable' : (await whisperStatus()).ready) return ok(true);
+        if (runtime === 'ffmpeg' ? await ffmpegReady() : (await whisperStatus()).ready) return ok(true);
         const candidates = process.arch === 'arm64' ? ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'] : ['/usr/local/bin/brew', '/opt/homebrew/bin/brew'];
         let brew: string | undefined;
         for (const candidate of candidates) {
@@ -93,9 +103,8 @@ export function registerLocalRuntimeInstaller(
         }
         if (!brew) throw new Error('Install Homebrew first, then try in-app installation again.');
         if (runtime === 'ffmpeg') {
-          await executeInstaller(brew, ['install', 'ffmpeg']);
-          const status = await discoverFfmpeg();
-          if (status.kind === 'unavailable') throw new Error(status.reason);
+          await executeInstaller(brew, ['install', 'ffmpeg-full']);
+          await verifyFfmpeg();
         } else {
           await executeInstaller('/bin/bash', [join(resourceDirectory, 'scripts', 'install-transcription-runtime.sh'), brew, userDataDirectory]);
           const status = await whisperStatus();
@@ -105,12 +114,11 @@ export function registerLocalRuntimeInstaller(
         const appData = process.env.LOCALAPPDATA;
         if (!appData || !isAbsolute(appData)) throw new Error('Windows App Installer (WinGet) is unavailable.');
         const winget = join(appData, 'Microsoft', 'WindowsApps', 'winget.exe');
-        if ((await discoverFfmpeg()).kind !== 'unavailable') return ok(true);
+        if (await ffmpegReady()) return ok(true);
         await executeInstaller(winget, ['install', '--id', 'Gyan.FFmpeg', '--exact', '--source', 'winget',
           '--scope', 'user', '--no-upgrade', '--disable-interactivity', '--accept-source-agreements',
           '--accept-package-agreements']);
-        const status = await discoverFfmpeg();
-        if (status.kind === 'unavailable') throw new Error(status.reason);
+        await verifyFfmpeg();
       } else {
         if ((await whisperStatus()).ready) return ok(true);
         const systemRoot = process.env.SystemRoot;

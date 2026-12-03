@@ -2,9 +2,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ execute: vi.fn(), spawn: vi.fn(), access: vi.fn(), discover: vi.fn(), track: vi.fn() }));
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), spawn: vi.fn(), access: vi.fn(), discover: vi.fn(), track: vi.fn(), captions: vi.fn() }));
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn, execFile: Object.assign(vi.fn(), { [Symbol.for('nodejs.util.promisify.custom')]: mocks.execute }) }));
 vi.mock('node:fs/promises', () => ({ access: mocks.access }));
+vi.mock('../src/main/ffmpegCaptionReadiness', () => ({ FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE: 'Update VIDEO_TOOL_FFMPEG_PATH.', FFMPEG_CAPTION_UNAVAILABLE: 'Caption rendering is unavailable.', supportsCaptionRendering: mocks.captions }));
 vi.mock('../src/main/ffmpegDiscovery', () => ({ discoverFfmpeg: mocks.discover }));
 vi.mock('../src/main/localProcesses', () => ({ localProcesses: { assertAvailable: vi.fn(), track: mocks.track } }));
 import { registerLocalRuntimeInstaller } from '../src/main/localRuntimeInstaller';
@@ -14,6 +15,7 @@ function setup() {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
   vi.spyOn(process, 'arch', 'get').mockReturnValue('arm64');
   mocks.access.mockResolvedValue(undefined);
+  mocks.captions.mockResolvedValue(true);
   mocks.execute.mockImplementation(() => Object.assign(Promise.resolve({}), { child: {} }));
   mocks.spawn.mockImplementation(() => { const child = new EventEmitter(); queueMicrotask(() => child.emit('close', 0)); return child; });
   const handle = vi.fn();
@@ -26,7 +28,7 @@ it('installs FFmpeg through Homebrew and checks discovery again', async () => {
   const { invoke } = setup();
   mocks.discover.mockResolvedValueOnce({ kind: 'unavailable' }).mockResolvedValue({ kind: 'system' });
   expect(await invoke('ffmpeg')).toMatchObject({ ok: true });
-  expect(mocks.spawn).toHaveBeenCalledWith(expect.stringMatching(/\/brew$/), ['install', 'ffmpeg'], expect.any(Object));
+  expect(mocks.spawn).toHaveBeenCalledWith(expect.stringMatching(/\/brew$/), ['install', 'ffmpeg-full'], expect.any(Object));
   expect(mocks.discover).toHaveBeenCalledTimes(2);
 });
 it('runs the managed Whisper installer on macOS without the Windows x64 restriction', async () => {
@@ -97,4 +99,20 @@ it('returns a timeout even if a privileged installer does not close', async () =
   await vi.advanceTimersByTimeAsync(1);
   await vi.advanceTimersByTimeAsync(20 * 60_000);
   expect(await result).toMatchObject({ ok: false, error: { message: expect.stringContaining('timed out') } });
+});
+
+it('does not install packages when an incompatible explicit FFmpeg override must be changed', async () => {
+  const { invoke } = setup();
+  mocks.discover.mockResolvedValue({ kind: 'configured', executablePath: '/configured/ffmpeg' });
+  mocks.captions.mockResolvedValue(false);
+  expect(await invoke('ffmpeg')).toMatchObject({ ok: false, error: { message: expect.stringContaining('VIDEO_TOOL_FFMPEG_PATH') } });
+  expect(mocks.spawn).not.toHaveBeenCalled();
+  expect(mocks.execute).not.toHaveBeenCalled();
+});
+it('replaces a present but caption-incapable macOS runtime with ffmpeg-full', async () => {
+  const { invoke } = setup();
+  mocks.discover.mockResolvedValue({ kind: 'system', executablePath: '/ffmpeg' });
+  mocks.captions.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect(await invoke('ffmpeg')).toMatchObject({ ok: true });
+  expect(mocks.spawn).toHaveBeenCalledWith(expect.stringMatching(/brew$/), ['install', 'ffmpeg-full'], expect.any(Object));
 });

@@ -69,6 +69,7 @@ describe('export IPC service', () => {
       assets: { openPlaybackSource: async () => null },
       jobs: new ExportJobStore({ createId: () => 'export_01' }),
       exportsRoot: join(root, 'exports'),
+      inspectCaptionSupport: async () => true,
       discoverFfmpeg: async () => ({ kind: 'configured', executablePath: join(root, 'bin', 'ffmpeg') })
     });
 
@@ -551,4 +552,16 @@ describe('export shutdown cancellation', () => {
     expect(jobs.get('cancelled_preparation')?.state.kind).toBe('cancelled');
     expect((await readdir(join(root, 'exports'))).filter((name) => name.startsWith('.stage-'))).toEqual([]);
   });
+});
+
+it('reports a configured FFmpeg override without captions as unavailable with actionable path-free guidance', async () => {
+  const service = new ExportIpcService({
+    projects: { open: async () => SNAPSHOT }, assets: { openPlaybackSource: async () => null },
+    jobs: new ExportJobStore(), exportsRoot: '/private/exports',
+    discoverFfmpeg: async () => ({ kind: 'configured', executablePath: '/private/ffmpeg' }),
+    inspectCaptionSupport: async () => false
+  });
+  const status = await service.getFfmpegRuntimeStatus();
+  expect(status).toMatchObject({ ok: true, value: { kind: 'unavailable', reason: expect.stringContaining('VIDEO_TOOL_FFMPEG_PATH') } });
+  expect(JSON.stringify(status)).not.toContain('/private');
 });

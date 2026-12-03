@@ -1,3 +1,4 @@
+import type { LocalFfmpegRuntimeStatus } from '../src/shared/exportTypes';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,7 @@ async function setup(options: { provider?: ShortsSelectionProvider; transcript?:
   let exportCounter = 0;
   const exportStates = new Map<string, 'completed' | 'cancelled'>();
   const exports = {
+    getFfmpegRuntimeStatus: vi.fn(async (): Promise<ApiResponse<LocalFfmpegRuntimeStatus>> => ({ ok: true, value: { kind: 'system' } })),
     startExportJob: vi.fn(async (input: { projectId: string }) => {
       const id = `export-${++exportCounter}`; exportStates.set(id, 'completed');
       return { ok: true, value: { id, projectId: input.projectId, state: { kind: 'queued' } } };
@@ -241,4 +243,12 @@ describe('local multi-shorts service', () => {
     expect(value(await restarted.get({ jobId: job.id }))).toMatchObject({ stage: 'failed', errorCode: 'interrupted', cleanupComplete: false });
     expect(s.exports.startExportJob).not.toHaveBeenCalled();
   });
+});
+
+it('refuses automatic shorts before transcription or source rendering when caption rendering is unavailable', async () => {
+  const s = await setup();
+  s.exports.getFfmpegRuntimeStatus.mockResolvedValue({ ok: true, value: { kind: 'unavailable', reason: 'Caption rendering is unavailable.' } });
+  expect(await s.service.start({ ...s.request, outputMode: 'edit-tabs' })).toMatchObject({ ok: false, error: { message: 'Caption rendering is unavailable.' } });
+  expect(s.transcription.start).not.toHaveBeenCalled();
+  expect(s.exports.startExportJob).not.toHaveBeenCalled();
 });

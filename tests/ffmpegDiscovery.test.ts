@@ -22,7 +22,7 @@ describe('FFmpeg discovery', () => {
     // verifies that a link is canonicalized to its target.
     if (process.platform !== 'win32') await symlink(target, configured);
 
-    await expect(discoverFfmpeg({ environment: { VIDEO_TOOL_FFMPEG_PATH: configured }, platform: 'darwin' })).resolves.toEqual({
+    await expect(discoverFfmpeg({ environment: { VIDEO_TOOL_FFMPEG_PATH: configured }, platform: 'darwin', homebrewPrefixes: [] })).resolves.toEqual({
       kind: 'configured',
       executablePath: await realpath(target)
     });
@@ -36,13 +36,22 @@ describe('FFmpeg discovery', () => {
     await executable(binaryPath);
 
     await expect(
-      discoverFfmpeg({ environment: { PATH: `relative-bin${delimiter}${binaryDirectory}` }, platform: 'darwin' })
+      discoverFfmpeg({ environment: { PATH: `relative-bin${delimiter}${binaryDirectory}` }, platform: 'darwin', homebrewPrefixes: [] })
     ).resolves.toEqual({ kind: 'system', executablePath: await realpath(binaryPath) });
   });
 
   it('fails closed when a configured path is relative instead of falling back to PATH', async () => {
     await expect(
-      discoverFfmpeg({ environment: { VIDEO_TOOL_FFMPEG_PATH: 'ffmpeg', PATH: '/usr/bin' }, platform: 'darwin' })
+      discoverFfmpeg({ environment: { VIDEO_TOOL_FFMPEG_PATH: 'ffmpeg', PATH: '/usr/bin' }, platform: 'darwin', homebrewPrefixes: [] })
     ).resolves.toEqual({ kind: 'unavailable', reason: 'Configured FFmpeg path must be absolute.' });
   });
+});
+
+it('prefers Homebrew ffmpeg-full over a basic PATH build on macOS', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ffmpeg-full-discovery-'));
+  const basic = join(root, 'bin'); const full = join(root, 'opt', 'ffmpeg-full', 'bin');
+  await mkdir(basic, { recursive: true }); await mkdir(full, { recursive: true });
+  await executable(join(basic, 'ffmpeg')); await executable(join(full, 'ffmpeg'));
+  expect(await discoverFfmpeg({ platform: 'darwin', environment: { PATH: basic }, homebrewPrefixes: [root] })).toEqual({ kind: 'system', executablePath: await realpath(join(full, 'ffmpeg')) });
+  expect(await discoverFfmpeg({ platform: 'darwin', environment: { PATH: basic, VIDEO_TOOL_FFMPEG_PATH: join(basic, 'ffmpeg') }, homebrewPrefixes: [root] })).toEqual({ kind: 'configured', executablePath: await realpath(join(basic, 'ffmpeg')) });
 });
