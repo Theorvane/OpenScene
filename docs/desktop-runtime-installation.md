@@ -34,8 +34,11 @@ upstream binary. A regular executable wrapper satisfies the runtime resolver's
 symlink protection. The model and runtime live under Electron userData, not in the
 application bundle. The Linux shell script is included as a packaged resource.
 
-CI runs runtime boundary tests, typecheck and production builds on Windows, macOS
-and Linux, alongside the full repository test job. Ubuntu also verifies the official
+The proposed workflow in docs/ci/desktop-runtime-platforms.yml runs runtime boundary
+tests, typecheck and production builds on Windows, macOS and Linux, alongside the
+full repository test job. Move it into .github/workflows/ to activate it. Publishing
+actions workflows requires GitHub workflow write permission; the current credentials
+cannot publish that directory. Ubuntu also verifies the official
 binary without downloading the model. Native OS permission prompts, package
 repositories and all Linux distributions still require explicit testing; platform
 selector mocks do not establish native installation success.
