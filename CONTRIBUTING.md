@@ -26,7 +26,7 @@ OpenScene is a local video editor with Timeline, a node Canvas and an editing ag
    npm run build
    ```
    FFmpeg-backed tests require a local `ffmpeg` executable on `PATH` or `VIDEO_TOOL_FFMPEG_PATH`; do not skip or weaken media tests.
-   Initialize `external/opencut` before these checks. Editing behavior belongs in `src/shared/` and must be exposed through desktop UI and agent capability discovery. Exercise affected desktop flows and report any unverified platform behavior.
+   Initialize pinned submodules (`external/ffmpeg-skill` and `external/autoclip`) before these checks. Editing behavior belongs in `src/shared/` and must be exposed through desktop UI and agent capability discovery. Exercise affected desktop flows and report any unverified platform behavior.
 5. Push the branch and open a pull request **to `dev`**. Complete the pull request template, link the issue, and describe validation performed.
 
 Releases are prepared separately through reviewed pull requests from **`dev` to `main`**. Do not target feature work directly at `main`.

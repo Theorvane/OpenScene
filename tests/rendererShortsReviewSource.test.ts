@@ -44,9 +44,10 @@ describe('renderer shorts review UI source & CUA contract', () => {
   it('opens requested results through the video list without a default shorts review screen', () => {
     const results = readFileSync(new URL('../src/renderer/src/editor/VideoResultsList.tsx', import.meta.url), 'utf8');
     expect(timelineEditorSource).not.toContain('<ShortsReviewWorkspace');
-    expect(results.indexOf('await editor.refreshProjects()')).toBeLessThan(results.indexOf('await editor.openProject(id)'));
+    expect(results.indexOf('await editor.refreshProjects()')).toBeLessThan(results.indexOf('await navigation.openProject(id,'));
     expect(results).toContain("writeExportFramePreference(id, 'portrait')");
-    expect(results).toContain('editor.hasUnsavedTimeline && !await editor.saveTimeline()');
+    expect(results).toContain('if (editor.hasUnsavedTimeline)');
+    expect(results).not.toContain('await editor.saveTimeline()');
     expect(results).toContain("exported.state.kind === 'completed'");
   });
 

@@ -4,7 +4,8 @@ import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
 import { ProjectSidebar } from './ProjectSidebar';
-import { VideoResultsList } from './editor/VideoResultsList';
+import type { RequestedShortsContext } from './editor/RequestedShortsReview';
+import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
 import { SettingsWorkspace } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
@@ -35,6 +36,12 @@ export function App(): ReactElement {
   const pagePanelRefs = useRef<Partial<Record<AppPageId, HTMLElement>>>({});
   const pendingFocusPageRef = useRef<AppPageId | null>(null);
   const [chatRestoreRequest, setChatRestoreRequest] = useState<AgentChatRestoreRequest | null>(null);
+  const shortsReviewActivationRef = useRef(0);
+  const [shortsReview, setShortsReview] = useState<{
+    readonly context: RequestedShortsContext;
+    readonly visible: boolean;
+    readonly activationId: number;
+  } | null>(null);
   const [pageHistory, setPageHistory] = useState<readonly AppPageId[]>([]);
   const activePage = APP_PAGE_BY_ID[activePageId];
   const activeProjectContext = useMemo<EditAgentProjectContext | null>(() => {
@@ -157,6 +164,41 @@ export function App(): ReactElement {
     setChatRestoreRequest(null);
   }, []);
 
+  const openShortsReview = useCallback((sourceProjectId: string, jobId: string): void => {
+    if (editor.project === null) return;
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => ({
+      context:
+        current?.context.sourceProjectId === sourceProjectId && current.context.jobId === jobId
+          ? current.context
+          : { sourceProjectId, jobId },
+      visible: true,
+      activationId
+    }));
+    navigateToPage('edit');
+  }, [editor.project, navigateToPage]);
+
+  const closeShortsReview = useCallback((): void => {
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => (current === null ? null : { ...current, visible: false, activationId }));
+  }, []);
+
+  const reopenShortsReview = useCallback((): void => {
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => (current === null ? null : { ...current, visible: true, activationId }));
+  }, []);
+
+  const invalidateShortsReview = useCallback((): void => {
+    shortsReviewActivationRef.current += 1;
+    setShortsReview(null);
+  }, []);
+
+  useEffect(() => {
+    if (editor.project !== null) return;
+    shortsReviewActivationRef.current += 1;
+    setShortsReview(null);
+  }, [editor.project]);
+
   const workspaceIsVisible = isWorkspacePageId(activePageId);
   const [projectTabs, setProjectTabs] = useState<readonly ProjectTab[]>([]);
 
@@ -202,7 +244,22 @@ export function App(): ReactElement {
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
-          {editor.project && <VideoResultsList editor={editor} active={workspaceIsVisible} onSelectProject={id => { void selectProjectTab(id); }} onInspectAsset={id => { editor.setSelectedAssetId(id); setSourcePreview(true); navigateToPage('edit'); }} />}
+          {editor.project && (
+            <RequestedShortsWorkflow
+              editor={editor}
+              active={workspaceIsVisible}
+              reviewContext={shortsReview?.context ?? null}
+              reviewVisible={shortsReview?.visible ?? false}
+              reviewActivationId={shortsReview?.activationId ?? 0}
+              onOpenReview={openShortsReview}
+              onCloseReview={closeShortsReview}
+              onReopenReview={reopenShortsReview}
+              onInvalidateReview={invalidateShortsReview}
+              onSelectProject={id => { void selectProjectTab(id); }}
+              onInspectAsset={id => { editor.setSelectedAssetId(id); setSourcePreview(true); navigateToPage('edit'); }}
+              onEdit={() => { setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }}
+            />
+          )}
         </>}
         inlineAgentChat={editorView === 'shorts'}
         activePage={activePage}
@@ -222,6 +279,7 @@ export function App(): ReactElement {
         onChatRestoreHandled={clearChatRestoreRequest}
         canNavigateBack={pageHistory.length > 0}
         onNavigateBack={navigateBack}
+        onOpenShortsReview={openShortsReview}
       >
       <div className="app-page-stack">
           {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}

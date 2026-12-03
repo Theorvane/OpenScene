@@ -153,7 +153,7 @@ export function EditorProgramSplitter({ programPercent, onProgramPercentChange }
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const workspaceRect = event.currentTarget.parentElement?.getBoundingClientRect();
     if (workspaceRect === undefined) return;
-    const headerBottom = event.currentTarget.parentElement?.querySelector('.oc-editor-host__header')?.getBoundingClientRect().bottom;
+    const headerBottom = event.currentTarget.parentElement?.querySelector('.os-editor-workbench__header')?.getBoundingClientRect().bottom;
     const contentTop = headerBottom ?? workspaceRect.top;
     onProgramPercentChange(((event.clientY - contentTop) / (workspaceRect.bottom - contentTop)) * 100);
   };

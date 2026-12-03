@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 
-import { EditorToolRail } from '../../../../external/opencut/apps/web/src/components/editor/editor-tool-rail';
+import { EditorToolRail } from './workbench/EditorToolRail';
 import { DEFAULT_MEDIA_LIBRARY_FILTERS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
 import { AssetBin } from './AssetBin';
 import type { EditorLeftDockTabId } from './dockTabs';

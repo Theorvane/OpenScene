@@ -6,7 +6,7 @@ Timeline and Canvas are two views of the same saved timeline. The interaction or
 
 ## Timeline mode
 
-The Timeline / Canvas switch changes the project's editing surface. Timeline contains a media dock, Program Monitor, Inspector and multitrack timeline. OpenCut presentation components are hosted by OpenScene's controller; playback, edits, saves and export use OpenScene's shared model.
+The Timeline / Canvas switch changes the project's editing surface. Timeline contains a media dock, Program Monitor, Inspector and multitrack timeline. OpenScene-owned workbench presentation components (`src/renderer/src/editor/workbench/`) are hosted by OpenScene's controller; playback, edits, saves and export use OpenScene's shared model.
 
 The Inspector groups clip editing, video appearance, audio and text controls. It supports trimming/splitting, speed, duplication, transitions, colour, transforms, opacity, audio level and separation, plus title/caption typography. Font family and weight, shadow, outline, background and placement are persisted settings. Preview remains best-effort; final delivery is the rendered output.
 

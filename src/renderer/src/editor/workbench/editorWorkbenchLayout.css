@@ -1,0 +1,299 @@
+/* OpenScene-owned editor workbench grid layout, responsive stacking, and accessible controls. */
+
+.os-editor-workbench {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--os-ui-canvas, var(--background));
+  color: var(--foreground);
+  grid-template-areas:
+    "header header header header header"
+    "left leftsplit program inspectsplit inspector"
+    "left leftsplit splitter inspectsplit inspector"
+    "left leftsplit timeline inspectsplit inspector";
+  grid-template-columns:
+    var(--editor-left-dock-width, 260px)
+    var(--space-2, 8px)
+    minmax(0, 1fr)
+    var(--space-2, 8px)
+    var(--editor-inspector-width, 300px);
+  grid-template-rows:
+    46px
+    minmax(0, var(--editor-program-percent, 58fr))
+    var(--space-2, 8px)
+    minmax(var(--editor-timeline-min-height, 150px), var(--editor-timeline-percent, 42fr));
+}
+
+.os-editor-workbench__auxiliary {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.os-editor-workbench__header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--space-3, 12px);
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.os-editor-workbench__left {
+  grid-area: left;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.os-editor-workbench__program {
+  grid-area: program;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.os-editor-workbench__program > * {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.os-editor-workbench__timeline {
+  grid-area: timeline;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.os-editor-workbench__timeline > * {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.os-editor-workbench__inspector {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.os-editor-workbench__inspector > * {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Inspector docked on the left side of the monitor/timeline */
+.os-editor-workbench--inspector-left {
+  grid-template-areas:
+    "header header header header header"
+    "left leftsplit inspector inspectsplit program"
+    "left leftsplit inspector inspectsplit splitter"
+    "left leftsplit inspector inspectsplit timeline";
+  grid-template-columns:
+    var(--editor-left-dock-width, 260px)
+    var(--space-2, 8px)
+    var(--editor-inspector-width, 300px)
+    var(--space-2, 8px)
+    minmax(0, 1fr);
+}
+
+/* Left dock hidden */
+.os-editor-workbench--left-hidden {
+  grid-template-areas:
+    "header header header"
+    "program inspectsplit inspector"
+    "splitter inspectsplit inspector"
+    "timeline inspectsplit inspector";
+  grid-template-columns:
+    minmax(0, 1fr)
+    var(--space-2, 8px)
+    var(--editor-inspector-width, 300px);
+}
+
+.os-editor-workbench--left-hidden > .os-editor-workbench__left,
+.os-editor-workbench--left-hidden > .editor-left-dock-splitter {
+  display: none;
+}
+
+.os-editor-workbench--left-hidden.os-editor-workbench--inspector-left {
+  grid-template-areas:
+    "header header header"
+    "inspector inspectsplit program"
+    "inspector inspectsplit splitter"
+    "inspector inspectsplit timeline";
+  grid-template-columns:
+    var(--editor-inspector-width, 300px)
+    var(--space-2, 8px)
+    minmax(0, 1fr);
+}
+
+/* Inspector hidden or floating */
+.os-editor-workbench--inspector-hidden,
+.os-editor-workbench--inspector-floating {
+  grid-template-areas:
+    "header header header"
+    "left leftsplit program"
+    "left leftsplit splitter"
+    "left leftsplit timeline";
+  grid-template-columns:
+    var(--editor-left-dock-width, 260px)
+    var(--space-2, 8px)
+    minmax(0, 1fr);
+}
+
+.os-editor-workbench--inspector-hidden > .os-editor-workbench__inspector,
+.os-editor-workbench--inspector-hidden > .editor-inspector-splitter,
+.os-editor-workbench--inspector-floating > .os-editor-workbench__inspector,
+.os-editor-workbench--inspector-floating > .editor-inspector-splitter {
+  display: none;
+}
+
+/* Both left dock and inspector hidden/floating */
+.os-editor-workbench--left-hidden.os-editor-workbench--inspector-hidden,
+.os-editor-workbench--left-hidden.os-editor-workbench--inspector-floating {
+  grid-template-areas:
+    "header"
+    "program"
+    "splitter"
+    "timeline";
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Narrow-window responsive stacking */
+@container (max-width: 1100px) {
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__header { flex: 0 0 auto; order: 0; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__program { flex: 0 0 300px; order: 1; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__left { flex: 0 0 auto; order: 3; }
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .os-editor-workbench__inspector { flex: 0 0 auto; order: 4; }
+  .os-editor-workbench > .editor-floating-layer { order: 5; }
+  .os-editor-workbench > [role="separator"] { display: none; }
+}
+
+@media (max-width: 1120px) {
+  .os-editor-workbench:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .os-editor-workbench__header { flex: 0 0 auto; order: 0; }
+  .os-editor-workbench__program { flex: 0 0 300px; order: 1; }
+  .os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }
+  .os-editor-workbench__left { flex: 0 0 auto; order: 3; }
+  .os-editor-workbench__inspector { flex: 0 0 auto; order: 4; }
+  .os-editor-workbench > .editor-floating-layer { order: 5; }
+  .os-editor-workbench > [role="separator"] { display: none; }
+}
+
+/* Accessible timing commit field */
+.os-timing-commit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.os-timing-commit__input {
+  flex: 1 1 76px;
+  min-width: 68px;
+  font-variant-numeric: tabular-nums;
+}
+
+.os-timing-commit__input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.os-timing-commit__apply {
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-control);
+  color: var(--foreground);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.os-timing-commit__apply:hover:not(:disabled) {
+  background: var(--surface-control-hover);
+  border-color: var(--ring);
+}
+
+.os-timing-commit__apply:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.os-timing-commit__apply:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.os-timing-commit__output {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--text-weak);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Native accessible playhead scrubber in the timeline toolbar/header */
+.os-playhead-scrubber {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.os-playhead-scrubber__range {
+  width: 120px;
+  accent-color: var(--primary);
+  cursor: ew-resize;
+}
+
+.os-playhead-scrubber__range:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.os-playhead-scrubber__range:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.os-playhead-scrubber__readout {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

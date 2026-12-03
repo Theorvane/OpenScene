@@ -29,9 +29,10 @@ type AppShellProps = {
   readonly onChatRestoreHandled?: () => void;
   readonly canNavigateBack?: boolean;
   readonly onNavigateBack?: () => void;
+  readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function AppShellContent({ activePage, children, sidebar, onPageChange, activeProjectContext, inlineAgentChat = false, hasUnsavedTimeline }: AppShellProps): ReactElement {
+function AppShellContent({ activePage, children, sidebar, onPageChange, activeProjectContext, inlineAgentChat = false, hasUnsavedTimeline, onOpenShortsReview }: AppShellProps): ReactElement {
   const { isBusy, pendingApproval } = useAgentChat();
   const navigationLocked = isBusy || pendingApproval !== null;
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -52,7 +53,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
       <div className={`desktop-shell__content${naturalVisible ? ' desktop-shell__content--natural' : ''}`}>
         <div className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>{children}</div>
         <div className="desktop-shell__chat" hidden={!naturalVisible}>
-          <AgentChatPanel inline onOpenSettings={() => onPageChange('settings')} />
+          <AgentChatPanel inline onOpenSettings={() => onPageChange('settings')} onOpenShortsReview={onOpenShortsReview} />
         </div>
       </div>
     </div>

@@ -1,7 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TIMELINE_EDITOR_SOURCE_URL = new URL('../src/renderer/src/editor/TimelineEditor.tsx', import.meta.url);
 const TIMELINE_EDITOR_LAYOUT_CONTROLS_SOURCE_URL = new URL('../src/renderer/src/editor/TimelineEditorLayoutControls.tsx', import.meta.url);
 const APP_SHELL_SOURCE_URL = new URL('../src/renderer/src/AppShell.tsx', import.meta.url);
@@ -10,8 +13,8 @@ const NATIVE_MENU_COMMANDS_SOURCE_URL = new URL('../src/renderer/src/editor/useE
 const SHORTCUT_PREFERENCE_HOOK_SOURCE_URL = new URL('../src/renderer/src/editor/useEditorShortcutPreference.ts', import.meta.url);
 const TIMELINE_SHORTCUTS_SOURCE_URL = new URL('../src/renderer/src/editor/useTimelineShortcuts.ts', import.meta.url);
 const STYLES_SOURCE_URL = new URL('../src/renderer/src/styles.css', import.meta.url);
-const OPENCUT_HOST_STYLES_SOURCE_URL = new URL('../external/opencut/apps/web/src/components/editor/editor-workspace-host.css', import.meta.url);
-const OPENCUT_HEADER_SOURCE_URL = new URL('../external/opencut/apps/web/src/components/editor/editor-header.tsx', import.meta.url);
+const WORKBENCH_LAYOUT_STYLES_SOURCE_URL = new URL('../src/renderer/src/editor/workbench/editorWorkbenchLayout.css', import.meta.url);
+const WORKBENCH_HEADER_SOURCE_URL = new URL('../src/renderer/src/editor/EditorWorkbenchHeader.tsx', import.meta.url);
 
 const normalizedSource = (source: string): string => source.replace(/\r\n/g, '\n');
 
@@ -28,8 +31,8 @@ async function readStylesSource(): Promise<string> {
   return normalizedSource(await readFile(STYLES_SOURCE_URL, 'utf8'));
 }
 
-async function readOpenCutHostStylesSource(): Promise<string> {
-  return normalizedSource(await readFile(OPENCUT_HOST_STYLES_SOURCE_URL, 'utf8'));
+async function readWorkbenchLayoutStylesSource(): Promise<string> {
+  return normalizedSource(await readFile(WORKBENCH_LAYOUT_STYLES_SOURCE_URL, 'utf8'));
 }
 
 async function readAppShellSource(): Promise<string> {
@@ -51,6 +54,20 @@ async function readShortcutSource(): Promise<string> {
   ]);
 
   return normalizedSource(`${hookSource}\n${shortcutsSource}`);
+}
+
+async function collectFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await collectFiles(fullPath));
+    } else if (entry.isFile()) {
+      files.push(fullPath);
+    }
+  }
+  return files;
 }
 
 describe('timeline editor layout source contract', () => {
@@ -75,13 +92,13 @@ describe('timeline editor layout source contract', () => {
   it('uses application chrome for project identity and omits a duplicate workbench header', async () => {
     const source = await readTimelineEditorSource();
     const appShellSource = await readAppShellSource();
-    const headerSource = normalizedSource(await readFile(OPENCUT_HEADER_SOURCE_URL, 'utf8'));
+    const headerSource = normalizedSource(await readFile(WORKBENCH_HEADER_SOURCE_URL, 'utf8'));
 
     expect(source).not.toContain('<EditorHeader');
     expect(source).toContain('showProjectIdentity={false}');
     expect(source).toContain('showSettingsShortcut={false}');
-    expect(headerSource).toContain('className="oc-editor-header__brand"');
-    expect(headerSource).toContain('className="oc-editor-header__project"');
+    expect(headerSource).toContain('className="os-editor-header__brand"');
+    expect(headerSource).toContain('className="os-editor-header__project"');
     expect(source).toContain('<h1 id="timeline-editor-title">OpenScene</h1>');
     expect(source).toContain('<span className="editor-program-region__subtitle">Timeline editor</span>');
     expect(appShellSource).not.toContain('product-chrome__eyebrow');
@@ -121,44 +138,44 @@ describe('timeline editor layout source contract', () => {
   it('Given inspector placement modes, When rendered, Then the inspector can dock left, dock right, or float in-app', async () => {
     const source = await readTimelineEditorSource();
     const styles = await readStylesSource();
-    const hostStyles = await readOpenCutHostStylesSource();
+    const workbenchStyles = await readWorkbenchLayoutStylesSource();
     const nativeMenuSource = await readNativeMenuCommandsSource();
 
-		expect(source).toContain('oc-editor-host--inspector-${layoutPreference.inspectorPlacement}');
-		expect(source).toContain('layoutPreference.inspectorPlacement !== \'floating\'');
-		expect(source).toContain('layoutPreference.floatingPanels.inspector.floating');
-		expect(nativeMenuSource).toContain('toggleProjectFloating');
-		expect(nativeMenuSource).toContain('toggleProgramFloating');
-		expect(nativeMenuSource).toContain('toggleInspectorFloating');
-		expect(nativeMenuSource).toContain('applyCompactReviewPreset');
-		expect(nativeMenuSource).toContain('applyReviewDeckPreset');
-		expect(source).toContain('className="editor-floating-layer"');
-		expect(source).toContain('aria-label="Floating workspace panels"');
-		expect(hostStyles).toContain('.oc-editor-host--inspector-left');
-		expect(hostStyles).toContain('.oc-editor-host--inspector-floating');
-		expect(styles).toContain('.editor-floating-layer');
-		expect(styles).toContain('.editor-floating-panel');
-		expect(styles).toContain('.editor-floating-panel__move-controls');
-		expect(styles).not.toContain('.editor-floating-inspector');
-		expect(styles).not.toContain('window.open');
-	});
+    expect(source).toContain('os-editor-workbench--inspector-${layoutPreference.inspectorPlacement}');
+    expect(source).toContain('layoutPreference.inspectorPlacement !== \'floating\'');
+    expect(source).toContain('layoutPreference.floatingPanels.inspector.floating');
+    expect(nativeMenuSource).toContain('toggleProjectFloating');
+    expect(nativeMenuSource).toContain('toggleProgramFloating');
+    expect(nativeMenuSource).toContain('toggleInspectorFloating');
+    expect(nativeMenuSource).toContain('applyCompactReviewPreset');
+    expect(nativeMenuSource).toContain('applyReviewDeckPreset');
+    expect(source).toContain('className="editor-floating-layer"');
+    expect(source).toContain('aria-label="Floating workspace panels"');
+    expect(workbenchStyles).toContain('.os-editor-workbench--inspector-left');
+    expect(workbenchStyles).toContain('.os-editor-workbench--inspector-floating');
+    expect(styles).toContain('.editor-floating-layer');
+    expect(styles).toContain('.editor-floating-panel');
+    expect(styles).toContain('.editor-floating-panel__move-controls');
+    expect(styles).not.toContain('.editor-floating-inspector');
+    expect(styles).not.toContain('window.open');
+  });
 
   it('Given responsive layout CSS, When sidebars are hidden or stacked, Then the desktop splitter is disabled at mobile width', async () => {
     const styles = await readStylesSource();
-    const hostStyles = await readOpenCutHostStylesSource();
+    const workbenchStyles = await readWorkbenchLayoutStylesSource();
 
-    expect(hostStyles).toContain('.oc-editor-host--left-hidden');
-    expect(hostStyles).toContain('.oc-editor-host--inspector-hidden');
+    expect(workbenchStyles).toContain('.os-editor-workbench--left-hidden');
+    expect(workbenchStyles).toContain('.os-editor-workbench--inspector-hidden');
     expect(styles).toContain('#app-workspace-panel-edit {\n  container-type: inline-size;');
-    expect(hostStyles).toContain('@container (max-width: 1100px)');
+    expect(workbenchStyles).toContain('@container (max-width: 1100px)');
     expect(styles).toContain('.editor-program-splitter');
     expect(styles).toContain('.editor-left-dock-splitter');
     expect(styles).toContain('.editor-inspector-splitter');
-    expect(hostStyles).toContain('@media (max-width: 1120px)');
-    expect(hostStyles).toContain('.oc-editor-host__program { flex: 0 0 300px; order: 1; }');
-    expect(hostStyles).toContain('.oc-editor-host__timeline { flex: 0 0 280px; order: 2; }');
-    expect(hostStyles).toContain('.oc-editor-host > .editor-floating-layer { order: 5; }');
-    expect(hostStyles).toContain('.oc-editor-host > [role="separator"] { display: none; }');
+    expect(workbenchStyles).toContain('@media (max-width: 1120px)');
+    expect(workbenchStyles).toContain('.os-editor-workbench__program { flex: 0 0 300px; order: 1; }');
+    expect(workbenchStyles).toContain('.os-editor-workbench__timeline { flex: 0 0 280px; order: 2; }');
+    expect(workbenchStyles).toContain('.os-editor-workbench > .editor-floating-layer { order: 5; }');
+    expect(workbenchStyles).toContain('.os-editor-workbench > [role="separator"] { display: none; }');
     expect(styles).not.toContain('grid-area: command;');
     expect(styles).toContain('.editor-program-splitter {');
     expect(styles).toContain('display: none;');
@@ -183,11 +200,33 @@ describe('timeline editor layout source contract', () => {
     expect(source).not.toContain('Timeline commands');
     expect(source).not.toContain('Split at playhead</button>');
     expect(shortcutSource).toContain('EDITOR_SHORTCUT_STORAGE_KEY');
-    // Matching goes through the binding, so a disabled binding stays disabled
-    // and the default's alternate chords (Backspace for Delete) also fire.
     expect(shortcutSource).toContain('isEditorShortcutBindingMatch');
     expect(shortcutSource).toContain('getEditorShortcutBindings(input.shortcutPreferences)');
     expect(source).not.toContain('ipcRenderer');
     expect(shortcutSource).not.toContain('ipcRenderer');
+  });
+
+  it('contains zero external/opencut references across src, tsconfig.web.json, electron-builder.yml, and .gitmodules', async () => {
+    const srcFiles = await collectFiles(join(REPO_ROOT, 'src'));
+    const checkedPaths = [
+      ...srcFiles,
+      join(REPO_ROOT, 'tsconfig.web.json'),
+      join(REPO_ROOT, 'electron-builder.yml'),
+      join(REPO_ROOT, '.gitmodules')
+    ];
+
+    const matches: string[] = [];
+    for (const filePath of checkedPaths) {
+      const content = await readFile(filePath, 'utf8');
+      if (content.includes('external/opencut')) {
+        matches.push(filePath);
+      }
+    }
+
+    expect(matches).toEqual([]);
+
+    const electronBuilderConfig = await readFile(join(REPO_ROOT, 'electron-builder.yml'), 'utf8');
+    expect(electronBuilderConfig).toContain('from: resources/licenses/OpenCut-LICENSE.txt');
+    expect(electronBuilderConfig).toContain('to: licenses/OpenCut-LICENSE.txt');
   });
 });
