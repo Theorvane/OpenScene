@@ -1,4 +1,4 @@
-.desktop-shell { --desktop-sidebar-width: var(--os-shell-sidebar-width); padding: 0; gap: 0; block-size: 100dvb; min-block-size: 0; display: flex; flex-direction: column; }
+.desktop-shell { --desktop-sidebar-preferred-width: var(--os-shell-sidebar-width); --desktop-sidebar-width: var(--desktop-sidebar-preferred-width); padding: 0; gap: 0; block-size: 100dvb; min-block-size: 0; display: flex; flex-direction: column; }
 .desktop-shell > .desktop-shell__chrome {
   /* The divider sits outside the control area, keeping its center on whole pixels. */
   box-sizing: content-box;
@@ -29,7 +29,14 @@
 }
 
 :root[data-platform="darwin"] .desktop-shell__chrome-content { --chrome-leading-inset: 86px; width: 100%; margin-left: 0; }
-.desktop-shell__chrome-leading { display: flex; flex: 0 0 auto; align-items: center; gap: var(--os-space-2); }
+/* Keep every chrome action on the leading edge; reserve enough room for the
+   native traffic lights and all four compact controls at the minimum width. */
+:root[data-platform="darwin"] .desktop-shell {
+  --desktop-sidebar-width: max(var(--desktop-sidebar-preferred-width), calc(86px + var(--os-ui-icon-size) + 4 * var(--os-ui-height-sm) + 4 * var(--os-space-1) + var(--os-space-2)));
+}
+.desktop-shell__chrome-leading { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-start; gap: var(--os-space-1); }
+.desktop-shell__chrome-leading .os-ui-button--icon { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
+.desktop-shell__chrome-leading .application-menu { display: flex; align-items: center; }
 .desktop-shell[data-sidebar-open="true"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__chrome-leading {
   flex-basis: calc(var(--desktop-sidebar-width) - env(titlebar-area-x, 0px) - var(--chrome-leading-inset) - var(--os-space-2));
 }
@@ -212,7 +219,7 @@
 .desktop-shell .agent-chat-panel__header { padding-block: 6px; }
 .desktop-shell .os-ws-header__right button { white-space: nowrap; }
 .desktop-shell button:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: 2px; }
-@media (max-width: 1100px) { .desktop-shell { --desktop-sidebar-width: var(--os-shell-sidebar-width-compact); } .desktop-shell .os-ws-header { display: flex; flex-wrap: wrap; gap: 5px; } .desktop-shell .os-ws-header__right { margin-inline-start: auto; } }
+@media (max-width: 1100px) { .desktop-shell { --desktop-sidebar-preferred-width: var(--os-shell-sidebar-width-compact); } .desktop-shell .os-ws-header { display: flex; flex-wrap: wrap; gap: 5px; } .desktop-shell .os-ws-header__right { margin-inline-start: auto; } }
 
 .desktop-project-sessions { margin: 4px 0 8px 12px; padding-inline-start: 8px; border-inline-start: 1px solid var(--os-ui-border); }
 .desktop-project-sessions__heading { display: flex; align-items: center; justify-content: space-between; padding-inline-start: 6px; color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
@@ -292,3 +299,28 @@
 .edit-version-tabs__label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .edit-version-tabs svg { inline-size: var(--os-ui-icon-size); block-size: var(--os-ui-icon-size); }
 .edit-version-tabs .edit-version-tabs__close { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
+
+/* With no sidebar, the editor starts at the window edge. Give tabs their own
+   row so native caption buttons and leading actions never displace that edge. */
+.desktop-shell[data-sidebar-open="false"] > .desktop-shell__chrome:has([data-has-tabs="true"]) {
+  flex-basis: calc(2 * var(--chrome-height));
+  min-block-size: calc(2 * var(--chrome-height));
+}
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] {
+  display: grid;
+  grid-template-columns: auto minmax(32px, 1fr) auto;
+  grid-template-rows: repeat(2, var(--chrome-height));
+  block-size: calc(2 * var(--chrome-height));
+  padding: 0;
+  gap: 0;
+}
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__chrome-leading {
+  grid-area: 1 / 1 / 2 / 2;
+  padding-inline: var(--chrome-leading-inset) var(--os-space-2);
+}
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__editor-tabs {
+  grid-area: 2 / 1 / 3 / 3;
+  border-block-start: 1px solid var(--os-ui-border);
+}
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__drag-space { grid-area: 1 / 2 / 2 / 4; }
+.desktop-shell[data-sidebar-open="false"] .desktop-shell__chrome-content[data-has-tabs="true"] > .desktop-shell__unsaved { grid-area: 2 / 3 / 3 / 4; padding-inline: var(--os-space-2); }

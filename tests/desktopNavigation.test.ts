@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
+import { readFileSync, writeFileSync } from 'node:fs';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 const approval = vi.hoisted(() => ({ pending: null as object | null }));
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ AgentChatProvider: ({ children }: { children: ReactNode }) => children, useAgentChat: () => ({ isBusy: false, pendingApproval: approval.pending }) }));
 vi.mock('../src/renderer/src/AgentChatPanel', () => ({ AgentChatPanel: () => createElement('textarea', { 'aria-label': 'Chat draft', defaultValue: '' }) }));
+vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
+const tabsPath = '../src/renderer/src/EditVersionTabs';
+const { EditVersionTabs } = await import(tabsPath);
 const shellPath = '../src/renderer/src/AppShell';
 const { AppShell } = await import(shellPath);
 
@@ -62,4 +66,25 @@ it('keeps settings and menus in the custom title bar while the native overlay ow
     act(() => root.unmount());
     host.remove();
   }
+});
+
+it('groups settings and sidebar actions before the editing tabs', async () => {
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(AppShell, {
+      activePage: { id: 'edit', chromeLabel: 'Editor' } as any, hasActiveProject: true,
+      onPageChange: vi.fn(), activeProjectContext: null, children: 'Editor', exportEditor: { project: null, isBusy: false } as any,
+      editorTabs: createElement(EditVersionTabs, { versions: [{ id: 'one', label: 'Video 1' }, { id: 'two', label: 'Video 2' }], activeId: 'one', closedIds: [], busy: false, onSelect: vi.fn(), onClose: vi.fn(), onCreate: vi.fn() })
+    })));
+    expect(host.querySelector('.desktop-shell__chrome-leading .desktop-shell__settings')).not.toBeNull();
+    expect(host.querySelector('.desktop-shell__chrome-leading [aria-controls="desktop-resource-sidebar"]')).not.toBeNull();
+    if (process.env.OPENSCENE_THEME_SNAPSHOTS) {
+      const styles = ['src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css', 'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css'];
+      writeFileSync('/tmp/openscene-real-shell.html', `<!doctype html><html><head>${styles.map(path => `<link rel="stylesheet" href="file://${process.cwd()}/${path}">`).join('')}</head><body>${host.innerHTML.replace(/src="[^"]*icon-128[^"]*"/, `src="data:image/png;base64,${readFileSync('resources/icon-128.png').toString('base64')}"`)}</body></html>`);
+    }
+    expect(host.querySelector('.desktop-shell__chrome-leading [aria-controls="desktop-sidebar"]')).not.toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-controls="desktop-sidebar"]')!.click());
+    expect(host.querySelector('.desktop-shell')?.getAttribute('data-sidebar-open')).toBe('false');
+    expect(host.querySelector('#desktop-sidebar')?.hasAttribute('hidden')).toBe(true);
+  } finally { await act(async () => root.unmount()); host.remove(); }
 });

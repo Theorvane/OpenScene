@@ -83,17 +83,6 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
         {!settingsActive && <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("프로젝트 사이드바 전환")} title={t("프로젝트 사이드바")} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </Button>}
-        </div>
-        {editorActive && editorTabs ? (
-          <>
-            <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
-            <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
-            {hasUnsavedTimeline && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
-            <div className="desktop-shell__drag-space" aria-hidden="true" />
-          </>
-        ) : (
-          <span className="desktop-shell__title" title={activeProjectContext?.name ?? "OpenScene"}>{activePage.id === 'settings' ? t("설정") : activeProjectContext?.name ?? 'OpenScene'}{hasUnsavedTimeline && activePage.id !== 'settings' ? ' ·' : ''}</span>
-        )}
         {editorActive && exportEditor && (
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
             title={t("파일, 오디오, 텍스트")} aria-controls="desktop-resource-sidebar" aria-expanded={resourcesVisible}
@@ -113,6 +102,18 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, activePr
             <path d="M9.8 3h4.4l.5 2.4 1.3.8 2.3-.8 2.2 3.8-1.8 1.6v1.6l1.8 1.6-2.2 3.8-2.3-.8-1.3.8-.5 2.4H9.8l-.5-2.4-1.3-.8-2.3.8-2.2-3.8 1.8-1.6v-1.6L3.5 9.2l2.2-3.8 2.3.8 1.3-.8z" />
           </svg>
         </Button>
+        </div>
+        {editorActive && editorTabs ? (
+          <>
+            <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
+            <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
+            {hasUnsavedTimeline && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
+            <div className="desktop-shell__drag-space" aria-hidden="true" />
+          </>
+        ) : (
+          <span className="desktop-shell__title" title={activeProjectContext?.name ?? "OpenScene"}>{activePage.id === 'settings' ? t("설정") : activeProjectContext?.name ?? 'OpenScene'}{hasUnsavedTimeline && activePage.id !== 'settings' ? ' ·' : ''}</span>
+        )}
+
       </div>
     </header>
     <div className="desktop-shell__layout">
