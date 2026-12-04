@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -18,7 +18,7 @@ const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
 
 async function sourceFixture() {
-  const directory = await mkdtemp(join(tmpdir(), 'openscene-transcription-service-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'openscene-transcription-service-'));
   directories.push(directory);
   const filePath = join(directory, 'voice.wav');
   await writeFile(filePath, Buffer.from([1, 2, 3]));
@@ -53,6 +53,7 @@ describe('TranscriptionService', () => {
   it.each([true, false])('writes SRT with unchanged timing when AI review succeeds=%s', async reviewed => {
     const { directory, filePath } = await sourceFixture();
     const projectFolder = join(directory, 'project');
+    await mkdir(projectFolder);
     const service = new TranscriptionService({
       getAsset: async () => asset,
       openAsset: async () => ({ file: await open(filePath, 'r'), filePath, mimeType: asset.mimeType, byteLength: 3 }),
