@@ -6279,6 +6279,29 @@ button {
   font-size: var(--os-font-size-xs);
 }
 
+.agent-model-picker__providers {
+  display: flex;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  gap: var(--os-space-1);
+  padding: var(--os-space-2);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-block-end: 1px solid var(--os-ui-border);
+}
+.agent-model-picker__providers > button {
+  position: relative;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.agent-model-picker__providers > button[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--os-space-2);
+  inset-block-end: 0;
+  border-block-end: 2px solid currentColor;
+}
+
 .agent-model-picker__filters,
 .agent-model-picker__reasoning {
   display: grid;
