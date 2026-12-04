@@ -1,3 +1,6 @@
+import { layoutCaptionText } from './captionTextLayout';
+import { createFontTextMeasurer } from './fontGlyphCoverage';
+import type { TitleFontKey } from './titleTypography';
 import { EXPORT_DEFAULTS } from './exportTypes';
 import { resolvedTitleStyle, titleOutputPosition } from './captionStyle';
 import type { TimelineTitle } from './timelineTypes';
@@ -20,6 +23,9 @@ import type { TimelineTitle } from './timelineTypes';
  * and on a desktop, and neither surface gets to invent its own idea of "big".
  */
 export type TitlePreviewLayout = {
+  readonly text: string;
+  readonly blockWidthPx?: number;
+  readonly lineHeight: number;
   readonly fontSizePx: number;
   readonly offsetXPx: number;
   readonly offsetYPx: number;
@@ -30,7 +36,8 @@ export type TitlePreviewLayout = {
 export function titlePreviewLayout(
   title: TimelineTitle,
   frame: { readonly width: number; readonly height: number },
-  reference: { readonly width: number; readonly height: number } = EXPORT_DEFAULTS
+  reference: { readonly width: number; readonly height: number } = EXPORT_DEFAULTS,
+  fonts?: ReadonlyMap<TitleFontKey, Uint8Array>
 ): TitlePreviewLayout {
   const scale =
     frame.width > 0 && frame.height > 0 && reference.width > 0 && reference.height > 0
@@ -38,8 +45,14 @@ export function titlePreviewLayout(
       : 0;
   const position = titleOutputPosition(title, reference);
   const style = resolvedTitleStyle(title);
+  const bytes = fonts?.get(`${style.fontFamily ?? 'sans'}:${style.fontWeight}`);
+  const measure = bytes ? createFontTextMeasurer(bytes) : null;
+  const textLayout = layoutCaptionText(title, reference, measure ?? ((text, size) => [...text].length * size));
   return {
-    fontSizePx: title.sizePx * scale,
+    text: textLayout.lines.join('\n'),
+    ...(textLayout.lines.length > 1 ? { blockWidthPx: textLayout.blockWidthPx * scale } : {}),
+    lineHeight: textLayout.lineHeightPx / textLayout.fontSizePx,
+    fontSizePx: textLayout.fontSizePx * scale,
     offsetXPx: position.x * scale,
     offsetYPx: position.y * scale,
     outlineWidthPx: style.outlineWidthPx * scale,

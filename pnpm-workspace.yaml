@@ -1,3 +1,4 @@
 allowBuilds:
   electron: set this to true or false
+  electron-winstaller: true
   esbuild: false

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';
+import { localProcesses } from './localProcesses';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
 import { access, lstat, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
@@ -9,12 +10,14 @@ import { pipeline } from 'node:stream/promises';
 import type { SubtitleCue } from '../shared/narrationPlan';
 import type { WhisperCppRuntimeStatus } from '../shared/transcription';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
+import { ffmpegHasNoAudioStream } from './ffmpegExportProcess';
 
 const PROCESS_OUTPUT_LIMIT = 16_384;
 const HEALTH_TIMEOUT_MS = 8_000;
 const NORMALIZE_TIMEOUT_MS = 10 * 60 * 1_000;
 const TRANSCRIBE_TIMEOUT_MS = 60 * 60 * 1_000;
 const KILL_DELAY_MS = 1_000;
+export const TRANSCRIPTION_AUDIO_READY_PERCENT = 20;
 export const MANAGED_WHISPER_RELEASE = 'b4938';
 export const MANAGED_WHISPER_MODEL_SHA256 = '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b';
 
@@ -54,7 +57,8 @@ async function runProcess(input: {
   readonly onOutput?: (chunk: string) => void;
 }): Promise<ProcessResult> {
   if (input.signal?.aborted) throw new WhisperCppProcessError('Transcription was cancelled.');
-  const child = (input.spawnProcess ?? spawn)(input.executablePath, [...input.args], { shell: false, windowsHide: true });
+  const launch = () => (input.spawnProcess ?? spawn)(input.executablePath, [...input.args], { shell: false, windowsHide: true });
+  const child = input.spawnProcess ? launch() : localProcesses.launch(launch);
   let stdout = '';
   let stderr = '';
   let timedOut = false;
@@ -144,9 +148,9 @@ export async function resolveWhisperCppRuntime(options: {
   const modelConfig = explicitModel || join(managedRoot, 'models', 'ggml-small.bin');
   const executablePaths = (await Promise.all(executableConfigs.map((path) => configuredRegularFile(path, true)))).filter((path): path is string => path !== null);
   const executablePath = executablePaths[0];
-  if (executablePath === undefined) return { status: { ready: false, checksumVerified: false, reason: managed ? 'The managed whisper.cpp runtime is not installed. Run "npm run setup:local-ai", then restart OpenScene.' : 'The configured whisper.cpp executable is not a regular accessible file.' } };
+  if (executablePath === undefined) return { status: { ready: false, checksumVerified: false, reason: managed ? 'Whisper.cpp is not installed.' : 'The configured whisper.cpp executable is not a regular accessible file.' } };
   const modelPath = await configuredRegularFile(modelConfig, false);
-  if (modelPath === null) return { status: { ready: false, checksumVerified: false, executableName: basename(executablePath), reason: managed ? 'The managed Whisper model is not installed. Run "npm run setup:local-ai", then restart OpenScene.' : 'The configured whisper.cpp model is not a regular readable file.' } };
+  if (modelPath === null) return { status: { ready: false, checksumVerified: false, executableName: basename(executablePath), reason: managed ? 'The Whisper model is not installed.' : 'The configured whisper.cpp model is not a regular readable file.' } };
 
   const checksumConfig = environment.OPENSCENE_WHISPER_MODEL_SHA256?.trim().toLowerCase() ?? '';
   const expectedChecksum = checksumConfig || (managed ? MANAGED_WHISPER_MODEL_SHA256 : undefined);
@@ -182,7 +186,7 @@ function parseClock(value: string): number | null {
   return ((hours * 60 + minutes) * 60 + seconds) * 1_000 + millis;
 }
 
-export function parseWhisperSrt(value: string): readonly SubtitleCue[] {
+export function parseWhisperSrt(value: string, { allowOverlap = false } = {}): readonly SubtitleCue[] {
   const blocks = value.replace(/^\uFEFF/u, '').trim().split(/\r?\n\s*\r?\n/u).filter(Boolean);
   const cues: SubtitleCue[] = [];
   for (const [index, block] of blocks.entries()) {
@@ -196,7 +200,7 @@ export function parseWhisperSrt(value: string): readonly SubtitleCue[] {
     if (startMs === null || endMs === null || endMs <= startMs || !text || text.length > 500) {
       throw new WhisperCppProcessError(`Subtitle block ${index + 1} is malformed.`);
     }
-    if (cues.length > 0 && startMs < cues[cues.length - 1]!.endMs) {
+    if (!allowOverlap && cues.length > 0 && startMs < cues[cues.length - 1]!.endMs) {
       throw new WhisperCppProcessError(`Subtitle block ${index + 1} overlaps the previous block.`);
     }
     cues.push({ id: `transcript-cue-${index + 1}`, text, startMs, endMs });
@@ -213,6 +217,7 @@ export async function transcribeOpenedAsset(input: {
   readonly language: string;
   readonly signal: AbortSignal;
   readonly temporaryRoot?: string;
+  readonly range?: { readonly startMs: number; readonly endMs: number };
   readonly spawnProcess?: SpawnWhisperProcess;
   readonly onStage: (stage: 'normalizing' | 'transcribing') => void;
   readonly onProgress: (percent: number) => void;
@@ -222,17 +227,30 @@ export async function transcribeOpenedAsset(input: {
   const normalizedPath = join(temporaryDirectory, 'normalized.wav');
   const outputPrefix = join(temporaryDirectory, 'transcript');
   try {
-    await pipeline(input.source.file.createReadStream({ autoClose: false }), createWriteStream(sourcePath, { flags: 'wx', mode: 0o600 }));
+    input.signal.throwIfAborted();
+    await pipeline(input.source.file.createReadStream({ autoClose: false }), createWriteStream(sourcePath, { flags: 'wx', mode: 0o600 }), { signal: input.signal });
+    input.signal.throwIfAborted();
     await input.source.file.close();
     input.onStage('normalizing');
     await runProcess({
       executablePath: input.ffmpegPath,
-      args: ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', sourcePath, '-map', '0:a:0', '-vn', '-c:a', 'pcm_s16le', '-ar', '16000', '-ac', '1', normalizedPath],
+      args: [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+        ...(input.range === undefined ? [] : ['-ss', (input.range.startMs / 1000).toFixed(3)]),
+        '-i', sourcePath,
+        ...(input.range === undefined ? [] : ['-t', ((input.range.endMs - input.range.startMs) / 1000).toFixed(3)]),
+        '-map', '0:a:0', '-vn', '-c:a', 'pcm_s16le', '-ar', '16000', '-ac', '1', normalizedPath
+      ],
       timeoutMs: NORMALIZE_TIMEOUT_MS,
       signal: input.signal,
       ...(input.spawnProcess === undefined ? {} : { spawnProcess: input.spawnProcess })
+    }).catch((error: unknown) => {
+      if (input.signal.aborted || !(error instanceof WhisperCppProcessError)) throw error;
+      throw new WhisperCppProcessError(ffmpegHasNoAudioStream(error.diagnostics)
+        ? 'This source file has no audio track to transcribe.'
+        : 'FFmpeg could not decode the audio for transcription.', error.diagnostics);
     });
-    input.onProgress(20);
+    input.onProgress(TRANSCRIPTION_AUDIO_READY_PERCENT);
     input.onStage('transcribing');
     await runProcess({
       executablePath: input.runtime.executablePath,
@@ -243,8 +261,11 @@ export async function transcribeOpenedAsset(input: {
       onOutput: (chunk) => {
         const matches = [...chunk.matchAll(/progress\s*=\s*(\d{1,3})%/gu)];
         const latest = matches.at(-1);
-        if (latest !== undefined) input.onProgress(20 + Math.round(Math.min(100, Number(latest[1])) * 0.79));
+        if (latest !== undefined) input.onProgress(TRANSCRIPTION_AUDIO_READY_PERCENT + Math.round(Math.min(100, Number(latest[1])) * 0.79));
       }
+    }).catch((error: unknown) => {
+      if (input.signal.aborted || !(error instanceof WhisperCppProcessError)) throw error;
+      throw new WhisperCppProcessError(`Whisper.cpp failed to transcribe the extracted audio. ${error.message}`, error.diagnostics);
     });
     const cues = parseWhisperSrt(await readFile(`${outputPrefix}.srt`, 'utf8'));
     input.onProgress(100);

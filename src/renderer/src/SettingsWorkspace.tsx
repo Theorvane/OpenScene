@@ -1,41 +1,43 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { translate, useI18n } from './i18n';
+import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
+import { useAiDomainModel } from './AiDomainModelContext';
+import { OllamaProviderSettings } from './OllamaProviderSettings';
+import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 import type { LocalFfmpegRuntimeStatus } from '../../shared/exportTypes';
-import { DEFAULT_LLM_MODELS, type LlmProviderId } from '../../shared/llmModels';
-import { alibabaVideoBaseUrl } from '../../shared/videoGeneration';
-import { LLM_PROVIDERS, MEDIA_PROVIDERS, POPULAR_LLM_PROVIDER_IDS, isProviderConnected, type LlmProviderInfo } from '../../shared/llmProviders';
-import { isOpenAiCodexModelKey, resolveOpenAiAuthMode } from '../../shared/openAiAuth';
+import type { WhisperCppRuntimeStatus } from '../../shared/transcription';
+import { AgentExtensionSettings } from './AgentExtensionSettings';
+import { LLM_PROVIDERS, POPULAR_LLM_PROVIDER_IDS, isProviderConnected, type LlmProviderInfo } from '../../shared/llmProviders';
 import { useChatGptAuth } from './ChatGptAuthContext';
-import { useModelVisibility } from './ModelVisibilityContext';
-import { ProviderConnectDialog, type ProviderOAuthMethod } from './ProviderConnectDialog';
-import { SpendSettings } from './SpendSettings';
-import { UpdatesSettings } from './UpdatesSettings';
-import { AiDomainModelSelector } from './AiDomainModelSelector';
 import { TimelineShortcutMap } from './editor/TimelineEditorLayoutControls';
 import { useEditorShortcutPreference } from './editor/useEditorShortcutPreference';
-import { useLlmModel, type LlmCredentialKey } from './LlmProviderContext';
-import { useTheme } from './ThemeProvider';
+import { useLlmModel } from './LlmProviderContext';
+import { ProviderConnectDialog, type ProviderOAuthMethod } from './ProviderConnectDialog';
 import { THEME_PRESETS } from './theme';
-import { Button, MetadataList, Panel, PanelHeading, StatusCard } from './ui';
+import { useTheme } from './ThemeProvider';
+import { Button, Input } from '../components/ui';
+import { MetadataList, StatusCard } from './ui';
 import { classNames } from './ui/classNames';
-import { BrowserSessionSettings } from './BrowserSessionSettings';
+import { UpdatesSettings } from './UpdatesSettings';
+import { EditorLayoutSettings } from './EditorLayoutSettings';
+import { LocalChatRuntimeSettings, PROVIDER_LOCAL_RUNTIMES } from './LocalChatRuntimeSettings';
+const SETTINGS_GROUPS = ['Workspace', 'AI', 'System'] as const;
 
 const SETTINGS_SECTIONS = [
-  { id: 'appearance', title: 'Appearance', description: 'Theme mode and command desk presets.' },
-  { id: 'local-tools', title: 'Local Tools', description: 'Local runtime readiness for desktop capture, narration, and final export.' },
-  { id: 'voice', title: 'Voice', description: 'Local and cloud voice models and their setup.' },
-  { id: 'video', title: 'Video', description: 'Video model preference and local result import boundaries.' },
-  { id: 'providers', title: 'Providers', description: 'Connected providers, and popular providers to connect.' },
-  { id: 'models', title: 'Models', description: 'Search the model catalog and choose which models appear in pickers.' },
-  { id: 'edit-agent', title: 'Edit Agent', description: 'Model preference for the persistent right-side agent.' },
-  { id: 'shortcuts', title: 'Shortcuts', description: 'Timeline editor keyboard shortcut remapping.' },
-  { id: 'spending', title: 'Spending', description: 'What generation has cost this month, and the ceiling on it.' },
-  { id: 'updates', title: 'Updates', description: 'Installed version and how new releases reach this build.' },
-  { id: 'data-privacy', title: 'Data & Privacy', description: 'Local storage, provider authorization, and deletion expectations.' }
+  { id: 'language', group: 'Workspace', title: 'Language', description: 'Display language, Korean, English, 한국어, 영어.' },
+  { id: 'appearance', group: 'Workspace', title: 'Appearance', description: 'Theme mode and command desk presets.' },
+  { id: 'editor-layout', group: 'Workspace', title: 'Editor Layout', description: 'Show editing tools and resize the timeline preview.' },
+  { id: 'local-tools', group: 'System', title: 'Local Tools', description: 'Local runtime readiness for desktop capture, narration, and final export.' },
+  { id: 'providers', group: 'AI', title: 'AI Provider Accounts', description: 'Connect OpenAI, Anthropic, other AI providers, and Ollama.' },
+  { id: 'agent-extensions', group: 'AI', title: 'Agent Extensions', description: 'Import editing skills and register MCP servers.' },
+  { id: 'edit-agent', group: 'AI', title: 'Edit Agent', description: 'Model choice shared by every editing view.' },
+  { id: 'shortcuts', group: 'Workspace', title: 'Shortcuts', description: 'Timeline editor keyboard shortcut remapping.' },
+  { id: 'updates', group: 'System', title: 'Updates', description: 'Installed version and how new releases reach this build.' },
+  { id: 'data-privacy', group: 'System', title: 'Data & Privacy', description: 'Local storage, provider authorization, and deletion expectations.' }
 ] as const;
 
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
-type SettingsSectionId = SettingsSection['id'];
+export type SettingsSectionId = SettingsSection['id'];
 
 type ModelTestState =
   | { readonly status: 'idle' }
@@ -50,47 +52,20 @@ type FfmpegStatusState =
 
 type SettingsWorkspaceProps = {
   readonly onReplayFirstRunOnboarding: () => void;
+  readonly onBack: () => void;
+  readonly activeSectionId: SettingsSectionId;
+  readonly onSectionChange: (sectionId: SettingsSectionId) => void;
+  readonly visible?: boolean;
 };
 
 // Cloud LLM provider rows derive from the shared provider
-// registry; media-generation providers get their own subsection.
+// registry for the editing assistant.
 const CLOUD_PROVIDERS: readonly LlmProviderInfo[] = LLM_PROVIDERS.filter(
   (provider) => provider.auth === 'api-key' && provider.credentialKey !== undefined && provider.adapter !== 'media'
 );
 
 function getSettingsSection(sectionId: SettingsSectionId): SettingsSection {
   return SETTINGS_SECTIONS.find((section) => section.id === sectionId) ?? SETTINGS_SECTIONS[0];
-}
-
-const MODEL_ROW_RENDER_CAP = 250;
-
-/**
- * Grouped catalog for the Models section. Without a search the
- * full ~4300-model catalog would swamp the DOM, so the default view shows the
- * local engine plus the popular providers; searching sweeps everything, with
- * rendered rows capped and the overflow reported.
- */
-function filteredModelGroups(filter: string): {
-  readonly groups: readonly { readonly providerId: LlmProviderId; readonly providerLabel: string; readonly models: readonly (typeof DEFAULT_LLM_MODELS)[number][] }[];
-  readonly truncatedCount: number;
-} {
-  const query = filter.trim().toLowerCase();
-  const matches = DEFAULT_LLM_MODELS.filter((model) =>
-    query.length === 0
-      ? model.providerId === 'local_ollama' || POPULAR_LLM_PROVIDER_IDS.includes(model.providerId)
-      : model.label.toLowerCase().includes(query) ||
-        model.providerLabel.toLowerCase().includes(query) ||
-        model.id.toLowerCase().includes(query)
-  );
-  const visible = matches.slice(0, MODEL_ROW_RENDER_CAP);
-  const groups = LLM_PROVIDERS
-    .map((provider) => ({
-      providerId: provider.id,
-      providerLabel: provider.label,
-      models: visible.filter((model) => model.providerId === provider.id)
-    }))
-    .filter((group) => group.models.length > 0);
-  return { groups, truncatedCount: matches.length - visible.length };
 }
 
 function ffmpegStatusText(state: FfmpegStatusState): { readonly tone: 'neutral' | 'success' | 'warning' | 'danger'; readonly text: string } {
@@ -111,24 +86,55 @@ function ffmpegStatusText(state: FfmpegStatusState): { readonly tone: 'neutral' 
   }
 }
 
-export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorkspaceProps): ReactElement {
+export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSectionId, onSectionChange, visible = true }: SettingsWorkspaceProps): ReactElement {
+  const { t, language, setLanguage } = useI18n();
   const { mode, preference, preset, setPreset, setPreference } = useTheme();
-  const { credentialStatus, providerConfig, saveProviderCredential, selectedModel, selectedModelId, setSelectedModelId, updateProviderConfig } = useLlmModel();
-  const [activeSectionId, setActiveSectionId] = useState<SettingsSectionId>('appearance');
-  const { isModelVisible, setModelVisibility } = useModelVisibility();
+  const { credentialStatus, providerConfig, accountRevision, refreshCredentialStatus } = useLlmModel();
+  const { models: agentModels, selectedModel: selectedAgentModel, setSelectedModelId: setAgentModel, hasConnectedProvider, modelLoadErrors } = useAiDomainModel();
+  const selectedModel = selectedAgentModel('edit-agent');
+  const selectedModelId = selectedModel.id;
+  const setSelectedModelId = (id: string) => setAgentModel('edit-agent', id);
   const [connectTarget, setConnectTarget] = useState<LlmProviderInfo | null>(null);
   const chatGptAuth = useChatGptAuth();
   const [showAllProviders, setShowAllProviders] = useState(false);
   const [providerFilter, setProviderFilter] = useState('');
-  const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
-  const [alibabaWorkspaceDraft, setAlibabaWorkspaceDraft] = useState('');
-  const [alibabaWorkspaceError, setAlibabaWorkspaceError] = useState('');
-  const [savingAlibabaWorkspace, setSavingAlibabaWorkspace] = useState(false);
-  const [modelFilter, setModelFilter] = useState('');
+  const [accounts, setAccounts] = useState<Record<string, readonly ProviderAccount[]>>({});
+  const [accountError, setAccountError] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
   const [testState, setTestState] = useState<ModelTestState>({ status: 'idle' });
   const [ffmpegState, setFfmpegState] = useState<FfmpegStatusState>({ status: 'loading' });
+  const [ffmpegCheck, setFfmpegCheck] = useState(0);
+  const [whisper, setWhisper] = useState<WhisperCppRuntimeStatus | null>(null);
+  const [whisperError, setWhisperError] = useState('');
+  const [installingRuntime, setInstallingRuntime] = useState<'ffmpeg' | 'whisper' | null>(null);
+  const [installError, setInstallError] = useState('');
+  const recheckRuntimes = (): void => {
+    setFfmpegState({ status: 'loading' });
+    setWhisper(null);
+    setWhisperError('');
+    setFfmpegCheck(check => check + 1);
+  };
+  const installRuntime = async (runtime: 'ffmpeg' | 'whisper'): Promise<void> => {
+    setInstallingRuntime(runtime);
+    setInstallError('');
+    try {
+      const response = await window.videoTool.installLocalRuntime(runtime);
+      if (!response.ok) setInstallError(response.error.message);
+    } catch {
+      setInstallError('Could not start the local runtime installer.');
+    } finally {
+      recheckRuntimes();
+      setInstallingRuntime(null);
+    }
+  };
   const { shortcutPreferences, updateShortcutPreferences } = useEditorShortcutPreference();
+  const [sectionQuery, setSectionQuery] = useState('');
   const activeSection = getSettingsSection(activeSectionId);
+  const query = sectionQuery.trim().toLowerCase();
+  const matchingSections = SETTINGS_SECTIONS.filter((section) =>
+    [section.group, section.title, section.description, translate(section.group, 'ko'), translate(section.title, 'ko')]
+      .join(' ').toLowerCase().includes(query)
+  );
   const ffmpegView = ffmpegStatusText(ffmpegState);
 
   useEffect(() => {
@@ -142,17 +148,24 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
         if (!mounted) return;
         setFfmpegState({ status: 'error', error: error instanceof Error ? error.message : 'FFmpeg readiness could not be checked.' });
       });
+    void window.videoTool.getTranscriptionRuntimeStatus?.().then(response => {
+      if (!mounted) return;
+      if (response.ok) setWhisper(response.value);
+      else setWhisperError(response.error.message);
+    }).catch(() => {
+      if (mounted) setWhisperError('Whisper.cpp readiness could not be checked.');
+    });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [ffmpegCheck]);
 
   const runModelTest = async (): Promise<void> => {
     setTestState({ status: 'running' });
     try {
       const response = await window.videoTool.executeLlmPrompt({
         modelId: selectedModelId,
-        openAiAuthMode: resolveOpenAiAuthMode(selectedModelId, chatGptAuth.isConnected),
+        openAiAuthMode: selectedModel.openAiAuthMode ?? 'api-key',
         prompt: 'Reply with a short one-sentence greeting to confirm you are online.',
         ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {})
       });
@@ -166,24 +179,36 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
     }
   };
 
-  const disconnectProvider = async (provider: LlmProviderInfo): Promise<void> => {
-    if (provider.credentialKey === undefined) return;
-    setDisconnectingKey(provider.credentialKey);
-    await saveProviderCredential(provider.credentialKey as LlmCredentialKey, '');
-    setDisconnectingKey(null);
-  };
+  useEffect(() => {
+    if (activeSectionId !== 'providers' || !window.videoTool.providerAccounts) return;
+    let current = true;
+    const providers = [...CLOUD_PROVIDERS.map(provider => provider.id), 'chatgpt'];
+    void Promise.all(providers.map(async provider => {
+      const result = await window.videoTool.providerAccounts(provider, { kind: 'list' });
+      return [provider, result.ok ? result.value : []] as const;
+    })).then(entries => { if (current) setAccounts(Object.fromEntries(entries)); })
+      .catch(() => { if (current) setAccountError('Could not load saved accounts.'); });
+    return () => { current = false; };
+  }, [activeSectionId, accountRevision, chatGptAuth.state]);
 
-  const saveAlibabaWorkspace = async (): Promise<void> => {
+  const updateAccount = async (provider: string, action: ProviderAccountAction): Promise<boolean> => {
+    setAccountError('');
+    setAccountBusy(true);
     try {
-      alibabaVideoBaseUrl(alibabaWorkspaceDraft);
-      setSavingAlibabaWorkspace(true);
-      const saved = await saveProviderCredential('alibabaWorkspaceId', alibabaWorkspaceDraft.trim());
-      setAlibabaWorkspaceError(saved ? '' : 'Could not save the Workspace ID.');
-      if (saved) setAlibabaWorkspaceDraft('');
+      const result = await window.videoTool.providerAccounts(provider, action);
+      if (!result.ok) {
+        setAccountError(result.error.message);
+        return false;
+      }
+      setAccounts(current => ({ ...current, [provider]: result.value }));
+      if (provider === 'chatgpt') await chatGptAuth.refresh();
+      await refreshCredentialStatus();
+      return true;
     } catch {
-      setAlibabaWorkspaceError('Enter a valid Singapore Workspace ID, such as llm-123.');
+      setAccountError('Could not update provider accounts.');
+      return false;
     } finally {
-      setSavingAlibabaWorkspace(false);
+      setAccountBusy(false);
     }
   };
 
@@ -197,6 +222,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
   const chatGptSignInMethod: ProviderOAuthMethod = {
     label: 'Codex device authorization',
     description: 'Sign in with ChatGPT on another device to run Codex-family models.',
+    isConnected: chatGptAuth.isConnected,
     isConnecting: chatGptAuth.state === 'connecting',
     ...(chatGptAuth.deviceAuthorization === undefined ? {} : { deviceAuthorization: chatGptAuth.deviceAuthorization }),
     ...(chatGptAuth.error === undefined ? {} : { error: chatGptAuth.error }),
@@ -204,57 +230,137 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
     onCancel: chatGptAuth.cancel
   };
 
+  const renderProviderAccount = (provider: LlmProviderInfo): ReactElement => {
+    const apiAccounts = accounts[provider.id] ?? [];
+    const oauthAccounts = provider.id === 'openai' ? accounts.chatgpt ?? [] : [];
+    const linked = isProviderLinked(provider);
+    const runtime = PROVIDER_LOCAL_RUNTIMES[provider.id];
+
+    return (
+      <div key={provider.id} className="settings-provider-account">
+        <div className="settings-provider-account__heading">
+          <h4>{provider.label}</h4>
+          {(!runtime || linked) && <span className="settings-tag" data-active={linked}>{linked ? t("Active") : t("Not connected")}</span>}
+        </div>
+        <div className="settings-list">
+          <div className="settings-list__row">
+            <div className="settings-list__main settings-list__main--stacked">
+              <span className="settings-list__name">{t("Accounts")}</span>
+              {apiAccounts.length === 0 && oauthAccounts.length === 0 && (
+                <span className="settings-list__note">{provider.description}</span>
+              )}
+            </div>
+            <Button variant="default" disabled={accountBusy} onClick={() => setConnectTarget(provider)}>{t("+ Add account")}</Button>
+          </div>
+          {[...apiAccounts.map(account => ({ ...account, source: provider.id })),
+            ...oauthAccounts.map(account => ({ ...account, source: 'chatgpt' }))].map(account => (
+            <div key={`${account.source}/${account.id}`} className="settings-list__row">
+              <div className="settings-list__main">
+                <span className="settings-list__name">{account.label}</span>
+                {provider.id === 'openai' && <span className="settings-tag">{account.source === 'chatgpt' ? 'ChatGPT' : t("API key")}</span>}
+                {account.active && <span className="settings-tag">{t("Active")}</span>}
+              </div>
+              <div className="settings-list__actions">
+                {!account.active && <Button variant="default" disabled={accountBusy} onClick={() => void updateAccount(account.source, { kind: 'select', id: account.id })}>{t("Use account")}</Button>}
+                <Button variant="ghost" disabled={accountBusy} onClick={() => void updateAccount(account.source, { kind: 'remove', id: account.id })}>{t("Remove")}</Button>
+              </div>
+            </div>
+          ))}
+          {runtime && <LocalChatRuntimeSettings runtime={runtime.id} name={runtime.name} visible={visible} />}
+        </div>
+        {[provider.id, ...(provider.id === 'openai' ? ['chatgpt'] : [])].filter(source => modelLoadErrors?.[source]).map(source => (
+          <StatusCard key={source} tone="warning">{t('Could not load {provider} models. {error}', { provider: source === 'chatgpt' ? 'ChatGPT' : provider.label, error: modelLoadErrors[source]! })}</StatusCard>
+        ))}
+      </div>
+    );
+  };
+
   const renderActiveSection = (): ReactNode => {
     switch (activeSectionId) {
+      case 'language':
+        return (
+          <div className="settings-list">
+            <div className="settings-list__row">
+              <label className="settings-list__name" htmlFor="settings-language">{t('Display language')}</label>
+              <select id="settings-language" className="settings-row-select" value={language}
+                onChange={event => setLanguage(event.currentTarget.value === 'en' ? 'en' : 'ko')}>
+                <option value="ko" lang="ko">한국어</option>
+                <option value="en" lang="en">English</option>
+              </select>
+            </div>
+          </div>
+        );
       case 'appearance':
         return (
           <>
-            <div className="settings-control-row" role="group" aria-label="Theme mode">
-              <Button variant={preference === 'light' ? 'primary' : 'default'} onClick={() => setPreference('light')}>Light</Button>
-              <Button variant={preference === 'dark' ? 'primary' : 'default'} onClick={() => setPreference('dark')}>Dark</Button>
-              <Button variant={preference === 'system' ? 'primary' : 'default'} onClick={() => setPreference('system')}>System</Button>
+            <div className="settings-list">
+              <div className="settings-list__row">
+                <div className="settings-list__main settings-list__main--stacked">
+                  <span className="settings-list__name">{t("Theme mode")}</span>
+                  <span className="settings-list__note">{t('Active mode: {mode}', { mode: t(mode === 'dark' ? 'Dark' : 'Light') })}</span>
+                </div>
+                <div className="settings-control-row" role="group" aria-label={t("Theme mode")}>
+                  <Button variant={preference === 'light' ? 'primary' : 'default'} aria-pressed={preference === 'light'} onClick={() => setPreference('light')}>{t("Light")}</Button>
+                  <Button variant={preference === 'dark' ? 'primary' : 'default'} aria-pressed={preference === 'dark'} onClick={() => setPreference('dark')}>{t("Dark")}</Button>
+                  <Button variant={preference === 'system' ? 'primary' : 'default'} aria-pressed={preference === 'system'} onClick={() => setPreference('system')}>{t("System")}</Button>
+                </div>
+              </div>
             </div>
-            <MetadataList items={[{ term: 'Active mode', description: mode }, { term: 'Preference', description: preference }]} />
             <div className="settings-preset-grid">
               {THEME_PRESETS.map((item) => (
-                <button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === preset} onClick={() => setPreset(item.id)}>
-                  <span className={classNames('settings-preset-card__swatch', 'preset-swatch', `preset-swatch--${item.id}`)} />
+                <Button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === preset} onClick={() => setPreset(item.id)}>
+                  <span aria-hidden="true" className={classNames('settings-preset-card__swatch', 'preset-swatch', `preset-swatch--${item.id}`)}
+                    style={{ '--preset-preview-accent': item[mode].accentColor, '--preset-preview-bg': item[mode].bgPreview } as CSSProperties} />
                   <strong>{item.label}</strong>
-                  <small>{item.description}</small>
-                </button>
+                  <small>{t(item.description)}</small>
+                </Button>
               ))}
             </div>
           </>
         );
+      case 'editor-layout':
+        return <EditorLayoutSettings />;
+      case 'agent-extensions':
+        return <AgentExtensionSettings />;
       case 'local-tools':
         return (
           <>
-            <StatusCard tone={ffmpegView.tone}>{ffmpegView.text}</StatusCard>
-            <MetadataList items={[{ term: 'Screen permission', description: 'Checked by the recorder when capture starts.' }, { term: 'Ollama', description: 'User-managed local engine for the Edit Agent; OpenScene downloads no model.' }, { term: 'Qwen TTS', description: 'Default local voice option. Configure a local wrapper and authorized voice sample through VIDEO_TOOL_TTS_CONFIG_PATH; OpenScene downloads no model.' }, { term: 'VieNeu-TTS', description: 'Optional local Vietnamese voice server, started only after you select VieNeu.' }]} />
-          </>
-        );
-      case 'voice':
-        return (
-          <>
-            <StatusCard tone="neutral">Voice generation models are managed inside the Voice Generation workspace. Qwen TTS is the default local option and needs <code>VIDEO_TOOL_TTS_CONFIG_PATH</code> (see <code>docs/local-qwen-tts.md</code>). Choose VieNeu-TTS explicitly if you prefer it; its runtime starts when selected.</StatusCard>
-            <StatusCard tone="neutral">Scripts leave the app only when you generate with a cloud model. Qwen runs your configured local wrapper; VieNeu requests stay on loopback. Generated audio is written to local app storage.</StatusCard>
-          </>
-        );
-      case 'video':
-        return (
-          <>
-            <StatusCard tone="neutral">Video generation models are managed inside the Video Generation workspace; connect Google Gemini (Veo) or OpenAI (Sora) under Providers to unlock cloud synthesis.</StatusCard>
-            <StatusCard tone="warning">Provider seams are selectable preferences only; unsupported cloud adapters are not silently called.</StatusCard>
+            <p className="settings-account-intro">{t('Installing tools may download files. Linux system packages may require administrator authorization.')}</p>
+            <div className="settings-list">
+              <div className="settings-list__row">
+                <div className="settings-list__main settings-list__main--stacked">
+                  <span className="settings-list__name">FFmpeg</span>
+                  <span className="settings-list__note" role="status">{t(ffmpegView.text)}</span>
+                </div>
+                {ffmpegView.tone !== 'success' && <Button disabled={installingRuntime !== null || ffmpegState.status === 'loading'}
+                  onClick={() => void installRuntime('ffmpeg')}>{t(installingRuntime === 'ffmpeg' ? 'Installing…' : 'Install FFmpeg')}</Button>}
+              </div>
+              <div className="settings-list__row">
+                <div className="settings-list__main settings-list__main--stacked">
+                  <span className="settings-list__name">Whisper.cpp</span>
+                  <span className="settings-list__note" role="status">{t(whisperError || (whisper === null ? 'Checking Whisper.cpp readiness.'
+                    : whisper.ready ? 'Local speech transcription is ready.' : whisper.reason ?? 'Whisper.cpp is unavailable.'))}</span>
+                </div>
+                {whisper?.ready !== true && <Button disabled={installingRuntime !== null || (whisper === null && !whisperError)}
+                  onClick={() => void installRuntime('whisper')}>{t(installingRuntime === 'whisper' ? 'Installing…' : 'Install Whisper.cpp')}</Button>}
+              </div>
+              <div className="settings-list__row">
+                <Button disabled={installingRuntime !== null || ffmpegState.status === 'loading'} onClick={recheckRuntimes}>{t('Check again')}</Button>
+              </div>
+            </div>
+            {installError && <StatusCard tone="warning">{t(installError)}</StatusCard>}
           </>
         );
       case 'providers': {
-        const connectedProviders = CLOUD_PROVIDERS.filter((provider) => isProviderLinked(provider));
+        const hasSavedAccount = (provider: LlmProviderInfo): boolean => isProviderLinked(provider) ||
+          (accounts[provider.id]?.length ?? 0) > 0 || (provider.id === 'openai' && (accounts.chatgpt?.length ?? 0) > 0);
+        const connectedProviders = CLOUD_PROVIDERS.filter(hasSavedAccount);
         const popularProviders = CLOUD_PROVIDERS.filter(
-          (provider) => !isProviderLinked(provider) && POPULAR_LLM_PROVIDER_IDS.includes(provider.id)
+          (provider) => !hasSavedAccount(provider) && POPULAR_LLM_PROVIDER_IDS.includes(provider.id)
         );
         const providerQuery = providerFilter.trim().toLowerCase();
         const otherProviders = CLOUD_PROVIDERS.filter(
-          (provider) => !isProviderLinked(provider) && !POPULAR_LLM_PROVIDER_IDS.includes(provider.id)
+          (provider) => !hasSavedAccount(provider) && !POPULAR_LLM_PROVIDER_IDS.includes(provider.id)
         );
         const matchedOtherProviders = otherProviders.filter(
           (provider) => providerQuery.length === 0 || provider.label.toLowerCase().includes(providerQuery) || provider.id.toLowerCase().includes(providerQuery)
@@ -262,156 +368,65 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
         const visibleOtherProviders = matchedOtherProviders.slice(0, 40);
         return (
           <>
+            <p className="settings-account-intro">{t("Connect a provider account to make its supported models available in the chat model picker.")}</p>
+            {Object.keys(modelLoadErrors ?? {}).length > 0 && (
+              <Button variant="default" onClick={() => void refreshCredentialStatus().catch(() => setAccountError('Could not refresh providers.'))}>{t("Refresh model lists")}</Button>
+            )}
+            {accountError && <StatusCard tone="danger">{accountError}</StatusCard>}
+            {connectedProviders.length > 0 && (
+              <div className="settings-group">
+                <h3 className="settings-subheading">{t("Saved providers")}</h3>
+                {connectedProviders.map(renderProviderAccount)}
+              </div>
+            )}
+            {popularProviders.length > 0 && (
+              <div className="settings-group">
+                <h3 className="settings-subheading">{t("Popular providers")}</h3>
+                {popularProviders.map(renderProviderAccount)}
+              </div>
+            )}
             <div className="settings-group">
-              <h3 className="settings-subheading">Connected providers</h3>
+              <h3 className="settings-subheading">OpenCode</h3>
               <div className="settings-list">
-                <div className="settings-list__row">
-                  <div className="settings-list__main">
-                    <span className="settings-list__name">Ollama</span>
-                    <span className="settings-tag">Local</span>
-                  </div>
-                  <label className="field-label settings-list__inline-field" htmlFor="ollama-base-url">
-                    Endpoint
-                    <input id="ollama-base-url" type="text" value={providerConfig.ollamaBaseUrl ?? ''} placeholder="http://localhost:11434" onChange={(event) => updateProviderConfig({ ollamaBaseUrl: event.target.value })} />
-                  </label>
-                </div>
-                {connectedProviders.map((provider) => {
-                  const keyStored = isProviderKeyStored(provider);
-                  const chatGptLinked = provider.id === 'openai' && chatGptAuth.isConnected;
-                  return (
-                    <div key={provider.id} className="settings-list__row">
-                      <div className="settings-list__main">
-                        <span className="settings-list__name">{provider.label}</span>
-                        {keyStored && <span className="settings-tag">API key</span>}
-                        {chatGptLinked && <span className="settings-tag">ChatGPT</span>}
-                      </div>
-                      <div className="settings-list__actions">
-                        {provider.id === 'openai' && !chatGptLinked && (
-                          <Button variant="default" onClick={() => setConnectTarget(provider)}>+ Add ChatGPT</Button>
-                        )}
-                        {chatGptLinked && (
-                          <Button variant="ghost" onClick={() => void chatGptAuth.disconnect()}>Sign out of ChatGPT</Button>
-                        )}
-                        {keyStored && (
-                          <Button variant="ghost" onClick={() => void disconnectProvider(provider)} disabled={disconnectingKey === provider.credentialKey}>
-                            {disconnectingKey === provider.credentialKey ? 'Disconnecting…' : 'Disconnect key'}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                <LocalChatRuntimeSettings runtime="opencode" name="OpenCode CLI" visible={visible} />
               </div>
             </div>
-
-            <div className="settings-group">
-              <h3 className="settings-subheading">Popular providers</h3>
-              <div className="settings-list">
-                {popularProviders.length === 0 ? (
-                  <div className="settings-list__empty">All providers are connected.</div>
-                ) : (
-                  popularProviders.map((provider) => (
-                    <div key={provider.id} className="settings-list__row">
-                      <div className="settings-list__main settings-list__main--stacked">
-                        <span className="settings-list__name">{provider.label}</span>
-                        <span className="settings-list__note">
-                          {provider.id === 'openai'
-                            ? 'Connect with an API key for the public API, or sign in with ChatGPT Pro/Plus to run Codex-family models.'
-                            : provider.description}
-                        </span>
-                      </div>
-                      <Button variant="default" onClick={() => setConnectTarget(provider)}>+ Connect</Button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="settings-group">
-              <h3 className="settings-subheading">Media providers</h3>
-              <div className="settings-list">
-                {MEDIA_PROVIDERS.map((provider) => {
-                  const connected = isProviderKeyStored(provider);
-                  return (
-                    <div key={provider.id} className="settings-list__row">
-                      <div className="settings-list__main settings-list__main--stacked">
-                        <span className="settings-list__name">{provider.label}</span>
-                        <span className="settings-list__note">{provider.description}</span>
-                        {provider.id === 'alibaba_dashscope' && (
-                          <div className="studio-field settings-list__inline-field">
-                            <label className="studio-field__label" htmlFor="alibaba-workspace-id">Singapore Workspace ID {credentialStatus.alibabaWorkspaceId ? '✓ saved' : '· required for video'}</label>
-                            <input id="alibaba-workspace-id" value={alibabaWorkspaceDraft} placeholder="llm-..."
-                              onChange={(event) => { setAlibabaWorkspaceDraft(event.target.value); setAlibabaWorkspaceError(''); }} />
-                            <Button variant="ghost" onClick={() => void saveAlibabaWorkspace()} disabled={savingAlibabaWorkspace || !alibabaWorkspaceDraft.trim()}>
-                              {savingAlibabaWorkspace ? 'Saving…' : 'Save Workspace ID'}
-                            </Button>
-                            {alibabaWorkspaceError && <span role="alert">{alibabaWorkspaceError}</span>}
-                          </div>
-                        )}
-                      </div>
-                      {connected ? (
-                        <Button variant="ghost" onClick={() => void disconnectProvider(provider)} disabled={disconnectingKey === provider.credentialKey}>
-                          {disconnectingKey === provider.credentialKey ? 'Disconnecting…' : 'Disconnect'}
-                        </Button>
-                      ) : (
-                        <Button variant="default" onClick={() => setConnectTarget(provider)}>+ Connect</Button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <OllamaProviderSettings />
 
             {!showAllProviders ? (
               <Button variant="ghost" className="settings-show-all" onClick={() => setShowAllProviders(true)}>
-                Show all providers ({otherProviders.length} more)
+                {t('Show all providers ({count} more)', { count: otherProviders.length })}
               </Button>
             ) : (
               <div className="settings-group">
-                <h3 className="settings-subheading">All providers</h3>
+                <h3 className="settings-subheading">{t("All providers")}</h3>
                 <div className="settings-model-search">
-                  <input
+                  <Input
                     type="search"
-                    aria-label="Search providers"
-                    placeholder="Search providers"
+                    aria-label={t("Search providers")}
+                    placeholder={t("Search providers")}
                     value={providerFilter}
                     onChange={(event) => setProviderFilter(event.target.value)}
                     spellCheck={false}
                   />
                   {providerFilter.length > 0 && (
-                    <Button variant="ghost" onClick={() => setProviderFilter('')} aria-label="Clear provider search">✕</Button>
+                    <Button variant="ghost" onClick={() => setProviderFilter('')} aria-label={t("Clear provider search")}>✕</Button>
                   )}
                 </div>
-                <div className="settings-list">
-                  {visibleOtherProviders.length === 0 ? (
-                    <div className="settings-list__empty">No providers found{providerQuery.length > 0 ? ` for “${providerFilter.trim()}”` : ''}.</div>
-                  ) : (
-                    visibleOtherProviders.map((provider) => (
-                      <div key={provider.id} className="settings-list__row">
-                        <div className="settings-list__main settings-list__main--stacked">
-                          <span className="settings-list__name">{provider.label}</span>
-                          <span className="settings-list__note">{provider.description}</span>
-                        </div>
-                        <Button variant="default" onClick={() => setConnectTarget(provider)}>+ Connect</Button>
-                      </div>
-                    ))
-                  )}
-                </div>
+                {visibleOtherProviders.length === 0
+                  ? <p className="settings-list__empty" role="status">{t("No providers found.")}</p>
+                  : visibleOtherProviders.map(renderProviderAccount)}
                 {matchedOtherProviders.length > visibleOtherProviders.length && (
-                  <p className="settings-list__note">{matchedOtherProviders.length - visibleOtherProviders.length} more providers — refine your search.</p>
+                  <p className="settings-list__note">{t('{count} more providers — refine your search.', { count: matchedOtherProviders.length - visibleOtherProviders.length })}</p>
                 )}
               </div>
             )}
 
-            <StatusCard tone="neutral">API keys live in main-process safe storage, are write-only from this screen, and are never rendered back.</StatusCard>
-            <BrowserSessionSettings />
+            <StatusCard tone="neutral">{t("API keys live in main-process safe storage, are write-only from this screen, and are never rendered back.")}</StatusCard>
             {connectTarget !== null && connectTarget.credentialKey !== undefined && (
               <ProviderConnectDialog
                 provider={connectTarget}
-                onConnect={async (apiKey, workspaceId) => {
-                  if (workspaceId !== undefined && !(await saveProviderCredential('alibabaWorkspaceId', workspaceId))) return false;
-                  return saveProviderCredential(connectTarget.credentialKey as LlmCredentialKey, apiKey);
-                }}
+                onConnect={(key, label) => updateAccount(connectTarget.id, { kind: 'add', key, label: label ?? '' })}
                 onClose={() => setConnectTarget(null)}
                 {...(connectTarget.id === 'openai' ? { oauthMethod: chatGptSignInMethod } : {})}
               />
@@ -419,90 +434,18 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
           </>
         );
       }
-      case 'models': {
-        const { groups, truncatedCount } = filteredModelGroups(modelFilter);
-        return (
-          <>
-            <div className="settings-model-search">
-              <input
-                type="search"
-                aria-label="Search models"
-                placeholder="Search models"
-                value={modelFilter}
-                onChange={(event) => setModelFilter(event.target.value)}
-                spellCheck={false}
-              />
-              {modelFilter.length > 0 && (
-                <Button variant="ghost" onClick={() => setModelFilter('')} aria-label="Clear model search">✕</Button>
-              )}
-            </div>
-            {groups.length === 0 ? (
-              <div className="settings-list__empty">
-                No models found{modelFilter.trim().length > 0 ? ` for “${modelFilter.trim()}”` : ''}.
-              </div>
-            ) : (
-              groups.map((group) => {
-                const groupConnected = group.providerId === 'local_ollama' || isProviderConnected(group.providerId, credentialStatus);
-                return (
-                <div key={group.providerId} className="settings-group">
-                  <div className="settings-group__heading-row">
-                    <h3 className="settings-subheading">{group.providerLabel}</h3>
-                    <span className={`settings-provider-state${groupConnected ? ' settings-provider-state--on' : ''}`}>
-                      {group.providerId === 'local_ollama' ? '● Local' : groupConnected ? '● Connected' : '○ Not connected'}
-                    </span>
-                  </div>
-                  <div className="settings-list">
-                    {group.models.map((model) => {
-                      const visible = isModelVisible(model.providerId, model.id);
-                      return (
-                        <div key={model.id} className="settings-list__row">
-                          <div className="settings-list__main settings-list__main--stacked">
-                            <span className="settings-list__name">{model.label}</span>
-                            <span className="settings-list__note">{model.contextWindow !== undefined ? `${model.contextWindow} context` : model.description}</span>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={visible}
-                            aria-label={`Show ${model.label} in model pickers`}
-                            className={`settings-switch${visible ? ' settings-switch--on' : ''}`}
-                            onClick={() => setModelVisibility(model.providerId, model.id, !visible)}
-                          >
-                            <span className="settings-switch__thumb" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-                );
-              })
-            )}
-            {truncatedCount > 0 && (
-              <p className="settings-list__note">{truncatedCount} more matching models — refine your search.</p>
-            )}
-            <StatusCard tone="neutral">Switches control picker visibility only — a model becomes usable once its provider is connected in Settings → Providers. Without a search the local engine and popular providers are shown; searching sweeps the full models.dev catalog. The active selection always stays listed.</StatusCard>
-          </>
-        );
-      }
       case 'edit-agent':
         return (
           <>
-            <AiDomainModelSelector domain="edit-agent" label="Edit Agent model" description="Choose the model preference for the persistent right-side Edit Agent panel." />
-            <label className="field-label" htmlFor="primary-model">Primary LLM model</label>
+            <label className="field-label" htmlFor="primary-model">{t("Primary LLM model")}</label>
             <select id="primary-model" value={selectedModelId} onChange={(event) => setSelectedModelId(event.target.value)}>
-              {DEFAULT_LLM_MODELS
-                .filter((model) =>
-                  model.id === selectedModelId ||
-                  ((model.providerId === 'local_ollama' ||
-                    isProviderConnected(model.providerId, credentialStatus) ||
-                    (chatGptAuth.isConnected && isOpenAiCodexModelKey(model.id))) &&
-                    isModelVisible(model.providerId, model.id)))
-                .map((model) => <option key={model.id} value={model.id}>{model.label} ({model.providerLabel}) - [{model.badge}]</option>)}
+              <option value="">{t(hasConnectedProvider ? '사용할 모델을 선택하세요' : '모델 제공자 연결이 필요합니다')}</option>
+              {agentModels.filter(model => model.available && (isProviderConnected(model.providerId, credentialStatus) || (chatGptAuth.isConnected && model.openAiAuthMode === 'chatgpt')))
+                .map(model => <option key={model.id} value={model.id}>{model.providerLabel} → {model.label}</option>)}
             </select>
             <StatusCard tone="neutral"><strong>{selectedModel.label}</strong>: {selectedModel.description}</StatusCard>
-            <Button variant="default" onClick={() => void runModelTest()} disabled={testState.status === 'running'}>{testState.status === 'running' ? 'Testing...' : 'Test selected model'}</Button>
-            {testState.status === 'success' && <StatusCard tone="success">Model responded: {testState.completion}</StatusCard>}
+            <Button variant="default" onClick={() => void runModelTest()} disabled={!selectedModelId || testState.status === 'running'}>{testState.status === 'running' ? t("Testing...") : t("Test selected model")}</Button>
+            {testState.status === 'success' && <StatusCard tone="success">{t("Model responded:")} {testState.completion}</StatusCard>}
             {testState.status === 'error' && <StatusCard tone="danger">{testState.error}</StatusCard>}
           </>
         );
@@ -510,19 +453,17 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
         return (
           <>
             <TimelineShortcutMap shortcutPreferences={shortcutPreferences} onShortcutPreferencesChange={updateShortcutPreferences} />
-            <StatusCard tone="neutral">Shortcut changes persist locally and apply immediately inside the Editing workspace.</StatusCard>
+            <StatusCard tone="neutral">{t("Shortcut changes persist locally and apply immediately inside the Editing workspace.")}</StatusCard>
           </>
         );
-      case 'spending':
-        return <SpendSettings />;
       case 'updates':
         return <UpdatesSettings />;
       case 'data-privacy':
         return (
           <>
-            <MetadataList items={[{ term: 'Projects', description: 'Stored under local Electron user data.' }, { term: 'Exports', description: 'Opened and revealed through main-process actions only.' }, { term: 'Provider secrets', description: 'Sent to main-process safe storage instead of plain localStorage.' }]} />
-            <StatusCard tone="success">No account system, analytics, crash reporting, cloud upload, or hidden provider network work is implemented.</StatusCard>
-            <Button variant="default" onClick={onReplayFirstRunOnboarding}>Replay setup</Button>
+            <MetadataList items={[{ term: t('Projects'), description: t('Stored under local Electron user data.') }, { term: t('Exports'), description: t('Opened and revealed through main-process actions only.') }, { term: t('Provider secrets'), description: t('Sent to main-process safe storage instead of plain localStorage.') }]} />
+            <StatusCard tone="success">{t('No account system, analytics, crash reporting, cloud upload, or hidden provider network work is implemented.')}</StatusCard>
+            <Button variant="default" onClick={onReplayFirstRunOnboarding}>{t("Replay setup")}</Button>
           </>
         );
     }
@@ -530,25 +471,39 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding }: SettingsWorksp
 
   return (
     <div className="settings-workspace">
-      <header className="settings-workspace__header">
-        <p className="section-kicker">Settings</p>
-        <h1 id="settings-page-title">Local workspace preferences.</h1>
-        <p>Configure appearance, local runtime readiness, model preferences, and privacy boundaries without exposing paths or secrets to the renderer.</p>
-      </header>
+      <h1 id="settings-title" className="visually-hidden">{t("Settings")}</h1>
 
-      <div className="settings-workspace__grid">
-        {SETTINGS_SECTIONS.map((section) => (
-          <button key={section.id} type="button" aria-controls="settings-active-section" aria-pressed={section.id === activeSectionId} onClick={() => setActiveSectionId(section.id)}>
-            <strong>{section.title}</strong>
-            <span>{section.description}</span>
-          </button>
-        ))}
+      <nav className="settings-workspace__nav" aria-label={t("Settings categories")}>
+        <Button variant="ghost" className="settings-workspace__back" onClick={onBack}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m12 6-6 6 6 6M6 12h13" />
+          </svg>{t("편집으로 돌아가기")}</Button>
+        <Input type="search" aria-label={t("Search settings")} placeholder={t("Search settings")} value={sectionQuery}
+          onChange={(event) => setSectionQuery(event.currentTarget.value)} />
+        {SETTINGS_GROUPS.map((group) => {
+          const sections = matchingSections.filter((section) => section.group === group);
+          if (sections.length === 0) return null;
+          return (
+            <div key={group} className="settings-workspace__nav-group" role="group" aria-label={t(group)}>
+              <span aria-hidden="true">{t(group)}</span>
+              {sections.map((section) => (
+                <Button key={section.id} variant="ghost" aria-controls="settings-active-section" aria-pressed={section.id === activeSectionId}
+                  onClick={() => onSectionChange(section.id)}>
+                  {t(section.title)}
+                </Button>
+              ))}
+            </div>
+          );
+        })}
+        {matchingSections.length === 0 && <p role="status">{t("No matching settings.")}</p>}
+      </nav>
+
+      <div className="settings-workspace__body" key={activeSection.id}>
+        <section id="settings-active-section" className="settings-section" role="region" aria-labelledby={`settings-section-${activeSection.id}`}>
+          <h2 id={`settings-section-${activeSection.id}`}>{t(activeSection.title)}</h2>
+          {renderActiveSection()}
+        </section>
       </div>
-
-      <Panel id="settings-active-section" className="settings-section" role="region" aria-labelledby={`settings-section-${activeSection.id}`}>
-        <PanelHeading><div><h2 id={`settings-section-${activeSection.id}`}>{activeSection.title}</h2><p>{activeSection.description}</p></div></PanelHeading>
-        {renderActiveSection()}
-      </Panel>
     </div>
   );
 }

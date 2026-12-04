@@ -25,6 +25,7 @@ type PersistedHistoryFile = {
 
 export type RecordAgentChatInput = {
   readonly projectId: string;
+  readonly chatTab?: AgentChatStoredConversation['chatTab'];
   readonly conversationId: string;
   readonly messages: readonly AgentChatDisplayMessage[];
 };
@@ -38,6 +39,7 @@ export type RecordAgentChatInput = {
  */
 export class AgentChatHistoryStore {
   private readonly projects: ProjectStore;
+  private readonly operations = new Map<string, Promise<void>>();
 
   constructor(projects: ProjectStore) {
     this.projects = projects;
@@ -48,25 +50,28 @@ export class AgentChatHistoryStore {
     const title = deriveTitle(messages);
     if (title === null) return;
 
-    const directory = await this.projects.resolveDirectory(input.projectId);
-    const conversations = await readHistoryFile(directory);
-    const existing = conversations.find((conversation) => conversation.id === input.conversationId);
     const timestamp = now.toISOString();
-    const updated: AgentChatStoredConversation = {
-      id: input.conversationId,
-      title,
-      createdAt: existing?.createdAt ?? timestamp,
-      updatedAt: timestamp,
-      messages
-    };
-    const next = [updated, ...conversations.filter((conversation) => conversation.id !== input.conversationId)]
-      .slice(0, MAX_CONVERSATIONS_PER_PROJECT);
-    await writeHistoryFile(directory, next);
+    const conversationId = input.conversationId;
+    return this.enqueue(input.projectId, async (directory) => {
+      const conversations = await readHistoryFile(directory);
+      const existing = conversations.find((conversation) => conversation.id === conversationId);
+      const chatTab = existing?.chatTab ?? input.chatTab;
+      const updated: AgentChatStoredConversation = {
+        id: conversationId,
+        ...(chatTab === 'original' || chatTab === 'edit' ? { chatTab } : {}),
+        title,
+        createdAt: existing?.createdAt ?? timestamp,
+        updatedAt: timestamp,
+        messages
+      };
+      const next = [updated, ...conversations.filter((conversation) => conversation.id !== conversationId)]
+        .slice(0, MAX_CONVERSATIONS_PER_PROJECT);
+      await writeHistoryFile(directory, next);
+    });
   }
 
   async list(projectId: string): Promise<readonly AgentChatStoredConversation[]> {
-    const directory = await this.projects.resolveDirectory(projectId);
-    return readHistoryFile(directory);
+    return this.enqueue(projectId, readHistoryFile);
   }
 
   async listAllProjects(): Promise<readonly AgentChatHistoryEntry[]> {
@@ -78,6 +83,7 @@ export class AgentChatHistoryStore {
         for (const conversation of conversations) {
           entries.push({
             projectId: summary.id,
+            ...(conversation.chatTab === undefined ? {} : { chatTab: conversation.chatTab }),
             projectName: summary.name,
             conversationId: conversation.id,
             title: conversation.title,
@@ -100,12 +106,27 @@ export class AgentChatHistoryStore {
 
   /** Forgets one conversation. Returns false when it was already gone. */
   async delete(projectId: string, conversationId: string): Promise<boolean> {
-    const directory = await this.projects.resolveDirectory(projectId);
-    const conversations = await readHistoryFile(directory);
-    const remaining = conversations.filter((conversation) => conversation.id !== conversationId);
-    if (remaining.length === conversations.length) return false;
-    await writeHistoryFile(directory, remaining);
-    return true;
+    return this.enqueue(projectId, async (directory) => {
+      const conversations = await readHistoryFile(directory);
+      const remaining = conversations.filter((conversation) => conversation.id !== conversationId);
+      if (remaining.length === conversations.length) return false;
+      await writeHistoryFile(directory, remaining);
+      return true;
+    });
+  }
+
+  private enqueue<T>(projectId: string, action: (directory: string) => Promise<T>): Promise<T> {
+    // Enqueue before resolving the directory: asynchronous path validation must
+    // not reorder IPC requests. Atomic rename alone cannot protect a read/modify/write.
+    const previous = this.operations.get(projectId) ?? Promise.resolve();
+    const next = previous.then(async () => action(await this.projects.resolveDirectory(projectId)));
+    // Keep failure visible to this caller, without poisoning subsequent requests.
+    const settled = next.then(() => undefined, () => undefined);
+    this.operations.set(projectId, settled);
+    void settled.then(() => {
+      if (this.operations.get(projectId) === settled) this.operations.delete(projectId);
+    });
+    return next;
   }
 }
 
@@ -124,7 +145,8 @@ function sanitizeMessages(messages: readonly AgentChatDisplayMessage[]): readonl
       id: `msg-${index}`,
       role: message.role,
       text: message.text,
-      ...(message.toolName === undefined ? {} : { toolName: message.toolName })
+      ...(message.toolName === undefined ? {} : { toolName: message.toolName }),
+      ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs })
     }));
 }
 
@@ -173,11 +195,14 @@ function parseConversation(value: unknown): AgentChatStoredConversation | null {
       id: messageCandidate.id,
       role: messageCandidate.role as AgentChatMessageRole,
       text: messageCandidate.text,
-      ...(messageCandidate.toolName === undefined ? {} : { toolName: messageCandidate.toolName })
+      ...(messageCandidate.toolName === undefined ? {} : { toolName: messageCandidate.toolName }),
+      ...(typeof messageCandidate.durationMs === 'number' && Number.isSafeInteger(messageCandidate.durationMs) &&
+        messageCandidate.durationMs >= 0 ? { durationMs: messageCandidate.durationMs } : {})
     });
   }
   return {
     id: candidate.id,
+    ...(candidate.chatTab === 'original' || candidate.chatTab === 'edit' ? { chatTab: candidate.chatTab } : {}),
     title: candidate.title,
     createdAt: candidate.createdAt,
     updatedAt: candidate.updatedAt,

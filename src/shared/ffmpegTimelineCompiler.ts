@@ -4,6 +4,8 @@
  * result to a spawned binary, and a phone can hand the same result to an FFmpeg
  * binding without the composition logic being written twice.
  */
+import { layoutCaptionText } from './captionTextLayout';
+import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
 import { clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
@@ -15,6 +17,7 @@ import type {
   TransitionDescriptor
 } from './timelineTypes';
 import { resolvedTitleStyle, titleOutputPosition } from './captionStyle';
+import type { TitleFontKey } from './titleTypography';
 import { DEFAULT_METADATA_PRIVACY_MODE, ffmpegMetadataPrivacyArgs, type MetadataPrivacyMode } from './metadataPrivacy';
 
 export type CompileFfmpegTimelineInput = {
@@ -52,6 +55,8 @@ export type CompileFfmpegTimelineInput = {
   readonly titleFontPath?: string;
   /** Required when at least one styled title requests bold. */
   readonly titleBoldFontPath?: string;
+  readonly titleFontPaths?: ReadonlyMap<TitleFontKey, string>;
+  readonly titleFontBytes?: ReadonlyMap<TitleFontKey, Uint8Array>;
   readonly outputPath: string;
   readonly width: number;
   readonly height: number;
@@ -186,6 +191,9 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Sound follows the picture. A clip at 2× whose audio still runs at 1× is a
     // sync bug that reads as a broken export.
     ...tempoFilters(clipSpeed(clip)),
+    // Some decoders/tempo filters emit missing or non-monotonic timestamps.
+    // Rebuild from the output sample count before adding timeline silence.
+    'asetpts=N/SR/TB',
     `volume=${clipOnlyGain(clip)}`,
     'aformat=channel_layouts=stereo',
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
@@ -260,19 +268,13 @@ function dipToBlackFilters(
 }
 
 /**
- * Escapes a string for `drawtext`'s `text=` option.
- *
- * The filter graph is one string, so a colon ends an option, a backslash escapes
- * and a single quote ends the quoting — a title containing any of them would
- * otherwise rewrite the command rather than appear in the picture.
+ * Escape an unquoted drawtext option through both FFmpeg parsers: option values
+ * first, then filtergraph syntax. spawn uses shell:false, so no shell layer is
+ * involved. The caller disables drawtext expansion to keep percent text literal.
  */
 export function escapeDrawtext(text: string): string {
-  return text
-    .replace(/\\/g, '\\\\')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
-    .replace(/%/g, '\\%')
-    .replace(/\n/g, ' ');
+  const option = text.replace(/\n/g, ' ').replace(/[\\':\s]/g, character => `\\${character}`);
+  return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
 function titleFilter(
@@ -281,7 +283,8 @@ function titleFilter(
   boldFontPath: string | undefined,
   frame: { readonly width: number; readonly height: number },
   inputLabel: string,
-  outputLabel: string
+  outputLabel: string,
+  lineOffsetY = 0
 ): string {
   // Centred, then offset — the same convention `overlay` uses for a clip, so a
   // number means the same distance wherever it is applied.
@@ -289,12 +292,18 @@ function titleFilter(
   const style = resolvedTitleStyle(title);
   const selectedFontPath = style.fontWeight === 'bold' ? (boldFontPath ?? fontPath) : fontPath;
   const x = `(w-text_w)/2+${Math.round(position.x)}`;
-  const y = `(h-text_h)/2+${Math.round(position.y)}`;
+  const y = `(h-text_h)/2+${Math.round(position.y + lineOffsetY)}`;
   return [
     `[${inputLabel}]drawtext=fontfile='${selectedFontPath}'`,
-    `text='${escapeDrawtext(title.text)}'`,
+    `text=${escapeDrawtext(title.text)}`,
+    'expansion=none',
     `fontsize=${Math.round(title.sizePx)}`,
     `fontcolor=${title.color}`,
+    ...(style.shadow && style.shadow.opacity > 0 ? [
+      `shadowcolor=${style.shadow.color}@${style.shadow.opacity}`,
+      `shadowx=${Math.round(style.shadow.offsetX)}`,
+      `shadowy=${Math.round(style.shadow.offsetY)}`
+    ] : []),
     `borderw=${Math.round(style.outlineWidthPx)}`,
     `bordercolor=${style.outlineColor}`,
     `box=${style.backgroundOpacity > 0 ? 1 : 0}`,
@@ -321,6 +330,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     `[${inputIndex}:a:0]atrim=start=${seconds(clip.sourceStartMs)}:end=${seconds(clip.sourceEndMs)}`,
     'asetpts=PTS-STARTPTS',
     ...tempoFilters(clipSpeed(clip)),
+    'asetpts=N/SR/TB',
     `volume=${trackGain(track, clip)}`,
     'aformat=channel_layouts=stereo',
     `pan=stereo|c0=${left}*c0|c1=${right}*c1`,
@@ -419,14 +429,37 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   */
   const titles = input.timeline.titles ?? [];
   if (titles.length > 0) {
-    if (input.titleFontPath === undefined || input.titleFontPath.length === 0) {
+    if (!input.titleFontPath && !input.titleFontPaths?.size) {
       throw new FfmpegTimelineError(
         'This timeline has titles, and no font was supplied to draw them with.'
       );
     }
     titles.forEach((title, index) => {
       const next = `title-${index}`;
-      filters.push(titleFilter(title, input.titleFontPath as string, input.titleBoldFontPath, { width: input.width, height: input.height }, currentVideoLabel, next));
+      const style = resolvedTitleStyle(title);
+      const family = style.fontFamily ?? 'sans';
+      const font = input.titleFontPaths?.get(`${family}:${style.fontWeight}`)
+        ?? (family === 'sans' ? (style.fontWeight === 'bold' ? input.titleBoldFontPath ?? input.titleFontPath : input.titleFontPath) : undefined);
+      if (!font) throw new FfmpegTimelineError(`The selected ${family} ${style.fontWeight} title font is unavailable.`);
+      const bytes = input.titleFontBytes?.get(`${family}:${style.fontWeight}`);
+      const measure = bytes ? createFontTextMeasurer(bytes) : null;
+      const layout = layoutCaptionText(title, input, measure ?? ((text, size) => [...text].length * size));
+      let lineInput = currentVideoLabel;
+      const blockBackground = layout.lines.length > 1 && style.backgroundOpacity > 0;
+      if (blockBackground) {
+        const position = titleOutputPosition(title, input);
+        const width = Math.ceil(layout.blockWidthPx + 2 * style.paddingPx);
+        const height = Math.ceil(layout.lines.length * layout.lineHeightPx + 2 * style.paddingPx);
+        const background = `${next}-box`;
+        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${background}]`);
+        lineInput = background;
+      }
+      layout.lines.forEach((line, lineIndex) => {
+        const lineOutput = lineIndex === layout.lines.length - 1 ? next : `${next}-line-${lineIndex}`;
+        filters.push(titleFilter({ ...title, text: line || ' ', sizePx: layout.fontSizePx, ...(blockBackground ? { style: { ...style, backgroundOpacity: 0 } } : {}) }, font, undefined,
+          input, lineInput, lineOutput, (lineIndex - (layout.lines.length - 1) / 2) * layout.lineHeightPx));
+        lineInput = lineOutput;
+      });
       currentVideoLabel = next;
     });
   }
@@ -445,7 +478,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     audioLabels.push(`[${label}]`);
   });
   if (audioLabels.length > 0) {
-    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0[audio-out]`);
+    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,asetpts=N/SR/TB[audio-out]`);
   }
 
   args.push('-filter_complex', filters.join(';'), '-map', '[video-out]');

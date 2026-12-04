@@ -1,0 +1,155 @@
+/*
+ * OpenScene semantic design tokens for the desktop workbench.
+ *
+ * Semantic aliases of the app-wide theme. Shell, popovers and editor views use
+ * the same document preset; spacing/typography tokens remain scoped under --os-*.
+ *
+ * Visual rules:
+ * - Pure achromatic neutral dark surfaces (#0a0a0a -> #262626)
+ * - Crisp foreground hierarchy (#f0f0f0 -> #6b6b6b)
+ * - Cross-platform Windows + macOS Korean/Latin typography scale (11-22px, body 13-14px)
+ * - Strict 4px spacing scale (4/8/12/16/20/24px)
+ * - Compact desktop controls (28px sm / 32px default), small radii (4-6px), hairline 1px dividers
+ * - Single monochrome primary CTA (#e5e5e5 on #171717, hover #ffffff)
+ * - Restrained semantic status tokens only (ok, warn, question, danger, info)
+ * - Zero gradients, zero decorative glow shadows, zero pill soup
+ * - Explicit z-index scale:
+ *     sheet (500) < dialog (600) < dropdown/popover (700) < tooltip (750)
+ *   so nested menus and tooltips render above their owning modal without competing controls
+ *   always remains strictly on top and unobstructed.
+ */
+
+:root {
+  /* Surfaces */
+  --os-ui-bg: var(--background);
+  --os-ui-canvas: var(--canvas);
+  --os-ui-surface: var(--card);
+  --os-ui-surface-elevated: var(--popover);
+  --os-ui-hover: var(--surface-control-hover);
+  --os-ui-active: var(--surface-control-selected);
+  --os-ui-scrim: var(--scrim);
+
+  /* Desktop component roles */
+  --os-shell-chrome-height: 38px;
+  --os-shell-sidebar-width: 248px;
+  --os-shell-sidebar-width-compact: 212px;
+  --os-shell-chat-share: 0.46;
+  --os-shell-chat-min-height: 260px;
+  --os-shell-chat-input-height: 64px;
+  --os-shell-conversation-width: 780px;
+  --os-ui-conversation-surface: var(--chat-canvas);
+  --os-ui-composer-surface: var(--chat-composer-surface);
+  --os-ui-user-message-surface: var(--chat-user-surface);
+  --os-ui-sidebar-surface: var(--sidebar);
+  --os-ui-nav-selected: var(--selection);
+  --os-ui-nav-indicator: var(--os-ui-cta-bg);
+  --os-ui-icon-size: 18px;
+  --os-ui-list-icon-size: 15px;
+  --os-ui-control-motion: 110ms ease;
+  --os-ui-navigation-inset: 2px;
+
+  --os-ui-media-surface: var(--surface-media);
+  --os-ui-media-fg: var(--media-foreground);
+  --os-ui-pattern-line: color-mix(in srgb, var(--foreground) 8%, transparent);
+
+  /* Foreground hierarchy */
+  --os-ui-fg: var(--foreground);
+  --os-ui-fg-secondary: var(--text-strong);
+  --os-ui-fg-muted: var(--muted-foreground);
+  --os-ui-fg-faint: var(--text-weaker);
+
+  /* Hairline dividers & borders */
+  --os-ui-border: var(--border);
+  --os-ui-border-strong: var(--border-strong);
+
+  /* Monochrome primary CTA */
+  --os-ui-cta-bg: var(--primary);
+  --os-ui-cta-fg: var(--primary-foreground);
+  --os-ui-cta-bg-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
+  --os-ui-cta-bg-active: var(--primary);
+
+  /* Theme-aware interactive feedback */
+  --os-ui-input-border-hover: color-mix(in srgb, var(--foreground) 32%, var(--border));
+  --os-ui-scrollbar-thumb: var(--muted-foreground);
+  --os-ui-scrollbar-thumb-hover: var(--foreground);
+  --os-ui-danger-bg-hover: color-mix(in srgb, var(--destructive) 22%, transparent);
+  --os-ui-danger-bg-active: color-mix(in srgb, var(--destructive) 28%, transparent);
+
+  /* Focus ring */
+  --os-ui-focus-ring: var(--ring);
+
+  /* Restrained semantic status tokens only */
+  --os-ui-ok: var(--success);
+  --os-ui-ok-bg: color-mix(in srgb, var(--success) 12%, transparent);
+  --os-ui-ok-border: color-mix(in srgb, var(--success) 28%, transparent);
+
+  --os-ui-warn: var(--warning);
+  --os-ui-warn-bg: color-mix(in srgb, var(--warning) 12%, transparent);
+  --os-ui-warn-border: color-mix(in srgb, var(--warning) 28%, transparent);
+
+  --os-ui-question: var(--muted-foreground);
+  --os-ui-question-bg: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
+  --os-ui-question-border: color-mix(in srgb, var(--muted-foreground) 28%, transparent);
+
+  --os-ui-danger: var(--destructive);
+  --os-ui-danger-bg: color-mix(in srgb, var(--destructive) 12%, transparent);
+  --os-ui-danger-border: color-mix(in srgb, var(--destructive) 28%, transparent);
+  --os-ui-danger-fg: var(--destructive);
+
+  --os-ui-info: var(--info);
+  --os-ui-info-bg: color-mix(in srgb, var(--info) 12%, transparent);
+  --os-ui-info-border: color-mix(in srgb, var(--info) 28%, transparent);
+
+  /* Strict 4px spacing scale */
+  --os-space-1: 4px;
+  --os-space-2: 8px;
+  --os-space-3: 12px;
+  --os-space-4: 16px;
+  --os-space-5: 20px;
+  --os-space-6: 24px;
+
+  /* Small radii (4px-6px) */
+  --os-ui-radius-xs: 4px;
+  --os-ui-radius-sm: var(--radius-sm);
+  --os-ui-radius-md: var(--radius-md);
+
+  /* Compact desktop control heights (28px-32px) */
+  --os-ui-height-sm: 28px;
+  --os-ui-height-md: 32px;
+  --os-ui-height-lg: 32px;
+
+  /* Cross-platform Windows + macOS Korean/Latin typography */
+  --os-font-sans: var(--font-body);
+  --os-font-mono: var(--font-mono);
+  --os-ui-font-sans: var(--os-font-sans);
+  --os-ui-font-mono: var(--os-font-mono);
+
+  /* Typography scale */
+  --os-font-size-h1: var(--type-display);
+  --os-font-size-h2: var(--type-title);
+  --os-font-size-body-lg: var(--type-body);
+  --os-font-size-body: var(--type-control);
+  --os-font-size-sm: var(--type-caption);
+  --os-font-size-xs: var(--type-micro);
+
+  /* Aliases for consistent component usage */
+  --os-ui-text-xs: var(--os-font-size-xs);
+  --os-ui-text-sm: var(--os-font-size-sm);
+  --os-ui-text-md: var(--os-font-size-body);
+  --os-ui-text-lg: var(--os-font-size-body-lg);
+
+  /*
+   * Z-index layering contract:
+   * - Modals/sheets (500/600) sit below nested floating menus/popovers (700)
+   *   and tooltips (750) so opening a menu or tooltip inside a Dialog/Sheet
+   *   renders cleanly on top and stays clickable.
+   */
+  --os-z-base: 0;
+  --os-z-sticky: 20;
+  --os-z-header: 100;
+  --os-z-sheet: 500;
+  --os-z-dialog: 600;
+  --os-z-popover: 700;
+  --os-z-dropdown: 700;
+  --os-z-tooltip: 750;
+}

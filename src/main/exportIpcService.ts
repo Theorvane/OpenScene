@@ -1,8 +1,6 @@
-import { spawn } from 'node:child_process';
-import { access } from 'node:fs/promises';
-
+import { join } from 'node:path';
 import { audioProbeArgs, probeSaysAudible } from '../shared/audibleAssets';
-import { FILTER_LIST_ARGS, escapeFontPath, fontCandidates, supportsDrawtext } from '../shared/titleFont';
+import { FILTER_LIST_ARGS, escapeFontPath, supportsDrawtext } from '../shared/titleFont';
 import type { ApiResponse } from '../shared/models';
 import { EXPORT_DEFAULTS, type LocalExportJob, type LocalFfmpegRuntimeStatus, type StartExportJobInput } from '../shared/exportTypes';
 import { createDeliveryProvenance } from '../shared/exportProvenance';
@@ -16,6 +14,9 @@ import {
 } from '../shared/metadataPrivacy';
 import { createSubtitleSidecar, DEFAULT_SUBTITLE_DELIVERY, timelineForSubtitleDelivery, type SubtitleDelivery, type SubtitleSidecar } from '../shared/subtitleDelivery';
 import { resolvedTitleStyle } from '../shared/captionStyle';
+import { unsupportedFontCharacters } from '../shared/fontGlyphCoverage';
+import { readTitleFontFile } from './titleFontData';
+import type { TitleFontFamily, TitleFontKey } from '../shared/titleTypography';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
@@ -23,13 +24,17 @@ import { ExportAssetStagingError, removeExportStaging, stageExportAssets, type S
 import { preflightExport, preflightSummary } from '../shared/exportPreflight';
 import { reviewExport, type ExportPromise } from '../shared/exportReview';
 import { measureExportedFile } from './exportMeasurement';
+import { inspectFfmpegEncoders, runFfmpegPreparationProbe } from './ffmpegEncoders';
+import { hardwareEncodedExportArgs, type H264EncodingFrame } from './ffmpegHardwareEncoding';
+import { missingFfmpegEncoders } from '../shared/ffmpegExportCapabilities';
 import { discoverFfmpeg, type FfmpegDiscoveryResult } from './ffmpegDiscovery';
 import { startFfmpegExportProcess, type FfmpegExecution, type StartFfmpegExportProcessInput } from './ffmpegExportProcess';
 import { compileFfmpegTimeline, FfmpegTimelineError } from './ffmpegTimelineCompiler';
 import { ExportJobStore } from './exportJobStore';
-import { ExportOutputError, hashExportOutput, prepareExportOutputPath, removeExportOutput, validateExportOutput, writeExportProvenanceSidecar, writeExportSubtitleSidecar } from './exportOutputFiles';
+import { ExportOutputError, hashExportOutput, prepareExportOutputPath, readCompletedExport, removeExportOutput, validateExportOutput, writeExportProvenanceSidecar, writeExportSubtitleSidecar } from './exportOutputFiles';
 import { inspectContainerMetadata, type InspectContainerMetadataInput } from './containerMetadataInspection';
 import { fail, ok } from './ipcResponses';
+import { FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE, FFMPEG_CAPTION_UNAVAILABLE, supportsCaptionRendering } from './ffmpegCaptionReadiness';
 
 type ProjectReader = {
   open(projectId: string): Promise<LocalProjectSnapshot | null>;
@@ -51,6 +56,9 @@ type ExportIpcServiceDependencies = {
   readonly revealPath?: (path: string) => void;
   readonly now?: () => Date;
   readonly inspectContainerMetadata?: (input: InspectContainerMetadataInput) => Promise<MetadataTagInventory>;
+  readonly inspectCaptionSupport?: (executablePath: string) => Promise<boolean>;
+  readonly inspectEncoders?: (executablePath: string) => Promise<string>;
+  readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
 };
 
 type PreparedExport = {
@@ -97,7 +105,20 @@ function exportFailureReason(error: unknown): string {
 
 export class ExportIpcService {
   private readonly completedOutputs = new Map<string, string>();
+  private readonly recoveredJobs = new Map<string, LocalExportJob>();
+  private async findJob(jobId: string): Promise<LocalExportJob | null> {
+    const current = this.dependencies.jobs.get(jobId) ?? this.recoveredJobs.get(jobId);
+    if (current) return current;
+    const restored = await readCompletedExport(this.dependencies.exportsRoot, jobId);
+    if (!restored) return null;
+    this.recoveredJobs.set(jobId, restored.job);
+    this.completedOutputs.set(jobId, restored.outputPath);
+    return restored.job;
+  }
   private readonly activeExecutions = new Map<string, FfmpegExecution>();
+  private readonly pendingJobs = new Set<string>();
+  private cancellationGeneration = 0;
+  private shuttingDown = false;
   private readonly discover: () => Promise<FfmpegDiscoveryResult>;
   private readonly startProcess: (input: StartFfmpegExportProcessInput) => FfmpegExecution;
   private readonly runInBackground: (task: () => Promise<void>) => void;
@@ -117,17 +138,25 @@ export class ExportIpcService {
   }
 
   async startExportJob(payload: unknown): Promise<ApiResponse<LocalExportJob>> {
+    if (this.shuttingDown) return fail('EXPORT_UNAVAILABLE', 'OpenScene is shutting down.');
     const input = parseStartExportJobInput(payload);
     if (input === null) {
       return fail('INVALID_INPUT', 'The export job payload was not valid.');
     }
+    const generation = this.cancellationGeneration;
     let createdJob: LocalExportJob | null = null;
     try {
       const ffmpeg = await this.discover();
+      if (generation !== this.cancellationGeneration) {
+        return fail('EXPORT_UNAVAILABLE', 'The export was cancelled.');
+      }
       if (ffmpeg.kind === 'unavailable') {
         return fail('EXPORT_UNAVAILABLE', ffmpeg.reason);
       }
       const project = await this.dependencies.projects.open(input.projectId);
+      if (generation !== this.cancellationGeneration) {
+        return fail('EXPORT_UNAVAILABLE', 'The export was cancelled.');
+      }
       if (project === null) {
         return fail('PROJECT_NOT_FOUND', 'The project to export was not found.');
       }
@@ -157,26 +186,46 @@ export class ExportIpcService {
       }
       const job = this.dependencies.jobs.create(project.id);
       createdJob = job;
+      this.pendingJobs.add(job.id);
       const prepared = await this.prepareExport({
         jobId: job.id,
         request: input,
         project,
         executablePath: ffmpeg.executablePath
       });
-      this.runInBackground(() => this.runExport(job.id, prepared));
+      if (this.dependencies.jobs.get(job.id)?.state.kind !== 'queued') {
+        await Promise.all([removeExportOutput(prepared.outputPath), removeExportStaging(prepared.stagingDirectory)]);
+        this.pendingJobs.delete(job.id);
+        return fail('EXPORT_UNAVAILABLE', 'The export was cancelled.');
+      }
+      this.runInBackground(async () => {
+        try {
+          await this.runExport(job.id, prepared);
+        } finally {
+          this.pendingJobs.delete(job.id);
+        }
+      });
       return ok(job);
     } catch (error: unknown) {
       const reason = error instanceof Error ? exportFailureReason(error) : 'The local FFmpeg export failed.';
       if (createdJob !== null && this.dependencies.jobs.get(createdJob.id)?.state.kind === 'queued') {
         this.dependencies.jobs.markFailed(createdJob.id, reason);
       }
+      if (createdJob !== null) this.pendingJobs.delete(createdJob.id);
       return fail('EXPORT_UNAVAILABLE', reason);
     }
   }
 
   async getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>> {
     const ffmpeg = await this.discover();
-    return ok(ffmpeg.kind === 'unavailable' ? { kind: 'unavailable', reason: ffmpeg.reason } : { kind: ffmpeg.kind });
+    if (ffmpeg.kind === 'unavailable') return ok({ kind: 'unavailable', reason: ffmpeg.reason });
+    if (!await (this.dependencies.inspectCaptionSupport ?? supportsCaptionRendering)(ffmpeg.executablePath)) return ok({ kind: 'unavailable', reason: ffmpeg.kind === 'configured' ? FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE : FFMPEG_CAPTION_UNAVAILABLE });
+    return ok({ kind: ffmpeg.kind });
+  }
+
+  /** A cancelled job state is acceptance only; pending work owns files until this becomes true. */
+  isSettled(jobId: string): boolean {
+    return !this.pendingJobs.has(jobId) && !this.activeExecutions.has(jobId);
   }
 
   async getExportJob(payload: unknown): Promise<ApiResponse<LocalExportJob>> {
@@ -184,7 +233,7 @@ export class ExportIpcService {
     if (input === null) {
       return fail('INVALID_INPUT', 'The export job lookup payload was not valid.');
     }
-    const job = this.dependencies.jobs.get(input.jobId);
+    const job = await this.findJob(input.jobId);
     return job === null ? fail('JOB_NOT_FOUND', 'The export job was not found.') : ok(job);
   }
 
@@ -222,9 +271,20 @@ export class ExportIpcService {
   }
 
   cancelAll(): void {
-    for (const jobId of this.activeExecutions.keys()) {
+    // Invalidate requests still awaiting discovery or project loading, before
+    // they have a job ID. Track later preparation/queued work until cleanup.
+    this.cancellationGeneration += 1;
+    for (const jobId of this.pendingJobs) {
       this.dependencies.jobs.cancel(jobId);
       this.activeExecutions.get(jobId)?.cancel();
+    }
+  }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.cancelAll();
+    while (this.pendingJobs.size > 0 || this.activeExecutions.size > 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, 25));
     }
   }
 
@@ -244,15 +304,10 @@ export class ExportIpcService {
     const audible = new Set<string>();
     await Promise.all(
       [...assetPaths].map(
-        async ([assetId, assetPath]) =>
-          new Promise<void>((resolve) => {
-            const probe = spawn(executablePath, [...audioProbeArgs(assetPath)], { stdio: 'ignore' });
-            probe.on('error', () => resolve());
-            probe.on('close', (code) => {
-              if (probeSaysAudible(code)) audible.add(assetId);
-              resolve();
-            });
-          })
+        async ([assetId, assetPath]) => {
+          const probe = await runFfmpegPreparationProbe(executablePath, audioProbeArgs(assetPath));
+          if (probeSaysAudible(probe.exitCode)) audible.add(assetId);
+        }
       )
     );
     return audible;
@@ -266,29 +321,16 @@ export class ExportIpcService {
    * font where one is expected. Saying which of the two failed is the difference
    * between a fixable message and a mysterious export.
    */
-  private async titleFont(executablePath: string, weight: 'regular' | 'bold' = 'regular'): Promise<string> {
-    const filters = await new Promise<string>((resolve) => {
-      let listing = '';
-      const probe = spawn(executablePath, [...FILTER_LIST_ARGS]);
-      probe.stdout?.on('data', (chunk: Buffer) => {
-        listing += chunk.toString();
-      });
-      probe.on('error', () => resolve(''));
-      probe.on('close', () => resolve(listing));
-    });
+  private async titleFont(executablePath: string, weight: 'regular' | 'bold' = 'regular', family: TitleFontFamily = 'sans'): Promise<{ readonly path: string; readonly bytes: Uint8Array }> {
+    const probe = await runFfmpegPreparationProbe(executablePath, FILTER_LIST_ARGS);
+    const filters = probe.exitCode === 0 ? probe.stdout : '';
     if (!supportsDrawtext(filters)) {
       throw new ExportAssetStagingError(
-        'This FFmpeg build cannot draw text — it was compiled without libfreetype, so titles cannot be rendered.'
+        FFMPEG_CAPTION_UNAVAILABLE
       );
     }
-    for (const candidate of fontCandidates(process.platform, weight)) {
-      try {
-        await access(candidate);
-        return escapeFontPath(candidate);
-      } catch {
-        // Try the next one; a machine without this face is ordinary.
-      }
-    }
+    const file = await readTitleFontFile({ family, weight });
+    if (file) return { path: escapeFontPath(file.path), bytes: file.bytes };
     throw new ExportAssetStagingError(`No ${weight} system font could be found on this machine to draw titles with.`);
   }
 
@@ -297,7 +339,13 @@ export class ExportIpcService {
     const dimensions = this.outputDimensions(input.request, input.project);
     const frameRate = input.request.frameRate ?? EXPORT_DEFAULTS.frameRate;
     let staged: StagedExportAssets | null = null;
+    const assertPreparing = (): void => {
+      if (this.dependencies.jobs.get(input.jobId)?.state.kind !== 'queued') {
+        throw new ExportAssetStagingError('The export was cancelled.');
+      }
+    };
     try {
+      assertPreparing();
       const delivery = input.request.subtitleDelivery ?? DEFAULT_SUBTITLE_DELIVERY;
       const metadataPrivacyMode = input.request.metadataPrivacyMode ?? DEFAULT_METADATA_PRIVACY_MODE;
       const exportTimeline = timelineForSubtitleDelivery(input.project.timeline, delivery);
@@ -310,6 +358,23 @@ export class ExportIpcService {
         exportsRoot: this.dependencies.exportsRoot,
         jobId: input.jobId
       });
+      assertPreparing();
+      const audibleAssetIds = await this.audibleAssets(input.executablePath, staged.assetPaths);
+      assertPreparing();
+      const titleFontPaths = new Map<TitleFontKey, string>();
+      const titleFontBytes = new Map<TitleFontKey, Uint8Array>();
+      for (const title of exportTimeline.titles ?? []) {
+        const style = resolvedTitleStyle(title);
+        const family = style.fontFamily ?? 'sans';
+        const key: TitleFontKey = `${family}:${style.fontWeight}`;
+        if (!titleFontPaths.has(key)) {
+          const file = await this.titleFont(input.executablePath, style.fontWeight, family);
+          assertPreparing();
+          titleFontPaths.set(key, file.path); titleFontBytes.set(key, file.bytes);
+        }
+        const missing = unsupportedFontCharacters(titleFontBytes.get(key)!, title.text);
+        if (missing === null || missing.length) throw new ExportAssetStagingError('The selected font cannot render all title characters. Choose a font that supports this text, such as Korean sans for Hangul.');
+      }
       const compiled = compileFfmpegTimeline({
         timeline: exportTimeline,
         assetPaths: staged.assetPaths,
@@ -326,22 +391,24 @@ export class ExportIpcService {
         // Probed rather than assumed from the kind: a silent recording is an
         // ordinary thing to have on a timeline, and `[i:a:0]` on a source with
         // no audio stream fails the whole graph.
-        audibleAssetIds: await this.audibleAssets(input.executablePath, staged.assetPaths),
+        audibleAssetIds,
         // Only looked for when there is something to draw: an export with no
         // titles must not fail because the machine has an unusual font layout.
-        ...((exportTimeline.titles ?? []).length > 0
-          ? {
-              titleFontPath: await this.titleFont(input.executablePath),
-              ...((exportTimeline.titles ?? []).some((title) => resolvedTitleStyle(title).fontWeight === 'bold')
-                ? { titleBoldFontPath: await this.titleFont(input.executablePath, 'bold') }
-                : {})
-            }
-          : {}),
+        titleFontPaths,
+        titleFontBytes,
         outputPath,
         ...dimensions,
         frameRate,
         metadataPrivacyMode
       });
+      // A custom execution adapter supplies its own runtime. Production probes only
+      // the encoders this exact compiled command needs (AAC is absent on silent cuts).
+      if (this.dependencies.startProcess === undefined || this.dependencies.inspectEncoders !== undefined) {
+        const encoders = await (this.dependencies.inspectEncoders ?? inspectFfmpegEncoders)(input.executablePath);
+        assertPreparing();
+        const missing = missingFfmpegEncoders(compiled.args, encoders);
+        if (missing.length) throw new ExportAssetStagingError(`This FFmpeg build lacks required encoders: ${missing.join(', ')}. Configure VIDEO_TOOL_FFMPEG_PATH to a compatible build.`);
+      }
       return {
         executablePath: input.executablePath,
         outputPath,
@@ -434,18 +501,37 @@ export class ExportIpcService {
     let subtitleOutputPath: string | undefined;
     let provenanceOutputPath: string | undefined;
     try {
-      const execution = this.startProcess({
-        executablePath: prepared.executablePath,
-        args: prepared.args,
-        durationMs: prepared.durationMs,
-        onProgress: (progress) => {
-          if (this.dependencies.jobs.get(jobId)?.state.kind === 'running') {
-            this.dependencies.jobs.updateProgress(jobId, progress);
+      const isRunning = () => this.dependencies.jobs.get(jobId)?.state.kind === 'running';
+      const encode = async (args: readonly string[]): Promise<void> => {
+        const execution = this.startProcess({
+          executablePath: prepared.executablePath,
+          args,
+          durationMs: prepared.durationMs,
+          onProgress: progress => {
+            if (isRunning()) this.dependencies.jobs.updateProgress(jobId, progress);
           }
+        });
+        this.activeExecutions.set(jobId, execution);
+        await execution.completion;
+      };
+      const encoding = await this.dependencies.selectGpuEncoder?.(prepared.executablePath, prepared.promise).catch(() => null);
+      if (!isRunning()) return;
+      const gpuArgs = encoding ? hardwareEncodedExportArgs(prepared.args, encoding) : null;
+      if (gpuArgs === null) {
+        await encode(prepared.args);
+      } else {
+        try {
+          console.info(`[OpenScene][Export] Using ${encoding?.[1]} for ${jobId}`);
+          await encode(gpuArgs);
+        } catch {
+          if (!isRunning()) return;
+          await removeExportOutput(prepared.outputPath);
+          if (!isRunning()) return;
+          this.dependencies.jobs.restartProgress(jobId, prepared.durationMs);
+          console.info(`[OpenScene][Export] Retrying ${jobId} with libx264`);
+          await encode(prepared.args);
         }
-      });
-      this.activeExecutions.set(jobId, execution);
-      await execution.completion;
+      }
       if (this.dependencies.jobs.get(jobId)?.state.kind !== 'running') {
         return;
       }
@@ -522,12 +608,23 @@ export class ExportIpcService {
     }
   }
 
-  private async completedOutput(payload: unknown): Promise<ApiResponse<string>> {
+  async discardTemporaryOutput(jobId: string): Promise<void> {
+    const path = this.completedOutputs.get(jobId);
+    if (!path) return;
+    await Promise.all([
+      removeExportOutput(path),
+      removeExportOutput(join(this.dependencies.exportsRoot, `${jobId}.provenance.json`))
+    ]);
+    this.completedOutputs.delete(jobId);
+  }
+
+  /** Main-process consumers only. Never return this path through IPC. */
+  async completedOutput(payload: unknown): Promise<ApiResponse<string>> {
     const input = parseExportJobActionInput(payload);
     if (input === null) {
       return fail('INVALID_INPUT', 'The export result action payload was not valid.');
     }
-    const job = this.dependencies.jobs.get(input.jobId);
+    const job = await this.findJob(input.jobId);
     const outputPath = this.completedOutputs.get(input.jobId);
     if (job?.state.kind !== 'completed' || outputPath === undefined) {
       return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video result is not available.');

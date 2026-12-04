@@ -1,78 +1,92 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useI18n } from './i18n';
+import { readActiveVideo, writeActiveVideo } from './workspaceRestore';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
-import type { AgentChatHistoryEntry } from '../../shared/agentChat';
-import { CreationStageNav } from './CreationStageNav';
-import { modeForProjectType, projectTypeForMode } from '../../shared/projectTypes';
-import { CREATION_TOOLS, WORKSPACE_MODES, WORKSPACE_MODE_LABELS, WORKSPACE_EXPERIENCES, isCreationTool, workspaceModeForTab, workspaceTabForMode, type CreationTool } from '../../shared/workspaceModes';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
-import { AppShell } from './AppShell';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
+import { AppShell } from './AppShell';
+import { ProjectSidebar } from './ProjectSidebar';
+import { SidebarIcon } from './SidebarIcon';
+import { EditVersionTabs } from './EditVersionTabs';
+import { Button } from '../components/ui';
+import type { RequestedShortsContext } from './editor/RequestedShortsReview';
+import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
-import { ProjectResultImportProvider } from './ProjectResultImportContext';
-import { Tabs } from './ui';
-import { closeProjectTab, openProjectTab, pruneProjectTabs, type ProjectTab } from './projectTabs';
-import { ProjectSettingsDialog } from './ProjectSettingsDialog';
-import { NarrationPanel } from './NarrationPanel';
-import type { ImageAspectRatio, ReferenceImageSelection } from '../../shared/providerSeams';
-import {
-  attachGeneratedProductionImage,
-  buildCharacterReferenceImageBrief,
-  buildStoryboardImageBrief,
-  productionVisualStyle,
-  PRODUCTION_BATCH_LIMIT,
-  type ProductionImageHandoff,
-  type ProductionImageTarget
-} from '../../shared/productionWorkflow';
-import type { StatusMessage } from './appTypes';
-import { timelineDurationMs } from '../../shared/timelineLogic';
-import { ImageGenerationWorkspace, type ImageGenerationWorkspaceHandle } from './ImageGenerationWorkspace';
-import { VideoGenerationWorkspace } from './VideoGenerationWorkspace';
-import { WriterWorkspace } from './WriterWorkspace';
-import {
-  WORKSPACE_TAB_LABELS,
-  WORKSPACE_TAB_STORAGE_KEY,
-  parseWorkspaceTabId,
-  type WorkspaceTabId
-} from './workspaceTabs';
-import { ProjectsPage } from './ProjectsPage';
-import { SettingsWorkspace } from './SettingsWorkspace';
-import { APP_PAGE_BY_ID, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from './appPages';
-import type { AppPageId } from './appPages';
+import { SettingsWorkspace, type SettingsSectionId } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
-import { APP_WORKSPACES, getDefaultAppWorkspaceId } from './appWorkspaces';
+import type { AppPageId } from './appPages';
+import { APP_PAGE_BY_ID, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from './appPages';
 import type { AppWorkspaceId } from './appWorkspaces';
-import { TimelineEditor } from './editor/TimelineEditor';
-import { readFirstRunOnboardingCompletion, resetFirstRunOnboardingCompletion, writeFirstRunOnboardingCompletion } from './firstRunOnboardingPreference';
+import { APP_WORKSPACES, getDefaultAppWorkspaceId } from './appWorkspaces';
+import { TimelineEditor, type EditorViewMode } from './editor/TimelineEditor';
 import { useTimelineEditor } from './editor/useTimelineEditor';
+import { readFirstRunOnboardingCompletion, resetFirstRunOnboardingCompletion, writeFirstRunOnboardingCompletion } from './firstRunOnboardingPreference';
+import { closeProjectTab, openProjectTab, pruneProjectTabs, type ProjectTab } from './projectTabs';
 
 const [EDIT_WORKSPACE] = APP_WORKSPACES;
+const CLOSED_EDIT_TABS_KEY = 'openscene-closed-edit-version-tabs';
 
-function readWorkspaceTab(): WorkspaceTabId {
+function readClosedEditTabs(): readonly string[] {
   try {
-    return parseWorkspaceTabId(window.localStorage.getItem(WORKSPACE_TAB_STORAGE_KEY));
+    const stored: unknown = JSON.parse(window.localStorage.getItem(CLOSED_EDIT_TABS_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
   } catch {
-    return 'edit';
+    return [];
   }
 }
-
-const APP_WORKSPACE_PANEL_STYLE = {
-  height: '100%',
-  minHeight: 0,
-  overflow: 'hidden'
-} as const satisfies CSSProperties;
-
-function SettingsGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M19.4 15a1.7 1.7 0 00.34 1.88l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.88-.34 1.7 1.7 0 00-1 1.56V21a2 2 0 11-4 0v-.09A1.7 1.7 0 008 19.4a1.7 1.7 0 00-1.88.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.88 1.7 1.7 0 00-1.56-1H2a2 2 0 110-4h.09A1.7 1.7 0 004.6 8a1.7 1.7 0 00-.34-1.88l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 3.63 1.7 1.7 0 0010 2.07V2a2 2 0 114 0v.09a1.7 1.7 0 001 1.56 1.7 1.7 0 001.88-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 8v0a1.7 1.7 0 001.56 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.56 1z" />
-    </svg>
-  );
-}
+const EDITOR_MODES = [
+  { view: 'shorts', label: '채팅' },
+  { view: 'timeline', label: '편집' },
+  { view: 'canvas', label: '노드' }
+] as const satisfies readonly { view: EditorViewMode; label: string }[];
 
 export function App(): ReactElement {
+  const { t } = useI18n();
   const editor = useTimelineEditor();
+  const [savedVideo] = useState(readActiveVideo);
+  const [restoringVideo, setRestoringVideo] = useState(savedVideo !== null);
+  const [editorView, setEditorView] = useState<EditorViewMode>(savedVideo?.view ?? 'shorts');
+  const projectId = editor.project?.id ?? null;
+  const [previewSelection, setPreviewSelection] = useState<{ projectId: string; source: boolean } | null>(null);
+  const reopenProject = useRef(editor.openProject);
+  reopenProject.current = editor.openProject;
+  useEffect(() => {
+    if (savedVideo === null) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      try {
+        await reopenProject.current(savedVideo.projectId, { isCurrent: () => active });
+      } finally {
+        if (active) setRestoringVideo(false);
+      }
+    });
+    return () => { active = false; };
+  }, [savedVideo]);
+  const currentPreview = previewSelection?.projectId === projectId ? previewSelection.source : undefined;
+  const sourcePreview = currentPreview === true;
+  const rootEditId = editor.project?.editVersion?.rootProjectId ?? projectId;
+  useEffect(() => {
+    if (!restoringVideo) writeActiveVideo(projectId === null ? null : { projectId, source: false, view: editorView });
+  }, [restoringVideo, projectId, editorView]);
+  const setSourcePreview = useCallback((source: boolean) => {
+    setPreviewSelection(projectId !== null ? { projectId, source } : null);
+  }, [projectId]);
+  const [closedEditTabs, setClosedEditTabs] = useState(readClosedEditTabs);
+  const editTabNavigation = useRef(false);
+  const [editTabPending, setEditTabPending] = useState(false);
+  const [navigationError, setNavigationError] = useState('');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CLOSED_EDIT_TABS_KEY, JSON.stringify(closedEditTabs));
+    } catch {
+      // Tab visibility remains usable when local storage is unavailable.
+    }
+  }, [closedEditTabs]);
+  const projectPickerPending = useRef(false);
   const [activePageId, setActivePageId] = useState<AppPageId>(() => getDefaultAppPageId());
+  const [settingsSectionId, setSettingsSectionId] = useState<SettingsSectionId>('providers');
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<AppWorkspaceId>(() => getDefaultAppWorkspaceId());
   const [showFirstRunOnboarding, setShowFirstRunOnboarding] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -80,8 +94,13 @@ export function App(): ReactElement {
   });
   const pagePanelRefs = useRef<Partial<Record<AppPageId, HTMLElement>>>({});
   const pendingFocusPageRef = useRef<AppPageId | null>(null);
-  const [chatHistory, setChatHistory] = useState<readonly AgentChatHistoryEntry[]>([]);
   const [chatRestoreRequest, setChatRestoreRequest] = useState<AgentChatRestoreRequest | null>(null);
+  const shortsReviewActivationRef = useRef(0);
+  const [shortsReview, setShortsReview] = useState<{
+    readonly context: RequestedShortsContext;
+    readonly visible: boolean;
+    readonly activationId: number;
+  } | null>(null);
   const [pageHistory, setPageHistory] = useState<readonly AppPageId[]>([]);
   const activePage = APP_PAGE_BY_ID[activePageId];
   const activeProjectContext = useMemo<EditAgentProjectContext | null>(() => {
@@ -89,6 +108,7 @@ export function App(): ReactElement {
 
     return {
       projectId: editor.project.id,
+      chatTab: 'edit',
       name: editor.project.name,
       assetCount: editor.project.assets.length,
       trackCount: editor.project.timeline.tracks.length
@@ -140,15 +160,25 @@ export function App(): ReactElement {
   }, [editor.project, pageHistory, requestPageFocus]);
 
   const setActivePage = useCallback((pageId: AppPageId): void => {
-    // Stage flow guard: Home (Menu) and workspaces need an active project,
-    // so project-less navigation lands on Projects instead.
+    if (pageId === 'projects') {
+      if (projectPickerPending.current) return;
+      projectPickerPending.current = true;
+      void (async () => {
+        try {
+          if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+          const opened = await editor.openProjectFolder('editing');
+          if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
+        } finally { projectPickerPending.current = false; }
+      })();
+      return;
+    }
     if (isProjectRequiredPageId(pageId) && !hasActiveProject) {
-      navigateToPage('projects');
+      navigateToPage('edit');
       return;
     }
 
     navigateToPage(pageId);
-  }, [hasActiveProject, navigateToPage]);
+  }, [editor, hasActiveProject, navigateToPage]);
 
 
   const completeFirstRunOnboarding = useCallback((): void => {
@@ -171,72 +201,63 @@ export function App(): ReactElement {
 
   useEffect(() => {
     // If the active project disappears (deleted or failed to load) while on a
-    // project-required page, fall back to the Projects stage.
+    // project-required page, keep the natural intake visible.
     if (hasActiveProject || !isProjectRequiredPageId(activePageId)) return;
 
-    navigateToPage('projects');
+    navigateToPage('edit');
   }, [activePageId, hasActiveProject, navigateToPage]);
 
-  useEffect(() => {
-    // Refresh the home screen chat history whenever Projects is shown (and as
-    // the known project list changes underneath it).
-    if (activePageId !== 'projects') return;
-    let cancelled = false;
-    void window.videoTool.agentChatHistoryList().then((response) => {
-      if (cancelled || !response.ok) return;
-      setChatHistory(response.value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activePageId, editor.projects]);
-
-  const removeProject = useCallback(async (projectId: string): Promise<void> => {
+  const removeProject = useCallback(async (projectId: string): Promise<boolean> => {
     // Removing the open project has to clear the editor too, which
     // deleteCurrentProject already does; other rows only need the store call.
     if (editor.project?.id === projectId) {
-      await editor.deleteCurrentProject();
+      return await editor.deleteCurrentProject();
     } else {
       const response = await window.videoTool.deleteProject({ projectId });
-      if (!response.ok) return;
+      if (!response.ok || !response.value.deleted) return false;
       await editor.refreshProjects();
+      return true;
     }
-    const chats = await window.videoTool.agentChatHistoryList();
-    if (chats.ok) setChatHistory(chats.value);
   }, [editor]);
-
-  const deleteChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
-    const response = await window.videoTool.agentChatHistoryDelete({
-      projectId: entry.projectId,
-      conversationId: entry.conversationId
-    });
-    if (!response.ok) return;
-    setChatHistory((current) => current.filter((item) =>
-      item.projectId !== entry.projectId || item.conversationId !== entry.conversationId
-    ));
-  }, []);
-
-  const openChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
-    const opened = await editor.openProject(entry.projectId);
-    if (!opened) return;
-    const conversation = await window.videoTool.agentChatHistoryGet({
-      projectId: entry.projectId,
-      conversationId: entry.conversationId
-    });
-    if (conversation.ok && conversation.value !== null) {
-      setChatRestoreRequest({ conversationId: conversation.value.id, messages: conversation.value.messages });
-    }
-    // The project is open at this point, so enter the editor workspace
-    // directly (the guarded setters still see the pre-open project state).
-    setPageHistory((current) => pushPageHistory(current, activePageId));
-    requestPageFocus(EDIT_WORKSPACE.id);
-    setActiveWorkspaceId(EDIT_WORKSPACE.id);
-    setActivePageId(EDIT_WORKSPACE.id);
-  }, [activePageId, editor, requestPageFocus]);
 
   const clearChatRestoreRequest = useCallback((): void => {
     setChatRestoreRequest(null);
   }, []);
+
+  const openShortsReview = useCallback((sourceProjectId: string, jobId: string): void => {
+    if (editor.project === null) return;
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => ({
+      context:
+        current?.context.sourceProjectId === sourceProjectId && current.context.jobId === jobId
+          ? current.context
+          : { sourceProjectId, jobId },
+      visible: true,
+      activationId
+    }));
+    navigateToPage('edit');
+  }, [editor.project, navigateToPage]);
+
+  const closeShortsReview = useCallback((): void => {
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => (current === null ? null : { ...current, visible: false, activationId }));
+  }, []);
+
+  const reopenShortsReview = useCallback((): void => {
+    const activationId = ++shortsReviewActivationRef.current;
+    setShortsReview((current) => (current === null ? null : { ...current, visible: true, activationId }));
+  }, []);
+
+  const invalidateShortsReview = useCallback((): void => {
+    shortsReviewActivationRef.current += 1;
+    setShortsReview(null);
+  }, []);
+
+  useEffect(() => {
+    if (editor.project !== null) return;
+    shortsReviewActivationRef.current += 1;
+    setShortsReview(null);
+  }, [editor.project]);
 
   const workspaceIsVisible = isWorkspacePageId(activePageId);
   const [projectTabs, setProjectTabs] = useState<readonly ProjectTab[]>([]);
@@ -257,10 +278,10 @@ export function App(): ReactElement {
    * than dropping it on a tab click.
    */
   const selectProjectTab = useCallback(async (projectId: string): Promise<void> => {
-    if (editor.project?.id === projectId) return;
+    if (editor.project?.id === projectId) { setPreviewSelection(null); navigateToPage('edit'); return; }
     if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
     const opened = await editor.openProject(projectId);
-    if (opened) navigateToPage('edit');
+    if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
   }, [editor, navigateToPage]);
 
   const closeProjectTabById = useCallback(async (projectId: string): Promise<void> => {
@@ -269,155 +290,123 @@ export function App(): ReactElement {
     setProjectTabs(next.tabs);
     if (editor.project?.id !== projectId) return;
     if (next.activeId === null) {
-      navigateToPage('projects');
+      editor.closeProject();
+      navigateToPage('edit');
       return;
     }
     await editor.openProject(next.activeId);
   }, [editor, navigateToPage, projectTabs]);
-  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
-  // Which workspace surface is showing; remembered across launches.
-  const [preferredWorkspaceTab, setWorkspaceTabId] = useState<WorkspaceTabId>(() =>
-    readWorkspaceTab()
-  );
-  const [lastCreationTool, setLastCreationTool] = useState<CreationTool>(() => {
-    const tab = readWorkspaceTab();
-    return isCreationTool(tab) ? tab : 'video';
-  });
-  const workspaceMode = modeForProjectType(editor.project?.projectType, workspaceModeForTab(preferredWorkspaceTab));
-  const workspaceTabId = workspaceMode === 'edit' ? 'edit' : isCreationTool(preferredWorkspaceTab) ? preferredWorkspaceTab : 'video';
-  const [handoffBusy, setHandoffBusy] = useState(false);
-  const [handoffError, setHandoffError] = useState('');
-  const sendToEditing = async (): Promise<void> => {
-    if (!editor.project || handoffBusy) return;
-    if (editor.project.projectType === undefined) { selectWorkspaceTab('edit'); return; }
-    if (!window.confirm('Copy all saved project media into a new editing project? The original generation project and its prompts stay unchanged. The new timeline starts empty.')) return;
-    setHandoffBusy(true); setHandoffError('');
+  const editVersions = editor.projects
+    .filter(item => item.id === rootEditId || item.editVersion?.rootProjectId === rootEditId)
+    .map(item => ({ id: item.id, number: item.editVersion?.number ?? 1, label: item.editVersion === undefined ? t('편집 1') : item.name }));
+  if (editor.project && !editVersions.some(item => item.id === projectId)) {
+    editVersions.push({ id: editor.project.id, number: editor.project.editVersion?.number ?? 1, label: editor.project.editVersion ? editor.project.name : t('편집 1') });
+  }
+  editVersions.sort((left, right) => left.number - right.number || left.id.localeCompare(right.id));
+
+  const withEditTabNavigation = async (navigate: () => Promise<void>): Promise<void> => {
+    if (editTabNavigation.current || editor.isBusy || editor.isSavingTimeline) return;
+    editTabNavigation.current = true;
+    setEditTabPending(true);
     try {
-      const result = await window.videoTool.createEditingCopy({ projectId: editor.project.id });
-      if (!result.ok) { setHandoffError(result.error.message); return; }
-      await editor.refreshProjects();
-      await editor.openProject(result.value.id);
-    } catch { setHandoffError('Could not create the editing copy. Check your project library before retrying.'); }
-    finally { setHandoffBusy(false); }
-  };
-
-  // Lives here because both studios touch it: the image studio produces a still
-  // and the video studio consumes it as an image-to-video seed.
-  const [videoReferenceImage, setVideoReferenceImage] = useState<ReferenceImageSelection | null>(null);
-  // A generated image must remember the exact Character or Shot that requested
-  // it. Composer state alone is not enough once several image jobs overlap.
-  const [productionImageHandoff, setProductionImageHandoff] = useState<ProductionImageHandoff | null>(null);
-  const imageGenerationRef = useRef<ImageGenerationWorkspaceHandle | null>(null);
-
-  useEffect(() => {
-    const projectId = editor.project?.id;
-    setProductionImageHandoff((current) => current !== null && current.projectId !== projectId ? null : current);
-  }, [editor.project?.id]);
-
-  const selectWorkspaceTab = (tabId: WorkspaceTabId): void => {
-    if (editor.project?.projectType !== undefined && workspaceModeForTab(tabId) !== modeForProjectType(editor.project.projectType)) return;
-    setWorkspaceTabId(tabId);
-    if (isCreationTool(tabId)) setLastCreationTool(tabId);
-    try {
-      window.localStorage.setItem(WORKSPACE_TAB_STORAGE_KEY, tabId);
+      setNavigationError('');
+      await navigate();
     } catch {
-      // The in-memory choice stays usable when local storage is unavailable.
+      setNavigationError('편집본을 열거나 저장하지 못했습니다.');
+    } finally {
+      editTabNavigation.current = false;
+      setEditTabPending(false);
     }
   };
 
-  const openProductionImageBrief = (
-    target: ProductionImageTarget,
-    aspectRatio?: ImageAspectRatio
-  ): string | null => {
-    const project = editor.project;
-    if (project === null) return 'Open a local project before creating production images.';
-    const result = target.kind === 'character_reference'
-      ? buildCharacterReferenceImageBrief(project.ai, target.characterId)
-      : buildStoryboardImageBrief(project.ai, target.shotId, aspectRatio ?? '16:9');
-    if (!result.ok) return result.reason;
-    setProductionImageHandoff({
-      ...result.brief,
-      requestId: crypto.randomUUID(),
-      projectId: project.id
-    });
-    selectWorkspaceTab('image');
-    return null;
+  const openEditTab = async (id: string): Promise<boolean> => {
+    if (editor.hasUnsavedTimeline && projectId !== id && !await editor.saveTimeline()) return false;
+    if (projectId !== id && !await editor.openProject(id)) return false;
+    setPreviewSelection({ projectId: id, source: false });
+    setClosedEditTabs(current => current.filter(closed => closed !== id));
+    navigateToPage('edit');
+    return true;
   };
 
-  const generateProductionImages = async (
-    targets: readonly ProductionImageTarget[],
-    aspectRatio?: ImageAspectRatio
-  ): Promise<StatusMessage> => {
-    const project = editor.project;
-    if (project === null) return { tone: 'warning', text: 'Open a local project before creating production images.' };
-    if (targets.length === 0) return { tone: 'neutral', text: 'No missing production images need generation.' };
-    if (targets.length > PRODUCTION_BATCH_LIMIT) return { tone: 'warning', text: `A production image batch is limited to ${PRODUCTION_BATCH_LIMIT} targets.` };
-    const handoffs: ProductionImageHandoff[] = [];
-    const skipped: string[] = [];
-    for (const target of targets) {
-      const result = target.kind === 'character_reference'
-        ? buildCharacterReferenceImageBrief(project.ai, target.characterId)
-        : buildStoryboardImageBrief(project.ai, target.shotId, aspectRatio ?? '16:9');
-      if (!result.ok) {
-        skipped.push(result.reason);
-        continue;
+  const closeEditTab = async (id: string): Promise<void> => {
+    if (projectId === id) {
+      const next = editVersions.find(version => version.id !== id && !closedEditTabs.includes(version.id));
+      if (next) {
+        if (!await openEditTab(next.id)) return;
+      } else {
+        if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+        editor.closeProject();
       }
-      handoffs.push({ ...result.brief, requestId: crypto.randomUUID(), projectId: project.id });
     }
-    if (handoffs.length === 0) return { tone: 'warning', text: skipped[0] ?? 'No eligible production images need generation.' };
-    const accepted = window.confirm(
-      `Generate ${handoffs.length} production image${handoffs.length === 1 ? '' : 's'} now?\n\n` +
-      'Provider credits may be charged. Browser-session jobs run one at a time. Every result remains unapproved and must be reviewed and attached manually.'
-    );
-    if (!accepted) return { tone: 'neutral', text: 'Production image generation was cancelled before any provider request.' };
-    const controller = imageGenerationRef.current;
-    if (controller === null) return { tone: 'danger', text: 'Image Generation is not ready. Reopen the project and try again.' };
-    const batch = await controller.generateProductionBriefs(handoffs);
-    return {
-      tone: batch.failed === 0 ? 'success' : batch.completed > 0 ? 'warning' : 'danger',
-      text: `${batch.message}${skipped.length > 0 ? ` ${skipped.length} ineligible target(s) were skipped.` : ''}`
-    };
-  };
-
-  const attachProductionImage = async (
-    jobId: string,
-    handoff: ProductionImageHandoff
-  ): Promise<StatusMessage> => {
-    const project = editor.project;
-    if (project === null || project.id !== handoff.projectId) {
-      return { tone: 'warning', text: 'Reopen the project that requested this image before attaching it.' };
-    }
-    const imported = await editor.importAiResult(jobId);
-    if (imported.importedAssetId === undefined) return imported;
-    const mutation = attachGeneratedProductionImage(project.ai, {
-      target: handoff.target,
-      assetId: imported.importedAssetId,
-      referenceId: `generated-production-reference-${crypto.randomUUID()}`
-    });
-    if (!mutation.ok) return { tone: 'warning', text: mutation.reason };
-    const saved = await editor.saveAiProjectDocument(mutation.document);
-    if (!saved) {
-      return {
-        tone: 'danger',
-        text: 'The image was imported safely, but its Character/Storyboard assignment could not be saved. It remains in the project library.'
-      };
-    }
-    setProductionImageHandoff((current) => current?.requestId === handoff.requestId ? null : current);
-    selectWorkspaceTab('video');
-    return { tone: 'success', text: `${handoff.targetLabel} was imported and attached to the production board.` };
+    setClosedEditTabs(current => current.includes(id) ? current : [...current, id]);
   };
 
   return (
-    // The result-import provider wraps the shell, not just the page stack: the
-    // Studio side panel lives in the shell and imports what it generates.
-    <ProjectResultImportProvider editor={editor}>
       <AppShell
+        exportEditor={editor}
+        editorTabs={workspaceIsVisible && projectId !== null && <EditVersionTabs
+          activeId={projectId} versions={editVersions} closedIds={closedEditTabs}
+          busy={editTabPending || editor.isBusy || editor.isSavingTimeline}
+          onSelect={id => { void withEditTabNavigation(async () => { await openEditTab(id); }); }}
+          onClose={id => { void withEditTabNavigation(() => closeEditTab(id)); }}
+          onCreate={() => { void withEditTabNavigation(async () => {
+            const id = await editor.createEditVersion();
+            if (id !== null) setPreviewSelection({ projectId: id, source: false });
+          }); }}
+        />}
+        sidebar={<>
+          <nav className="desktop-editor-modes" aria-label={t("편집 모드")}>
+            {EDITOR_MODES.map(({ view, label }) => (
+              <Button key={view} variant="navigation" size="sm" aria-pressed={workspaceIsVisible && editorView === view}
+                disabled={editor.isBusy} onClick={() => {
+                  if (view === 'timeline' && editorView !== view) setSourcePreview(false);
+                  setEditorView(view);
+                  navigateToPage('edit');
+                }}>
+                <SidebarIcon name={view} />
+                <span>{t(label)}</span>
+              </Button>
+            ))}
+          </nav>
+          <ProjectSidebar projects={editor.projects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
+            editTabPending={editTabPending}
+            onOpenVideoChat={tab => { void withEditTabNavigation(async () => {
+              await openEditTab(tab.projectId);
+            }); }}
+            onSelect={id => { void selectProjectTab(id); }} onOpen={() => setActivePage('projects')}
+            onOpenChat={() => { setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
+            onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setEditorView('shorts'); navigateToPage('edit'); } return created; }}
+            onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
+            onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
+          {editor.project && (
+            <RequestedShortsWorkflow
+              editor={editor}
+              active={workspaceIsVisible}
+              reviewContext={shortsReview?.context ?? null}
+              reviewVisible={shortsReview?.visible ?? false}
+              reviewActivationId={shortsReview?.activationId ?? 0}
+              onCloseReview={closeShortsReview}
+              onReopenReview={reopenShortsReview}
+              onInvalidateReview={invalidateShortsReview}
+              onEdit={() => { setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }}
+            />
+          )}
+        </>}
+        inlineAgentChat={editorView === 'shorts'}
+        nodeEditor={editorView === 'canvas'}
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
+        onOpenSettingsSection={sectionId => {
+          setSettingsSectionId(sectionId);
+          setActivePage('settings');
+        }}
         activeProjectContext={activeProjectContext}
+        hasUnsavedTimeline={editor.hasUnsavedTimeline}
+        contentRevision={editor.contentRevision}
+        contentFingerprint={editor.contentFingerprint}
         prepareAgentProject={() => editor.hasUnsavedTimeline ? editor.saveTimeline() : Promise.resolve(true)}
-        studioLayout={workspaceMode === 'create' && workspaceIsVisible}
+        studioLayout={false}
         projectTabs={projectTabs}
         activeProjectId={editor.project?.id ?? null}
         onSelectProjectTab={(projectId) => void selectProjectTab(projectId)}
@@ -426,188 +415,15 @@ export function App(): ReactElement {
         onChatRestoreHandled={clearChatRestoreRequest}
         canNavigateBack={pageHistory.length > 0}
         onNavigateBack={navigateBack}
+        onOpenShortsReview={openShortsReview}
       >
       <div className="app-page-stack">
-          <section
-            aria-labelledby="projects-page-title"
-            className="app-page app-page--projects"
-            hidden={activePageId !== 'projects'}
-            id="app-page-panel-projects"
-            ref={setPagePanelRef('projects')}
-            role="region"
-            tabIndex={-1}
-          >
-            <ProjectsPage
-              project={editor.project}
-              projects={editor.projects}
-              chats={chatHistory}
-              onOpenProject={async (projectId, mode) => {
-                const opened = await editor.openProject(projectId);
-                if (opened) { setWorkspaceTabId(WORKSPACE_EXPERIENCES[mode].entryTab); navigateToPage('edit'); }
-              }}
-              onOpenProjectFolder={async (mode) => {
-                const opened = await editor.openProjectFolder(projectTypeForMode(mode));
-                if (opened) { setWorkspaceTabId(WORKSPACE_EXPERIENCES[mode].entryTab); navigateToPage('edit'); }
-              }}
-              onOpenChat={openChatFromHistory}
-              onRemoveProject={removeProject}
-              onDeleteChat={deleteChatFromHistory}
-              errorText={editor.statusMessage.tone === 'danger' ? editor.statusMessage.text : undefined}
-              isBusy={editor.isBusy}
-            />
+          {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}
+          <section className="app-stack local-edit-bay" hidden={!workspaceIsVisible}
+            id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
+            <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
+              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />
           </section>
-          <div className={`app-stack local-edit-bay${workspaceMode === 'create' ? ' local-edit-bay--create' : ''}`} hidden={!workspaceIsVisible}>
-            <header className={`workspace-identity workspace-identity--${workspaceMode}`}>
-              <span className="workspace-entrance__eyebrow">OPENSCENE / {workspaceMode === 'edit' ? 'EDIT' : 'CREATE'}</span>
-              <h1 id="project-workspace-title">{WORKSPACE_EXPERIENCES[workspaceMode].title}</h1>
-              <p>{WORKSPACE_EXPERIENCES[workspaceMode].description}</p>
-            </header>
-            {/* Only legacy mixed projects retain an in-project type switcher. */}
-            <div className="workspace-tab-line">
-              {editor.project?.projectType === undefined ? <>
-              <Tabs
-                activeTabId={workspaceMode}
-                idBase="workspace-mode"
-                tabs={WORKSPACE_MODES.map((id) => ({ id, label: WORKSPACE_MODE_LABELS[id] }))}
-                onActiveTabChange={(mode) => selectWorkspaceTab(workspaceTabForMode(mode, lastCreationTool))}
-                className="workspace-tabs"
-                aria-label="Project workspace"
-              />
-              <span className="workspace-mode-hint">Legacy mixed project · both workspaces preserved</span>
-              </> : <span className="workspace-project-type">{workspaceMode === 'edit' ? 'EDITING PROJECT · Timeline / Media / Export' : 'GENERATION PROJECT · Story / Frames / Shots / Voice'}</span>}
-              <button
-                type="button"
-                className="workspace-settings-button"
-                aria-label="Project settings"
-                title="Project settings"
-                disabled={editor.project === null}
-                onClick={() => setProjectSettingsOpen(true)}
-              >
-                <SettingsGlyph />
-              </button>
-            </div>
-            {workspaceMode === 'create' && (
-              <div className="workspace-creation-tools">
-                <details className="production-advanced-tools"><summary>Advanced tools · script, frames, voice</summary><CreationStageNav tool={isCreationTool(workspaceTabId) ? workspaceTabId : 'video'} onSelect={selectWorkspaceTab} document={editor.project?.ai} assets={editor.project?.assets ?? []} /></details>
-                {workspaceTabId !== 'video' && <button className="button" onClick={() => selectWorkspaceTab('video')}>Back to production</button>}
-                <details className="workspace-media-library">
-                  <summary>Project media ({editor.project?.assets.length ?? 0})</summary>
-                  <div className="workspace-media-library__list">
-                    {(editor.project?.assets.length ?? 0) === 0 && <p>Import a result to this project to use it in your edit.</p>}
-                    {editor.project?.assets.map((asset) => (
-                      <div className="workspace-media-library__row" key={asset.id}>
-                        <span>{asset.displayName}</span>
-                        {editor.project?.projectType === undefined && <button type="button" className="button" disabled={editor.isBusy}
-                          onClick={() => {
-                            if (editor.placeAssetOnTimeline(asset.id)) selectWorkspaceTab('edit');
-                          }}>Add & open editor</button>}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-                <button type="button" className="button" disabled={handoffBusy || editor.isBusy || (editor.project?.assets.length ?? 0) === 0} onClick={() => void sendToEditing()}>{handoffBusy ? 'Copying media…' : editor.project?.projectType === undefined ? 'Open in editor' : 'Create editing project →'}</button>
-                {handoffError && <p role="alert">{handoffError}</p>}
-              </div>
-            )}
-            <div className="app-workspace-panel-stack" id={`workspace-mode-${workspaceMode}-panel`} role={editor.project?.projectType === undefined ? 'tabpanel' : 'region'} aria-labelledby={editor.project?.projectType === undefined ? `workspace-mode-${workspaceMode}-tab` : 'project-workspace-title'}>
-              <section
-                aria-labelledby={EDIT_WORKSPACE.navId}
-                hidden={workspaceTabId !== 'edit' || activeWorkspaceId !== EDIT_WORKSPACE.id || !workspaceIsVisible}
-                id={EDIT_WORKSPACE.panelId}
-                ref={setPagePanelRef(EDIT_WORKSPACE.id)}
-                role="region"
-                style={APP_WORKSPACE_PANEL_STYLE}
-                tabIndex={-1}
-              >
-                <h2 className="visually-hidden" id={EDIT_WORKSPACE.navId}>{EDIT_WORKSPACE.label}</h2>
-                <TimelineEditor editor={editor} />
-              </section>
-              <section
-                aria-label="Production studio"
-                id="workspace-video-panel"
-                className="workspace-studio-panel"
-                hidden={workspaceMode !== 'create' || !workspaceIsVisible}
-                role="region"
-                style={APP_WORKSPACE_PANEL_STYLE}
-                tabIndex={-1}
-              >
-                <VideoGenerationWorkspace
-                  active={workspaceMode === 'create' && workspaceIsVisible}
-                  toolActive={workspaceTabId === 'video'}
-                  onActivateVideo={() => selectWorkspaceTab('video')}
-                  onSelectProductionTool={selectWorkspaceTab}
-                  tools={<>
-                    <section
-                      aria-label={WORKSPACE_TAB_LABELS.writer}
-                      id="workspace-writer-panel"
-                      className="workspace-studio-panel"
-                      hidden={workspaceTabId !== 'writer' || !workspaceIsVisible}
-                      role="region"
-                      tabIndex={-1}
-                    >
-                      {editor.project !== null && (
-                        <WriterWorkspace key={editor.project.id} document={editor.project.ai} onSave={editor.saveAiProjectDocument} />
-                      )}
-                    </section>
-                    <section
-                      aria-label={WORKSPACE_TAB_LABELS.voice}
-                      id="workspace-voice-panel"
-                      className="workspace-studio-panel"
-                      hidden={workspaceTabId !== 'voice' || !workspaceIsVisible}
-                      role="region"
-                      tabIndex={-1}
-                    >
-                      {editor.project !== null && (
-                        <NarrationPanel
-                          key={editor.project.id}
-                          projectId={editor.project.id}
-                          assets={editor.project.assets}
-                          timeline={editor.project.timeline}
-                          document={editor.project.ai}
-                          targetSeconds={timelineDurationMs(editor.project.timeline) / 1_000}
-                          onSaveAi={editor.saveAiProjectDocument}
-                          onApplyCaptions={editor.applyNarrationSubtitles}
-                          onApplyTranscription={editor.applyTranscriptionSubtitles}
-                        />
-                      )}
-                    </section>
-                    <section
-                      aria-label={WORKSPACE_TAB_LABELS.image}
-                      id="workspace-image-panel"
-                      className="workspace-studio-panel"
-                      hidden={workspaceTabId !== 'image' || !workspaceIsVisible}
-                      role="region"
-                      tabIndex={-1}
-                    >
-                      <ImageGenerationWorkspace
-                        ref={imageGenerationRef}
-                        key={editor.project?.id ?? 'no-project'}
-                        projectName={editor.projects.find((item) => item.id === editor.project?.id)?.folderName ?? editor.project?.name}
-                        productionHandoff={productionImageHandoff}
-                        synchronizedStyle={editor.project === null ? null : productionVisualStyle(editor.project.ai)}
-                        onAttachToProduction={attachProductionImage}
-                        onUseForVideo={(reference) => {
-                          setVideoReferenceImage(reference);
-                          selectWorkspaceTab('video');
-                        }}
-                      />
-                    </section>
-                  </>}
-                  writerDocument={editor.project?.ai ?? null}
-                  onSaveAi={editor.saveAiProjectDocument}
-                  projectId={editor.project?.id ?? null}
-                  projectName={editor.projects.find((item) => item.id === editor.project?.id)?.folderName ?? editor.project?.name}
-                  projectAssets={editor.project?.assets ?? []}
-                  referenceImage={videoReferenceImage}
-                  onReferenceImageChange={setVideoReferenceImage}
-                  onGenerateProductionImage={openProductionImageBrief}
-                  onGenerateProductionImages={generateProductionImages}
-                  onOpenImageResults={() => selectWorkspaceTab('image')}
-                  onOpenEditor={() => void sendToEditing()}
-                />
-              </section>
-            </div>
-          </div>
           <section
             aria-labelledby="settings-title"
             className="app-page app-page--settings"
@@ -617,24 +433,12 @@ export function App(): ReactElement {
             role="region"
             tabIndex={-1}
           >
-            <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding} />
+            <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}
+              activeSectionId={settingsSectionId} onSectionChange={setSettingsSectionId} visible={activePageId === 'settings'}
+              onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')} />
           </section>
       </div>
-      {projectSettingsOpen && editor.project !== null && (
-        <ProjectSettingsDialog
-          project={editor.project}
-          summary={editor.projects.find((item) => item.id === editor.project?.id)}
-          isBusy={editor.isBusy}
-          onRename={editor.renameProject}
-          onRemove={async () => {
-            setProjectSettingsOpen(false);
-            await removeProject(editor.project!.id);
-          }}
-          onClose={() => setProjectSettingsOpen(false)}
-        />
-      )}
       {showFirstRunOnboarding && <FirstRunOnboarding onComplete={completeFirstRunOnboarding} />}
       </AppShell>
-    </ProjectResultImportProvider>
   );
 }

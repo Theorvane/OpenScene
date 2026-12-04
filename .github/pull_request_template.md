@@ -18,6 +18,7 @@ Closes #
 - [ ] I used a Conventional Commit message.
 - [ ] I added or updated tests, or explained why tests are not applicable.
 - [ ] I updated documentation where behavior or setup changed.
+- [ ] Shared editing changes reach Timeline/Canvas and agent tools; desktop platform limits and unverified checks are stated.
 - [ ] I did not include secrets, private media, private file paths, credentials, or security exploit material.
 
 ## Notes for reviewers

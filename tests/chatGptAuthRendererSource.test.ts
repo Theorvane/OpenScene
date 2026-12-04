@@ -38,8 +38,7 @@ describe('unified OpenAI provider renderer contract', () => {
     // OpenAI is one unified provider entry that carries the ChatGPT method.
     expect(settings).toContain('chatGptSignInMethod');
     expect(settings).toContain("connectTarget.id === 'openai' ? { oauthMethod: chatGptSignInMethod } : {}");
-    expect(settings).toContain('ChatGPT Pro/Plus');
-    expect(settings).toContain('Sign out of ChatGPT');
+    expect(settings).toContain('accounts.chatgpt');
     expect(settings).not.toContain('OPENAI_CODEX_PROVIDER');
   });
 
@@ -52,11 +51,12 @@ describe('unified OpenAI provider renderer contract', () => {
     ]);
 
     expect(settings).toContain('isProviderLinked');
-    expect(chatContext).toContain('resolveOpenAiAuthMode(selectedModel.id, chatGptAuth.isConnected)');
-    expect(chatContext).toContain('openAiAuthMode,');
+    expect(chatContext).toContain("selectedModel.openAiAuthMode ?? 'api-key'");
+    expect(chatContext).toContain('openAiAuthMode: localModelId === null ? openAiAuthMode : undefined');
     // The picker's list rule lives in a pure, unit-tested module.
     expect(picker).toContain('buildAgentModelGroups');
     expect(picker).toContain('chatGptConnected: chatGptAuth.isConnected');
+    expect(picker).toContain("model.openAiAuthMode === 'chatgpt' ? t('ChatGPT sign-in for Codex') : t('API key')");
     expect(pickerModel).toContain('isOpenAiCodexModelKey');
     // An OpenAI group carried only by a sign-in says so, so an empty-looking
     // model list is never a mystery.
@@ -67,7 +67,7 @@ describe('unified OpenAI provider renderer contract', () => {
     expect(picker).toContain('createPortal(popover, document.body)');
     // Context size is not shown on model rows.
     expect(picker).not.toContain('contextWindow');
-    expect(picker).toContain('No models resolved — restart the app');
-    expect(picker).toContain('Connect a provider in Settings → Providers to add its models here.');
+    expect(picker).toContain('모델 제공자 연결이 필요합니다.');
+    expect(picker).toContain('제공자 설정 열기');
   });
 });

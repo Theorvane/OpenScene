@@ -67,20 +67,22 @@ export function serializeExportFramePreferences(preferences: Readonly<Record<str
   return JSON.stringify(Object.fromEntries(kept));
 }
 
-export function readExportFramePreference(projectId: string): FramePreference {
-  if (typeof window === 'undefined') return DEFAULT_EXPORT_FRAME;
+export function readExportFramePreference(projectId: string, fallback: FramePreference = DEFAULT_EXPORT_FRAME): FramePreference {
+  if (typeof window === 'undefined') return fallback;
   try {
-    return parseExportFramePreferences(window.localStorage.getItem(EXPORT_FRAME_STORAGE_KEY))[projectId] ?? DEFAULT_EXPORT_FRAME;
+    return parseExportFramePreferences(window.localStorage.getItem(EXPORT_FRAME_STORAGE_KEY))[projectId] ?? fallback;
   } catch {
-    return DEFAULT_EXPORT_FRAME;
+    return fallback;
   }
 }
 
-export function writeExportFramePreference(projectId: string, preference: FramePreference): void {
+export function writeExportFramePreference(projectId: string, preference: FramePreference, fallback: FramePreference = DEFAULT_EXPORT_FRAME): void {
   if (typeof window === 'undefined') return;
   try {
-    const stored = parseExportFramePreferences(window.localStorage.getItem(EXPORT_FRAME_STORAGE_KEY));
-    window.localStorage.setItem(EXPORT_FRAME_STORAGE_KEY, serializeExportFramePreferences({ ...stored, [projectId]: preference }));
+    const stored = { ...parseExportFramePreferences(window.localStorage.getItem(EXPORT_FRAME_STORAGE_KEY)) };
+    if (preference === fallback) delete stored[projectId];
+    else stored[projectId] = preference;
+    window.localStorage.setItem(EXPORT_FRAME_STORAGE_KEY, JSON.stringify(stored));
   } catch {
     // A preference that could not be saved still applies to this export.
   }

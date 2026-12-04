@@ -38,6 +38,7 @@ type EditorLeftDockSplitterProps = {
   readonly leftDockVisible: boolean;
   readonly leftDockWidth: number;
   readonly onLeftDockWidthChange: (leftDockWidth: number) => void;
+  readonly rightAligned?: boolean;
 };
 
 type EditorInspectorSplitterProps = {
@@ -46,6 +47,7 @@ type EditorInspectorSplitterProps = {
   readonly inspectorWidth: number;
   readonly leftDockVisible: boolean;
   readonly leftDockWidth: number;
+  readonly toolsOnRight?: boolean;
   readonly onInspectorWidthChange: (inspectorWidth: number) => void;
 };
 
@@ -153,7 +155,7 @@ export function EditorProgramSplitter({ programPercent, onProgramPercentChange }
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const workspaceRect = event.currentTarget.parentElement?.getBoundingClientRect();
     if (workspaceRect === undefined) return;
-    const headerBottom = event.currentTarget.parentElement?.querySelector('.oc-editor-host__header')?.getBoundingClientRect().bottom;
+    const headerBottom = event.currentTarget.parentElement?.querySelector('.os-editor-workbench__header')?.getBoundingClientRect().bottom;
     const contentTop = headerBottom ?? workspaceRect.top;
     onProgramPercentChange(((event.clientY - contentTop) / (workspaceRect.bottom - contentTop)) * 100);
   };
@@ -184,9 +186,9 @@ export function EditorProgramSplitter({ programPercent, onProgramPercentChange }
   );
 }
 
-export function EditorLeftDockSplitter({ leftDockVisible, leftDockWidth, onLeftDockWidthChange }: EditorLeftDockSplitterProps): ReactElement {
+export function EditorLeftDockSplitter({ leftDockVisible, leftDockWidth, onLeftDockWidthChange, rightAligned = false }: EditorLeftDockSplitterProps): ReactElement {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const nextWidth = getNextEditorSidebarWidthFromKey({ currentWidth: leftDockWidth, key: event.key, shiftKey: event.shiftKey, side: 'left-dock' });
+    const nextWidth = getNextEditorSidebarWidthFromKey({ currentWidth: leftDockWidth, key: event.key, shiftKey: event.shiftKey, side: rightAligned ? 'right-dock' : 'left-dock' });
     if (nextWidth === null) return;
     event.preventDefault();
     onLeftDockWidthChange(nextWidth);
@@ -196,7 +198,7 @@ export function EditorLeftDockSplitter({ leftDockVisible, leftDockWidth, onLeftD
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const workspaceRect = event.currentTarget.parentElement?.getBoundingClientRect();
     if (workspaceRect === undefined) return;
-    onLeftDockWidthChange(event.clientX - workspaceRect.left);
+    onLeftDockWidthChange(rightAligned ? workspaceRect.right - event.clientX : event.clientX - workspaceRect.left);
   };
 
   return (
@@ -221,7 +223,7 @@ export function EditorLeftDockSplitter({ leftDockVisible, leftDockWidth, onLeftD
   );
 }
 
-export function EditorInspectorSplitter({ inspectorPlacement, inspectorVisible, inspectorWidth, leftDockVisible, leftDockWidth, onInspectorWidthChange }: EditorInspectorSplitterProps): ReactElement {
+export function EditorInspectorSplitter({ inspectorPlacement, inspectorVisible, inspectorWidth, leftDockVisible, leftDockWidth, toolsOnRight = false, onInspectorWidthChange }: EditorInspectorSplitterProps): ReactElement {
   const side: EditorSidebarResizeSide = inspectorPlacement === 'left' ? 'inspector-left' : 'inspector-right';
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -235,6 +237,13 @@ export function EditorInspectorSplitter({ inspectorPlacement, inspectorVisible, 
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const workspaceRect = event.currentTarget.parentElement?.getBoundingClientRect();
     if (workspaceRect === undefined) return;
+    if (toolsOnRight) {
+      const inspectorRect = event.currentTarget.parentElement?.querySelector('.os-editor-workbench__inspector')?.getBoundingClientRect();
+      if (inspectorRect !== undefined) onInspectorWidthChange(inspectorPlacement === 'left'
+        ? event.clientX - inspectorRect.left
+        : inspectorRect.right - event.clientX);
+      return;
+    }
     const nextWidth = inspectorPlacement === 'left'
       ? event.clientX - workspaceRect.left - (leftDockVisible ? leftDockWidth : 0)
       : workspaceRect.right - event.clientX;

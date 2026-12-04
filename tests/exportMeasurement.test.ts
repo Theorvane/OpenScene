@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as childProcess from 'node:child_process';
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
-import { ffprobeArgs, ffprobePathFor, parseFfprobeOutput } from '../src/main/exportMeasurement';
+import { ffprobeArgs, ffprobePathFor, parseFfprobeOutput, measureExportedFile } from '../src/main/exportMeasurement';
 
 describe('measuring a finished export with the discovered toolchain', () => {
+  it('returns unchecked when Windows refuses to launch the probe synchronously', async () => {
+    const spawn = vi.mocked(childProcess.spawn).mockImplementationOnce(() => { throw new Error('spawn UNKNOWN'); });
+    try {
+      await expect(measureExportedFile({ ffmpegPath: '/tools/ffmpeg.exe', filePath: '/exports/cut.mp4' })).resolves.toBeNull();
+    } finally { spawn.mockReset(); }
+  });
   it('looks for ffprobe beside ffmpeg, keeping the platform naming', () => {
     expect(ffprobePathFor('/usr/local/bin/ffmpeg')).toBe('/usr/local/bin/ffprobe');
     expect(ffprobePathFor('/opt/tools/ffmpeg.exe')).toBe('/opt/tools/ffprobe.exe');
@@ -39,6 +47,13 @@ describe('measuring a finished export with the discovered toolchain', () => {
       })
     );
     expect(measurement).toEqual({ widthPx: 1080, heightPx: 1920, durationMs: 3_000, hasSoundTrack: false });
+  });
+  it('uses displayed axes for phone rotation before planning portrait contain', () => {
+    const source = { codec_type: 'video', width: 1920, height: 1080, avg_frame_rate: '30/1' };
+    for (const metadata of [{ side_data_list: [{ rotation: -90 }] }, { tags: { rotate: '90' } }]) {
+      expect(parseFfprobeOutput(JSON.stringify({ streams: [{ ...source, ...metadata }], format: { duration: '12' } }))).toMatchObject({ widthPx: 1080, heightPx: 1920 });
+    }
+    expect(parseFfprobeOutput(JSON.stringify({ streams: [{ ...source, side_data_list: [{ rotation: 45 }] }], format: { duration: '12' } }))).toBeNull();
   });
 
   it('reports a file with no video stream as having no picture', () => {

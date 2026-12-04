@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
 
-import { MediaLibrary, type MediaLibraryAsset } from '../../../../external/opencut/apps/web/src/components/editor/media-library';
+import { EditorMediaLibrary, type MediaLibraryAsset } from './workbench/EditorMediaLibrary';
 import { formatBytes, formatDuration } from '../format';
-import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFiltersActive, mediaLibraryView, MEDIA_LIBRARY_SORTS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
+import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFiltersActive, mediaLibraryView, MEDIA_LIBRARY_SORTS, timelineUsesMediaAsset, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { mediaAssetReady } from './editorTimelineView';
+import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type AssetBinProps = {
@@ -12,9 +13,11 @@ type AssetBinProps = {
   readonly filter?: 'audio';
   readonly filters: MediaLibraryFilters;
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
+  readonly placeLabel?: string;
+  readonly onUseAsset?: (assetId: string) => void;
+  readonly allowUnreadyPlacement?: boolean;
+  readonly allowImportWithoutProject?: boolean;
 };
-
-const TIMELINE_DRAG_TYPE = 'application/x-window-loom-timeline';
 
 function durationLabel(asset: MediaAsset, failureMessage: string | undefined): string {
   if (failureMessage !== undefined) return failureMessage;
@@ -23,10 +26,11 @@ function durationLabel(asset: MediaAsset, failureMessage: string | undefined): s
   return formatDuration(asset.metadata.durationMs);
 }
 
-export function AssetBin({ editor, filter, filters, onFiltersChange }: AssetBinProps): ReactElement {
+export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel, onUseAsset, allowUnreadyPlacement, allowImportWithoutProject }: AssetBinProps): ReactElement {
   const project = editor.project;
   const usage = project === null ? new Map<string, number>() : countTimelineAssetUsage(project.timeline);
-  const availableAssets = project?.assets.filter((asset) => filter !== 'audio' || asset.kind === 'audio') ?? [];
+  const kind = filter ?? 'video';
+  const availableAssets = project?.assets.filter((asset) => asset.kind === kind) ?? [];
   const visibleAssets = mediaLibraryView(availableAssets, { ...filters, usage, durationMs: (asset) => asset.metadata?.durationMs ?? null });
   const assets: MediaLibraryAsset[] = visibleAssets.map((asset) => ({
     id: asset.id,
@@ -39,7 +43,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange }: AssetBinP
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
-  return <MediaLibrary
+  return <EditorMediaLibrary
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}
@@ -51,16 +55,22 @@ export function AssetBin({ editor, filter, filters, onFiltersChange }: AssetBinP
     sortOptions={MEDIA_LIBRARY_SORTS}
     selectedAssetId={editor.selectedAssetId}
     onFiltersChange={onFiltersChange}
-    onImport={(kind) => { void editor.importAssets(kind === undefined ? undefined : [kind]); }}
+    onImport={() => { void editor.importAssets([kind]); }}
+    {...(filter === undefined ? { onImportReference: () => { void editor.importAssets(['image']); } } : {})}
     onSelect={(assetId) => {
       editor.setSelectedAssetId(assetId);
       editor.setSelectedClipId('');
     }}
-    onPlace={editor.placeSelectedAsset}
-    onActivateAsset={(assetId) => { void editor.placeAssetOnTimeline(assetId); }}
+    {...(placeLabel === undefined ? {} : { placeLabel })}
+    {...(allowUnreadyPlacement === undefined ? {} : { allowUnreadyPlacement })}
+    {...(allowImportWithoutProject === undefined ? {} : { allowImportWithoutProject })}
+    onPlace={onUseAsset === undefined ? editor.placeSelectedAsset : () => onUseAsset(editor.selectedAssetId)}
+    onActivateAsset={onUseAsset ?? ((assetId) => { void editor.placeAssetOnTimeline(assetId); })}
     onRetry={editor.retryAssetMetadataProbe}
+    onRemove={assetId => { void editor.removeAsset(assetId); }}
+    removalBlocked={project !== null && timelineUsesMediaAsset(project.timeline, editor.selectedAssetId)}
     onAssetDragStart={(event, assetId) => {
-      event.dataTransfer.setData(TIMELINE_DRAG_TYPE, JSON.stringify({ kind: 'asset', assetId }));
+      event.dataTransfer.setData(TIMELINE_MEDIA_DRAG_TYPE, JSON.stringify({ kind: 'asset', assetId }));
       event.dataTransfer.effectAllowed = 'copy';
     }}
   />;

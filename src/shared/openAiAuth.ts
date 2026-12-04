@@ -22,7 +22,7 @@ export type ChatGptOAuthStatus =
  * models newer than gpt-5.4. Anything else is rejected by the backend with a
  * bare 400, so it must never be offered on the sign-in transport.
  */
-const CHATGPT_ALLOWED_MODEL_IDS = new Set(['gpt-5.5', 'gpt-5.3-codex-spark', 'gpt-5.4', 'gpt-5.4-mini']);
+const CHATGPT_ALLOWED_MODEL_IDS = new Set(['gpt-5.5', 'gpt-5.3-codex-spark', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-6-luna']);
 // The bare `gpt-5.6` id is admitted along with its variants; the backend is
 // the authority on what it will actually run.
 const CHATGPT_DENIED_MODEL_IDS = new Set(['gpt-5.5-pro']);

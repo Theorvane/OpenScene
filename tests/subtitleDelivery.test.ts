@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { automaticCaptionTitles, createSubtitleSidecar, timelineForSubtitleDelivery } from '../src/shared/subtitleDelivery';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
+import { addSubtitleFileToTimeline } from '../src/shared/subtitleWorkflow';
 
 const timeline = {
   ...createInitialTimeline(),
@@ -13,6 +14,16 @@ const timeline = {
 };
 
 describe('subtitle delivery', () => {
+  it('places imported SRT cues at their original times and keeps other captions when added again', () => {
+    const fileId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-captions.srt';
+    const cues = [{ id: 'cue', text: 'Imported caption', startMs: 500, endMs: 1000 }];
+    const first = addSubtitleFileToTimeline(timeline, fileId, cues);
+    const second = addSubtitleFileToTimeline(first, fileId, cues);
+    expect(second).toEqual(first);
+    expect(second.titles).toHaveLength(4);
+    expect(automaticCaptionTitles(second)[0]).toMatchObject({ text: 'Imported caption', timelineStartMs: 500, timelineEndMs: 1000 });
+  });
+
   it('separates automatic captions from manual titles and preserves the original document', () => {
     expect(automaticCaptionTitles(timeline).map((title) => title.id)).toEqual(['auto-caption-a-1', 'transcript-caption-b-2']);
     expect(timelineForSubtitleDelivery(timeline, { burnAutomaticCaptions: false, sidecarFormat: 'srt' }).titles?.map((title) => title.id)).toEqual(['manual-title']);

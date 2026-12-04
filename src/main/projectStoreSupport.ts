@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
+import { link, lstat, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -113,7 +113,8 @@ export async function readProjectSnapshotAtDirectory(
     if (identity === null) {
       return null;
     }
-    const file = await open(projectFile, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // Reject special files on this handle without waiting for a FIFO writer.
+    const file = await open(projectFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const fileStats = await file.stat();
       if (!fileStats.isFile() || !(await directoryMatches(directory, identity))) {
@@ -143,7 +144,12 @@ export async function writeProjectSnapshot(rootDirectory: string, snapshot: Loca
   return writeProjectSnapshotAtDirectory(projectDirectory(rootDirectory, snapshot.id), snapshot);
 }
 
-export async function writeProjectSnapshotAtDirectory(projectDirectoryPath: string, snapshot: LocalProjectSnapshot): Promise<void> {
+export async function writeProjectSnapshotAtDirectory(
+  projectDirectoryPath: string,
+  snapshot: LocalProjectSnapshot,
+  publication: 'replace' | 'create' = 'replace',
+  beforePublish?: () => void
+): Promise<void> {
   const directory = resolve(projectDirectoryPath);
   const projectFile = join(directory, PROJECT_FILE_NAME);
   const temporaryFile = join(directory, `.${PROJECT_FILE_NAME}.${randomUUID()}.tmp`);
@@ -179,7 +185,19 @@ export async function writeProjectSnapshotAtDirectory(projectDirectoryPath: stri
     ) {
       throw new ProjectStoreError('Project snapshot changed before it could be published.');
     }
-    await rename(temporaryFile, projectFile);
+    // Trusted main-only authority boundary. All async staging and identity
+    // checks have completed; nothing may await between this guard and publish.
+    const guardResult: unknown = beforePublish?.();
+    if (guardResult !== undefined) throw new ProjectStoreError('Project publication guard must be synchronous and return no value.');
+    if (publication === 'create') {
+      // A same-directory hard link publishes complete bytes without replacing
+      // any existing entry (including a dangling symlink). Never fall back to
+      // replacing rename when the filesystem does not support this operation.
+      await link(temporaryFile, projectFile);
+      await rm(temporaryFile, { force: true });
+    } else {
+      await rename(temporaryFile, projectFile);
+    }
   } catch (error) {
     await temporaryFileHandle?.close();
     await rm(temporaryFile, { force: true });

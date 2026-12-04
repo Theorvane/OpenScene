@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { Button } from './ui';
+import { useI18n } from './i18n';
 
 type FirstRunOnboardingProps = {
   readonly onComplete: () => void;
@@ -17,85 +18,92 @@ const ONBOARDING_STEPS = [
   {
     kicker: 'Welcome',
     title: 'Welcome to OpenScene',
-    body: 'OpenScene is a local-first desktop studio for recording, arranging, narrating, and exporting media on your machine.',
-    bullets: ['No account is required.', 'Home stays available behind this setup guide.', 'The Edit Agent panel remains docked on the right.']
+    body: 'Edit videos in Chat, then refine the same project in the timeline or node canvas.',
+    bullets: ['Create or open a project from the left sidebar.', 'Add footage and send editing requests in Chat.', 'Your project and editing history stay connected across all three modes.']
   },
   {
     kicker: 'Local readiness',
     title: 'Local readiness',
     body: 'Final MP4 export uses your local FFmpeg setup, and desktop capture depends on operating-system screen recording permission.',
-    bullets: ['Configure FFmpeg through an absolute path or PATH discovery.', 'Grant Screen Recording permission when macOS asks.', 'OpenScene never shows FFmpeg paths or arguments in the renderer.']
+    bullets: ['Check FFmpeg readiness in Settings → Local Tools.', 'Grant Screen Recording permission when macOS asks.', 'Imported source files are preserved during editing.']
   },
   {
-    kicker: 'Voice',
-    title: 'Voice setup',
-    body: 'Voice Generation uses consent-based samples and your configured local narration workflow.',
-    bullets: ['Use only samples you own or have permission to use.', 'Samples and generated audio stay in local app storage.', 'Local Qwen is user-configured; OpenScene does not download models.']
+    kicker: 'Analysis',
+    title: 'Video analysis',
+    body: 'Use frame inspection and timestamped transcripts to find the parts of your footage you want to keep.',
+    bullets: ['A vision model reads extracted frames with source timecodes.', 'Local whisper.cpp transcribes the selected audio range.', 'Approve the proposed edit before applying it.']
   },
   {
     kicker: 'Edit Agent',
     title: 'Edit Agent',
-    body: 'The persistent right panel is the Edit Agent surface for project context, chat, tool activity, and approvals.',
-    bullets: ['Attach project context intentionally.', 'Review mutating tool approvals before accepting them.', 'Configure model preferences in Settings.']
+    body: 'Send editing requests in Chat. Use the timeline and nodes for hands-on editing.',
+    bullets: ['Connect a provider such as Ollama in Settings, then select a model yourself.', 'Review proposed editing actions before approving them.', 'Request highlights or shorts in chat when you need them.']
   },
   {
     kicker: 'Privacy',
     title: 'Privacy boundary',
-    body: 'OpenScene keeps recordings, imports, projects, voice profiles, TTS output, and exports local unless a future reviewed provider operation is explicitly authorized.',
-    bullets: ['No analytics, crash reporting, or account system is implemented.', 'Provider seams are configuration surfaces, not hidden uploads.', 'Delete local samples and projects from inside the app.']
+    body: 'Project media and exports stay local. Frame images and transcript text are shared with your selected chat model when you request analysis.',
+    bullets: ['Connect your preferred model in Settings.', 'Review source analysis and editing approvals.', 'Manage saved projects inside the app.']
   },
   {
     kicker: 'Start',
     title: 'Start local editing',
-    body: 'You can revisit setup details in Settings. Start on Home by choosing Editing, Voice Generation, or Video Generation.',
-    bullets: ['Editing opens the local timeline workspace.', 'Voice Generation manages narration assets.', 'Video Generation manages configured result workflows.']
+    body: 'Open a project, import footage and connect clips on the canvas. Refine the result on the timeline.',
+    bullets: ['Select a card to preview its source range.', 'Connect Output to Input and apply the new order.', 'Save your sequence, then export the finished cut.']
   }
 ] as const satisfies readonly OnboardingStep[];
 
 export function FirstRunOnboarding({ onComplete }: FirstRunOnboardingProps): ReactElement {
+  const { t } = useI18n();
   const [stepIndex, setStepIndex] = useState(0);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const step = ONBOARDING_STEPS[stepIndex] ?? ONBOARDING_STEPS[0];
   const isFirstStep = stepIndex === 0;
   const isFinalStep = stepIndex === ONBOARDING_STEPS.length - 1;
-  const progressText = useMemo(() => `${stepIndex + 1} of ${ONBOARDING_STEPS.length}`, [stepIndex]);
 
   useEffect(() => {
-    dialogRef.current?.focus();
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
   }, []);
 
   return (
-    <div className="first-run-onboarding" aria-labelledby="first-run-onboarding-title" role="dialog" aria-modal="true" ref={dialogRef} tabIndex={-1}>
-      <div className="first-run-onboarding__scrim" aria-hidden="true" />
+    <dialog
+      className="first-run-onboarding"
+      aria-labelledby="first-run-onboarding-title"
+      ref={dialogRef}
+      onCancel={onComplete}
+      onKeyDown={event => event.stopPropagation()}
+    >
       <section className="first-run-onboarding__panel">
         <header className="first-run-onboarding__header">
-          <p className="section-kicker">First-run setup</p>
-          <p className="first-run-onboarding__progress">Step {progressText}</p>
-          <h2 id="first-run-onboarding-title">{step.title}</h2>
-          <p>{step.body}</p>
+          <p className="section-kicker">{t('First-run setup')}</p>
+          <p className="first-run-onboarding__progress">{t('{current} of {total}', { current: stepIndex + 1, total: ONBOARDING_STEPS.length })}</p>
+          <h1 id="first-run-onboarding-title">{t(step.title)}</h1>
+          <p>{t(step.body)}</p>
         </header>
-        <ol className="first-run-onboarding__rail" aria-label="Onboarding progress">
+        <ol className="first-run-onboarding__rail" aria-label={t('Onboarding progress')}>
           {ONBOARDING_STEPS.map((item, index) => (
             <li key={item.kicker} className={index === stepIndex ? 'first-run-onboarding__rail-step first-run-onboarding__rail-step--active' : 'first-run-onboarding__rail-step'}>
-              {item.kicker}
+              {t(item.kicker)}
             </li>
           ))}
         </ol>
         <ul className="first-run-onboarding__bullets">
-          {step.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
+          {step.bullets.map((bullet) => <li key={bullet}>{t(bullet)}</li>)}
         </ul>
         <footer className="first-run-onboarding__actions">
-          <Button onClick={onComplete} variant="ghost">Skip setup</Button>
+          <Button onClick={onComplete} variant="ghost">{t('Skip setup')}</Button>
           <div className="first-run-onboarding__step-actions">
-            <Button disabled={isFirstStep} onClick={() => setStepIndex((current) => Math.max(0, current - 1))}>Back</Button>
+            <Button disabled={isFirstStep} onClick={() => setStepIndex((current) => Math.max(0, current - 1))}>{t('Back')}</Button>
             {isFinalStep ? (
-              <Button onClick={onComplete} variant="primary">Start using OpenScene</Button>
+              <Button onClick={onComplete} variant="primary">{t('Start using OpenScene')}</Button>
             ) : (
-              <Button onClick={() => setStepIndex((current) => Math.min(ONBOARDING_STEPS.length - 1, current + 1))} variant="primary">Next</Button>
+              <Button autoFocus onClick={() => setStepIndex((current) => Math.min(ONBOARDING_STEPS.length - 1, current + 1))} variant="primary">{t('Next')}</Button>
             )}
           </div>
         </footer>
       </section>
-    </div>
+    </dialog>
   );
 }

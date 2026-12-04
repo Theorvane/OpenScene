@@ -89,6 +89,7 @@ function applyDocumentTheme(mode: ThemeMode, preset: ThemePresetId): void {
   root.dataset.theme = mode;
   root.dataset.preset = preset;
   root.style.colorScheme = mode;
+  window.videoTool?.setWindowCaptionTheme?.(mode);
 }
 
 export function bootstrapRendererTheme(): void {

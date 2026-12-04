@@ -13,15 +13,16 @@ describe('first-run onboarding source contract', () => {
   it('renders an accessible first-run dialog over Home with the requested controls and steps', async () => {
     const onboarding = await readSource(ONBOARDING_SOURCE_URL);
 
-    expect(onboarding).toContain('role="dialog"');
-    expect(onboarding).toContain('aria-modal="true"');
+    expect(onboarding).toContain('<dialog');
+    expect(onboarding).toContain('dialog.showModal()');
+    expect(onboarding).not.toContain('aria-modal=');
     expect(onboarding).toContain('Skip setup');
     expect(onboarding).toContain('Back');
     expect(onboarding).toContain('Next');
     expect(onboarding).toContain('Start using OpenScene');
     expect(onboarding).toContain('Welcome to OpenScene');
     expect(onboarding).toContain('Local readiness');
-    expect(onboarding).toContain('Voice setup');
+    expect(onboarding).toContain('Video analysis');
     expect(onboarding).toContain('Edit Agent');
     expect(onboarding).toContain('Privacy boundary');
     expect(onboarding).toContain('Start local editing');
@@ -33,7 +34,7 @@ describe('first-run onboarding source contract', () => {
     expect(app).toContain('FirstRunOnboarding');
     expect(app).toContain('readFirstRunOnboardingCompletion(window.localStorage)');
     expect(app).toContain('writeFirstRunOnboardingCompletion(window.localStorage)');
-    expect(app).toContain('<CreationStageNav');
+    expect(app).toContain('<TimelineEditor editor={editor}');
     expect(app).toContain('activePage={activePage}');
     expect(app).toContain('hasActiveProject={hasActiveProject}');
     expect(app).toContain('onPageChange={setActivePage}');

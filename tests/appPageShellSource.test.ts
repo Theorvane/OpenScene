@@ -19,20 +19,22 @@ describe('app page shell source contract', () => {
     expect(app).toContain('const workspaceIsVisible = isWorkspacePageId(activePageId);');
     // The studio keeps creation tools inside one shared workspace frame.
     expect(app).not.toContain('<HomePage');
-    expect(app).toContain('<CreationStageNav');
-    expect(app).toContain('aria-label="Production studio"');
-    expect(app).toContain('<SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding} />');
+    expect(app).toContain('<TimelineEditor editor={editor}');
+    expect(app).toContain('aria-label="Editing workspace"');
+    expect(app).toContain('<SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}');
+    expect(app).toContain("onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')}");
     expect(app).toContain('hidden={!workspaceIsVisible}');
   });
 
-  it('opens Projects and Settings from product chrome instead of workspace navigation', async () => {
+  it('opens project folders and Settings from the persistent sidebar without a project selection page', async () => {
     const [app, appShell] = await Promise.all([readSource(APP_SOURCE_URL), readSource(APP_SHELL_SOURCE_URL)]);
 
     expect(appShell).toContain('onPageChange: (pageId: AppPageId) => void;');
     expect(appShell).not.toContain('app-page-panel-home');
-    expect(appShell).toContain('aria-controls="app-page-panel-projects"');
-    expect(appShell).toContain('aria-controls="app-page-panel-settings"');
-    expect(appShell).toContain("onClick={() => onPageChange('settings')}");
+    expect(app).toContain('<ProjectSidebar projects={editor.projects}');
+    expect(app).not.toContain('<ProjectsPage');
+    expect(appShell).toContain('desktop-icon-button desktop-shell__settings');
+    expect(appShell).toContain("onPageChange(activePage.id === 'settings' ? 'edit' : 'settings')");
     expect(app).not.toContain('AppWorkspaceNavigation');
     expect(app).not.toContain('aria-label="Application workspaces"');
   });
@@ -42,11 +44,11 @@ describe('app page shell source contract', () => {
 
     expect(app).toContain('const hasActiveProject = editor.project !== null;');
     expect(app).toContain('if (isProjectRequiredPageId(pageId) && !hasActiveProject) {');
-    expect(app).toContain("navigateToPage('projects');");
+    expect(app).toContain("navigateToPage('edit');");
     expect(app).toContain('if (hasActiveProject || !isProjectRequiredPageId(activePageId)) return;');
-    expect(app).toContain('const opened = await editor.openProjectFolder(projectTypeForMode(mode));');
+    expect(app).toContain("const opened = await editor.openProjectFolder('editing');");
     expect(app).toContain('const opened = await editor.openProject(projectId);');
-    expect(app).toContain("if (opened) navigateToPage('edit');");
+    expect(app).toContain("if (opened) { setPreviewSelection(null); navigateToPage('edit'); }");
     expect(app).toContain('hasActiveProject={hasActiveProject}');
     expect(appShell).toContain('readonly hasActiveProject: boolean;');
   });
@@ -60,17 +62,15 @@ describe('app page shell source contract', () => {
     expect(app).toContain('if (isWorkspacePageId(resolved)) setActiveWorkspaceId(resolved);');
     expect(app).toContain('canNavigateBack={pageHistory.length > 0}');
     expect(app).toContain('onNavigateBack={navigateBack}');
-    expect(appShell).toContain('aria-label="Back"');
-    expect(appShell).toContain('disabled={!canNavigateBack}');
+    expect(appShell).toContain('aria-label={t("프로젝트 사이드바 전환")}');
+
   });
 
   it('keeps mounted workspace panels directly labeled after removing the sidebar', async () => {
     const app = await readSource(APP_SOURCE_URL);
 
-    expect(app).toContain('className="app-workspace-panel-stack"');
-    expect(app).toContain('className="visually-hidden"');
-    expect(app).toContain('id={EDIT_WORKSPACE.navId}');
-    expect(app).toContain('{EDIT_WORKSPACE.label}');
+    expect(app).toContain('aria-label="Editing workspace"');
+    expect(app).toContain('id={EDIT_WORKSPACE.panelId}');
     // Voice and video generation are dock tabs inside the editor, not pages.
     expect(app).not.toContain('VOICE_GENERATION_WORKSPACE');
     expect(app).not.toContain('VIDEO_GENERATION_WORKSPACE');
@@ -80,9 +80,9 @@ describe('app page shell source contract', () => {
   it('documents the workspace tab strip as the only workspace entry surface', async () => {
     const design = await readSource(DESIGN_SOURCE_URL);
 
-    expect(design).toContain('do not reintroduce a left workspace sidebar');
-    expect(design).toContain('There is no menu page: the workspace tab strip switches between Editing, Voice Generation, and Video Generation');
-    expect(design).toContain('voice and video generation are tabs within it');
+    expect(design).toContain('Timeline mode');
+    expect(design).toContain('Canvas mode');
+    expect(design).toContain('two views of the same saved timeline');
     expect(design).not.toContain('a left sidebar for workspace navigation');
     expect(design).not.toContain('Application workspace switching belongs to `AppWorkspaceNavigation`');
   });

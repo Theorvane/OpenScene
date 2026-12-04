@@ -1,5 +1,7 @@
+import { ollamaNativeModelId } from '../shared/ollamaModels';
 import type { CredentialStore } from './credentialStore';
-import { getLlmModel, parseLlmModelKey } from '../shared/llmModels';
+import { resolveDiscoveredLlmModel } from './providerModelDiscovery';
+import { parseLlmModelKey } from '../shared/llmModels';
 import { getLlmProvider, type LlmProviderInfo } from '../shared/llmProviders';
 import type { OpenAiAuthMode } from '../shared/openAiAuth';
 import { AGENT_ROUTER_EDIT_AGENT_UNAVAILABLE_REASON, AGENT_ROUTER_PROVIDER_ID } from '../shared/agentRouter';
@@ -50,7 +52,7 @@ export class LlmExecutionAdapter {
   }
 
   async executeCompletion(request: LlmCompletionRequest): Promise<LlmCompletionResponse> {
-    const model = getLlmModel(request.modelId);
+    const model = resolveDiscoveredLlmModel(request.modelId);
     if (!model) {
       return {
         ok: false,
@@ -93,7 +95,7 @@ export class LlmExecutionAdapter {
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          model: modelId,
+          model: ollamaNativeModelId(modelId) ?? modelId,
           messages: [
             ...(request.systemPrompt ? [{ role: 'system', content: request.systemPrompt }] : []),
             { role: 'user', content: request.prompt }

@@ -1,42 +1,45 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
-
+import { ProviderUsageBar } from './ProviderUsageBar';
+import { EditorToolRail } from './editor/workbench/EditorToolRail';
+import { useI18n } from './i18n';
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
-import {
-  AGENT_CHAT_LAYOUT_DEFAULT_WIDTH,
-  AGENT_CHAT_LAYOUT_MAX_WIDTH,
-  AGENT_CHAT_LAYOUT_MIN_WIDTH,
-  clampAgentChatPanelWidth,
-  getNextAgentChatPanelWidthFromKey
-} from './agentChatLayoutPreferences';
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui';
+import type { SettingsSectionId } from './SettingsWorkspace';
 import { isWorkspacePageId, type AppPage, type AppPageId } from './appPages';
 import { AgentChatPanel } from './AgentChatPanel';
 import type { ProjectTab } from './projectTabs';
 import { AgentChatProvider, useAgentChat, type AgentChatRestoreRequest } from './AgentChatContext';
-import { Button } from './ui';
-import { useAgentChatLayoutPreference } from './useAgentChatLayoutPreference';
+import { projectAssetReference } from './editor/mediaAssetDrag';
+import { readChatDraft, writeChatDraft } from './agentChatDraft';
+import { ApplicationMenuProvider } from './ApplicationMenuContext';
+import { ApplicationMenuBar } from './ApplicationMenuBar';
+import { ExportPanel } from './editor/ExportPanel';
+import { TimelineEditorLeftDock } from './editor/TimelineEditorLeftDock';
+import { EditorLeftDockSplitter } from './editor/TimelineEditorLayoutControls';
+import { clampEditorLeftDockWidth, toggleEditorLeftDock } from './editor/editorLayoutPreferences';
+import { useEditorLayoutPreference } from './editor/useEditorLayoutPreference';
+import type { EditorLeftDockTabId } from './editor/dockTabs';
+import type { TimelineEditorController } from './editor/useTimelineEditor';
+import './desktopNavigation.css';
 
-type ChatPanelDragOrigin = {
-  readonly clientX: number;
-  readonly width: number;
-};
 
-function AppShellBackground(): ReactElement {
-  return (
-    <div className="atmosphere" aria-hidden="true">
-      <div className="atmosphere__beam atmosphere__beam--left" />
-      <div className="atmosphere__beam atmosphere__beam--right" />
-      <div className="atmosphere__grain" />
-    </div>
-  );
-}
 
 type AppShellProps = {
+  readonly inlineAgentChat?: boolean;
+  readonly nodeEditor?: boolean;
   readonly activePage: AppPage;
   readonly children: ReactNode;
+  readonly sidebar?: ReactNode;
+  readonly exportEditor?: TimelineEditorController;
+  readonly editorTabs?: ReactNode;
   readonly hasActiveProject: boolean;
   readonly onPageChange: (pageId: AppPageId) => void;
+  readonly onOpenSettingsSection?: (sectionId: SettingsSectionId) => void;
   readonly activeProjectContext: EditAgentProjectContext | null;
+  readonly contentRevision?: number;
+  readonly contentFingerprint?: string | null;
   readonly prepareAgentProject?: () => Promise<boolean>;
+  readonly hasUnsavedTimeline?: boolean;
   readonly studioLayout?: boolean;
   readonly projectTabs?: readonly ProjectTab[];
   readonly activeProjectId?: string | null;
@@ -46,236 +49,141 @@ type AppShellProps = {
   readonly onChatRestoreHandled?: () => void;
   readonly canNavigateBack?: boolean;
   readonly onNavigateBack?: () => void;
+  readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function BackIcon(): ReactElement {
-  return (
-    <svg className="product-chrome__button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M14.5 5.5L8 12l6.5 6.5" />
-    </svg>
-  );
-}
-
-function SettingsIcon(): ReactElement {
-  return (
-    <svg className="product-chrome__button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M18.5 14.5l1.25 1.1-1.8 3.1-1.6-.55a7.4 7.4 0 01-1.45.85L14.6 20.7H9.4L9.1 19a7.4 7.4 0 01-1.45-.85l-1.6.55-1.8-3.1 1.25-1.1a7.2 7.2 0 010-1.7l-1.25-1.1 1.8-3.1 1.6.55c.45-.33.93-.61 1.45-.85l.3-1.7h5.2l.3 1.7c.52.24 1 .52 1.45.85l1.6-.55 1.8 3.1-1.25 1.1c.08.56.08 1.14 0 1.7z" />
-    </svg>
-  );
-}
-
-function FolderIcon(): ReactElement {
-  return (
-    <svg className="product-chrome__button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-    </svg>
-  );
-}
-
-function AppShellContent({ activePage, children, hasActiveProject, onPageChange, activeProjectContext, studioLayout = false, projectTabs = [], activeProjectId = null, onSelectProjectTab, onCloseProjectTab, chatRestoreRequest = null, canNavigateBack = false, onNavigateBack }: AppShellProps): ReactElement {
-  const { isBusy } = useAgentChat();
-  const { layoutPreference, updateLayoutPreference } = useAgentChatLayoutPreference();
-  const shellBodyRef = useRef<HTMLDivElement | null>(null);
-  const dragOriginRef = useRef<ChatPanelDragOrigin | null>(null);
-  const chatPanelWidth = layoutPreference.chatPanelWidth;
-  const [studioChatExpanded, setStudioChatExpanded] = useState(false);
-  const chatPanelCollapsed = studioLayout ? !studioChatExpanded : layoutPreference.chatPanelCollapsed;
-  const projectsIsActive = activePage.id === 'projects';
-  const settingsIsActive = activePage.id === 'settings';
-  const showChatPanel = isWorkspacePageId(activePage.id);
-
-  const setChatPanelWidth = (width: number): void => {
-    const containerWidth = shellBodyRef.current?.getBoundingClientRect().width;
-    updateLayoutPreference((currentPreference) => ({
-      ...currentPreference,
-      chatPanelWidth: clampAgentChatPanelWidth(width, containerWidth)
-    }));
+function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, exportEditor, editorTabs }: AppShellProps): ReactElement {
+  const { t } = useI18n();
+  const { isBusy, pendingApproval, input, setInput } = useAgentChat();
+  const navigationLocked = isBusy || pendingApproval !== null;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [resourceTab, setResourceTab] = useState<EditorLeftDockTabId>('media');
+  const { layoutPreference, updateLayoutPreference } = useEditorLayoutPreference();
+  const settingsActive = activePage.id === 'settings';
+  const sidebarVisible = sidebarOpen && !settingsActive;
+  const editorActive = activePage.id === 'edit';
+  const naturalVisible = inlineAgentChat && isWorkspacePageId(activePage.id);
+  const resourcesVisible = editorActive && layoutPreference.leftDockVisible && exportEditor !== undefined;
+  const canExport = editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
+  const toggleResources = (): void => updateLayoutPreference(toggleEditorLeftDock);
+  const insertPrompt = (text: string): void => {
+    if (!naturalVisible || navigationLocked) return;
+    const draft = readChatDraft(input);
+    const existing = draft.text.trimEnd();
+    setInput(writeChatDraft({ ...draft, text: existing ? `${existing}\n${text}` : text }));
+    document.getElementById('edit-agent-prompt')?.focus();
   };
-
-  const setChatPanelCollapsed = (collapsed: boolean): void => {
-    if (studioLayout) { setStudioChatExpanded(!collapsed); return; }
-    updateLayoutPreference((currentPreference) => ({
-      ...currentPreference,
-      chatPanelCollapsed: collapsed
-    }));
+  const insertAssetReference = (assetId: string): void => {
+    const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
+    if (asset) insertPrompt(projectAssetReference(asset));
   };
+  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible}
+    style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>
+    <header className="product-chrome desktop-shell__chrome" aria-label={t("Application chrome")}>
+      <div className="desktop-shell__chrome-content" data-has-tabs={editorActive && Boolean(editorTabs)}>
+        <div className="desktop-shell__chrome-leading">
+        <ApplicationMenuBar brandLabel="OpenScene" editorActive={editorActive && !isBusy && !exportEditor?.isBusy}
+          onExport={exportEditor === undefined ? undefined : () => setExportOpen(true)}
+          canExport={canExport} onProjects={() => { if (!navigationLocked) onPageChange('projects'); }} onSettings={() => { if (!navigationLocked) onPageChange('settings'); }} onToggleAssistant={() => {}} assistantVisible={naturalVisible} canToggleAssistant={false} />
+        {!settingsActive && <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("프로젝트 사이드바 전환")} title={t("프로젝트 사이드바")} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+        </Button>}
 
-  useEffect(() => {
-    // Opening a saved chat from the home screen should always land in a
-    // visible chat panel, even if it was collapsed last time.
-    if (chatRestoreRequest === null) return;
-    setStudioChatExpanded(true);
-    updateLayoutPreference((currentPreference) => ({
-      ...currentPreference,
-      chatPanelCollapsed: false
-    }));
-  }, [chatRestoreRequest, updateLayoutPreference]);
-
-  const releasePointer = (event: PointerEvent<HTMLDivElement>): void => {
-    dragOriginRef.current = null;
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-
-  const onChatSplitterKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Escape' && dragOriginRef.current !== null) {
-      event.preventDefault();
-      setChatPanelWidth(dragOriginRef.current.width);
-      dragOriginRef.current = null;
-      return;
-    }
-
-    const nextWidth = getNextAgentChatPanelWidthFromKey({ currentWidth: chatPanelWidth, key: event.key, shiftKey: event.shiftKey });
-    if (nextWidth === null) return;
-    event.preventDefault();
-    setChatPanelWidth(nextWidth);
-  };
-
-  const onChatSplitterPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId) || dragOriginRef.current === null) return;
-    setChatPanelWidth(dragOriginRef.current.width + dragOriginRef.current.clientX - event.clientX);
-  };
-
-  const onChatSplitterPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragOriginRef.current = { clientX: event.clientX, width: chatPanelWidth };
-  };
-
-  return (
-    <main className="app-shell">
-      <AppShellBackground />
-      {/* Draggable window titlebar: the native frame is hidden on macOS, so this
-          bar owns window dragging; interactive controls opt out via no-drag. */}
-      <header className="product-chrome" aria-label="Application chrome" inert={isBusy}>
-            {/* Open projects instead of a page label: the tab strip is the
-                only thing the top bar needs to say about where you are. */}
-            <div className="product-chrome__context" role="tablist" aria-label="Open projects">
-              {projectTabs.map((tab) => {
-                const isActive = tab.id === activeProjectId;
-                return (
-                  <span key={tab.id} className={`project-tab${isActive ? ' project-tab--active' : ''}`}>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className="project-tab__select"
-                      title={tab.name}
-                      onClick={() => onSelectProjectTab?.(tab.id)}
-                    >
-                      {tab.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="project-tab__close"
-                      aria-label={`Close ${tab.name}`}
-                      onClick={() => onCloseProjectTab?.(tab.id)}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                );
-              })}
-              {projectTabs.length === 0 && <span className="product-chrome__empty">{activePage.chromeLabel}</span>}
-            </div>
-            <div className="product-chrome__actions">
-              <Button
-                aria-label="Back"
-                className="product-chrome__nav-button"
-                disabled={!canNavigateBack}
-                onClick={() => onNavigateBack?.()}
-                title={canNavigateBack ? 'Back to the previous page' : 'No previous page'}
-                variant="ghost"
-              >
-                <BackIcon />
-              </Button>
-              <Button
-                aria-controls="app-page-panel-projects"
-                aria-current={projectsIsActive ? 'page' : undefined}
-                aria-label="Projects"
-                className="product-chrome__nav-button"
-                onClick={() => onPageChange('projects')}
-                title="Projects"
-                variant={projectsIsActive ? 'primary' : 'ghost'}
-              >
-                <FolderIcon />
-              </Button>
-              <Button
-                aria-controls="app-page-panel-settings"
-                aria-current={settingsIsActive ? 'page' : undefined}
-                aria-label="Settings"
-                className="product-chrome__nav-button"
-                onClick={() => onPageChange('settings')}
-                title="Settings"
-                variant={settingsIsActive ? 'primary' : 'ghost'}
-              >
-                <SettingsIcon />
-              </Button>
+        {hasUnsavedTimeline && editorActive && Boolean(editorTabs) && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
         </div>
-      </header>
-      <div ref={shellBodyRef} className="app-shell__body">
-        <div id="app-shell-workspace" className="agent-workspace-lock" aria-busy={isBusy} inert={isBusy}>
-          <div className="agent-workspace-lock__content">{children}</div>
-          {isBusy && (
-            <div aria-live="polite">
-              <div className="agent-workspace-lock__message" aria-hidden="true">
-                Edit Agent is updating your workspace...
-              </div>
-              <span className="agent-workspace-lock__announcement">Edit Agent is updating your workspace</span>
-            </div>
-          )}
-        </div>
-        {showChatPanel && chatPanelCollapsed && (
-          <div className="agent-chat-collapsed-rail">
-            <button
-              className="agent-chat-collapsed-rail__button"
-              type="button"
-              aria-controls="app-shell-agent-chat"
-              aria-expanded={false}
-              title="Expand Edit Agent chat sidebar"
-              onClick={() => setChatPanelCollapsed(false)}
-            >
-              <span aria-hidden="true" className="agent-chat-collapsed-rail__glyph">⇤</span>
-              <span className="agent-chat-collapsed-rail__label">Edit Agent</span>
-            </button>
-          </div>
-        )}
-        {showChatPanel && !chatPanelCollapsed && (
+        {editorActive && editorTabs ? (
           <>
-            <div
-              aria-controls="app-shell-workspace app-shell-agent-chat"
-              aria-label="Resize Edit Agent chat panel"
-              aria-orientation="vertical"
-              aria-valuemax={AGENT_CHAT_LAYOUT_MAX_WIDTH}
-              aria-valuemin={AGENT_CHAT_LAYOUT_MIN_WIDTH}
-              aria-valuenow={chatPanelWidth}
-              aria-valuetext={`Edit Agent chat ${chatPanelWidth} pixels`}
-              className="agent-chat-resize-splitter"
-              onKeyDown={onChatSplitterKeyDown}
-              onPointerDown={onChatSplitterPointerDown}
-              onPointerMove={onChatSplitterPointerMove}
-              onPointerUp={releasePointer}
-              role="separator"
-              tabIndex={0}
-              title="Drag to resize Edit Agent chat panel"
-            />
-            <AgentChatPanel width={chatPanelWidth} onCollapse={() => setChatPanelCollapsed(true)} />
+            <span className="desktop-shell__title visually-hidden">{activeProjectContext?.name ?? 'OpenScene'}</span>
+            <div className="desktop-shell__editor-tabs" inert={navigationLocked}>{editorTabs}</div>
           </>
+        ) : (
+          <span className="desktop-shell__title" title={activeProjectContext?.name ?? "OpenScene"}>{activePage.id === 'settings' ? t("설정") : activeProjectContext?.name ?? 'OpenScene'}{hasUnsavedTimeline && activePage.id !== 'settings' ? ' ·' : ''}</span>
         )}
+        <div className="desktop-shell__drag-space" aria-hidden="true" />
+
+        <div className="desktop-shell__chrome-trailing">
+        {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} iconOnly />}
+
+        {editorActive && exportEditor && (
+          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
+            title={t("파일, 오디오, 텍스트")} aria-controls="desktop-resource-sidebar" aria-expanded={resourcesVisible}
+            onClick={toggleResources}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" />
+            </svg>
+          </Button>
+        )}
+
+        </div>
       </div>
-    </main>
-  );
+    </header>
+    <div className="desktop-shell__layout">
+      <aside id="desktop-sidebar" className="desktop-sidebar" aria-label={t("프로젝트 탐색")} hidden={!sidebarVisible} inert={navigationLocked}>
+        <div className="desktop-sidebar__scroll">{sidebar}</div>
+        <div className="desktop-sidebar__footer">
+        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-shell__settings"
+          aria-label={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
+          aria-pressed={activePage.id === 'settings'}
+          title={activePage.id === 'settings' ? t("편집으로 돌아가기") : t("설정")}
+          disabled={navigationLocked} onClick={() => onPageChange(activePage.id === 'settings' ? 'edit' : 'settings')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M9.8 3h4.4l.5 2.4 1.3.8 2.3-.8 2.2 3.8-1.8 1.6v1.6l1.8 1.6-2.2 3.8-2.3-.8-1.3.8-.5 2.4H9.8l-.5-2.4-1.3-.8-2.3.8-2.2-3.8 1.8-1.6v-1.6L3.5 9.2l2.2-3.8 2.3.8 1.3-.8z" />
+          </svg>
+        </Button>
+        {onOpenSettingsSection && <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Help')} title={t('Help')} disabled={navigationLocked}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2M12 16h.01" />
+              </svg>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={6}>
+            <DropdownMenuItem onSelect={() => onOpenSettingsSection('shortcuts')}>{t('Shortcuts')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenSettingsSection('local-tools')}>{t('Local Tools')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        {editorActive && exportEditor && <div className="desktop-sidebar__footer-editor">
+          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Export video')} title={t('Export video')}
+            disabled={!canExport} onClick={() => setExportOpen(true)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+            </svg>
+          </Button>
+        </div>}
+        </div>
+      </aside>
+      <div className={`desktop-shell__content${naturalVisible ? ' desktop-shell__content--natural' : ''}`}>
+        <div className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>
+          {children}
+        </div>
+        <div className="desktop-shell__chat" hidden={!naturalVisible}>
+          <AgentChatPanel inline projectAssets={exportEditor?.project?.assets ?? []} onOpenSettings={() => onPageChange('settings')}
+            onOpenShortsReview={onOpenShortsReview} onDropAsset={insertAssetReference} />
+        </div>
+      </div>
+      {editorActive && exportEditor && <>
+        <EditorLeftDockSplitter leftDockVisible={resourcesVisible} leftDockWidth={layoutPreference.leftDockWidth} rightAligned
+          onLeftDockWidthChange={width => updateLayoutPreference(current => ({ ...current, leftDockWidth: clampEditorLeftDockWidth(width) }))} />
+        <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t("파일, 오디오, 텍스트")}
+          style={{ width: layoutPreference.leftDockWidth }} hidden={!resourcesVisible} inert={navigationLocked}>
+          <TimelineEditorLeftDock hideToolRail activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
+            projectPanelFloating={false} onActiveTabChange={setResourceTab}
+            destination={naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline'} onInsertPrompt={insertPrompt} onInsertAssetReference={insertAssetReference} />
+        </aside>
+      </>}
+    </div>
+    <ProviderUsageBar onManageAccounts={() => { if (onOpenSettingsSection) onOpenSettingsSection('providers'); else onPageChange('settings'); }} />
+    {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }} />}
+  </main>;
 }
 
 export function AppShell(props: AppShellProps): ReactElement {
-  return (
-    <AgentChatProvider
-      activeProject={props.activeProjectContext}
-      {...(props.prepareAgentProject === undefined ? {} : { prepareProject: props.prepareAgentProject })}
-      restoreRequest={props.chatRestoreRequest ?? null}
-      {...(props.onChatRestoreHandled === undefined ? {} : { onRestoreHandled: props.onChatRestoreHandled })}
-    >
-      <AppShellContent {...props} />
-    </AgentChatProvider>
-  );
+  return <AgentChatProvider activeProject={props.activeProjectContext} hasUnsavedTimeline={props.hasUnsavedTimeline ?? true}
+    {...(props.prepareAgentProject === undefined ? {} : { prepareProject: props.prepareAgentProject })}
+    restoreRequest={props.chatRestoreRequest ?? null} {...(props.onChatRestoreHandled === undefined ? {} : { onRestoreHandled: props.onChatRestoreHandled })}>
+    <ApplicationMenuProvider><AppShellContent {...props} /></ApplicationMenuProvider>
+  </AgentChatProvider>;
 }

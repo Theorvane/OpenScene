@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { runFfprobe } from './ffprobeRunner';
 import type { ExportMeasurement } from '../shared/exportReview';
 
 /**
@@ -11,8 +11,6 @@ import type { ExportMeasurement } from '../shared/exportReview';
  * than failing it, because being unable to inspect a file says nothing about
  * the file.
  */
-
-const PROBE_TIMEOUT_MS = 15_000;
 
 /** `ffmpeg` and `ffprobe` live in the same directory and share an extension. */
 export function ffprobePathFor(ffmpegPath: string): string {
@@ -34,7 +32,7 @@ export function ffprobeArgs(filePath: string): readonly string[] {
     '-v',
     'error',
     '-show_entries',
-    'stream=codec_type,width,height,avg_frame_rate:format=duration',
+    'stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation:stream_tags=rotate:format=duration',
     '-of',
     'json',
     filePath
@@ -46,6 +44,8 @@ type ProbeStream = {
   readonly width?: unknown;
   readonly height?: unknown;
   readonly avg_frame_rate?: unknown;
+  readonly tags?: { readonly rotate?: unknown };
+  readonly side_data_list?: readonly { readonly rotation?: unknown }[];
 };
 
 function positiveInteger(value: unknown): number | null {
@@ -93,11 +93,16 @@ export function parseFfprobeOutput(stdout: string): ExportMeasurement | null {
 
   const width = positiveInteger(video.width);
   const height = positiveInteger(video.height);
+  // FFmpeg autorotates input before timeline filters. Measure displayed geometry,
+  // otherwise a portrait recipe can crop a phone clip whose coded axes are swapped.
+  const rotation = Number(video.side_data_list?.find(item => item.rotation !== undefined)?.rotation ?? video.tags?.rotate ?? 0);
+  if (!Number.isFinite(rotation) || rotation % 90 !== 0) return null;
+  const swapped = Math.abs(rotation % 180) === 90;
   const frameRate = frameRateOf(video.avg_frame_rate);
 
   return {
-    widthPx: width ?? 0,
-    heightPx: height ?? 0,
+    widthPx: (swapped ? height : width) ?? 0,
+    heightPx: (swapped ? width : height) ?? 0,
     durationMs: Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.round(durationSeconds * 1_000) : 0,
     hasSoundTrack,
     ...(frameRate === undefined ? {} : { frameRate })
@@ -111,33 +116,8 @@ export type MeasureExportInput = {
 
 /** Null means "not measured" — never "measured and fine". */
 export async function measureExportedFile(input: MeasureExportInput): Promise<ExportMeasurement | null> {
-  const probePath = ffprobePathFor(input.ffmpegPath);
-  return new Promise<ExportMeasurement | null>((resolve) => {
-    let settled = false;
-    const finish = (measurement: ExportMeasurement | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(measurement);
-    };
-
-    const child = spawn(probePath, [...ffprobeArgs(input.filePath)], { stdio: ['ignore', 'pipe', 'ignore'] });
-    let stdout = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-    });
-    const timeout = setTimeout(() => {
-      child.kill();
-      finish(null);
-    }, PROBE_TIMEOUT_MS);
-    // A missing ffprobe arrives here, and is the ordinary case on a machine
-    // with only the one binary on its PATH.
-    child.on('error', () => {
-      clearTimeout(timeout);
-      finish(null);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timeout);
-      finish(code === 0 ? parseFfprobeOutput(stdout) : null);
-    });
-  });
+  const result = await runFfprobe({ executablePath: ffprobePathFor(input.ffmpegPath), filePath: input.filePath, args: ffprobeArgs(input.filePath) });
+  if (result === null) return null;
+  const measurement = parseFfprobeOutput(result.stdout);
+  return measurement === null ? null : { ...measurement, verificationRuntime: result.runtime };
 }

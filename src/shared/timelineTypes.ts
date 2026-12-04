@@ -206,6 +206,8 @@ export type TimelineTitle = {
 };
 
 export type TimelineTitleStyle = {
+  readonly fontFamily?: import('./titleTypography').TitleFontFamily;
+  readonly shadow?: import('./titleTypography').TitleShadow;
   readonly fontWeight: 'regular' | 'bold';
   readonly outlineColor: string;
   readonly outlineWidthPx: number;
@@ -233,9 +235,19 @@ export type TimelineDocument = {
    * must still open. Absent and empty mean the same thing.
    */
   readonly titles?: readonly TimelineTitle[];
+  readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
+};
+
+export type ProjectEditVersion = {
+  readonly kind?: 'shorts';
+  readonly autoClipRunId?: string;
+  readonly rootProjectId: string;
+  readonly parentProjectId?: string;
+  readonly number: number;
 };
 
 export type LocalProjectSnapshot = {
+  readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly schemaVersion: typeof PROJECT_SCHEMA_VERSION;
   readonly id: string;
@@ -258,6 +270,7 @@ export type OpenProjectFolderResult =
   | { readonly cancelled: false; readonly created: boolean; readonly project: LocalProjectSnapshot };
 
 export type LocalProjectSummary = {
+  readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly id: string;
   readonly name: string;

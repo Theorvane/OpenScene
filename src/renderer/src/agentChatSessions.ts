@@ -1,4 +1,31 @@
 import type { AgentChatHistoryEntry } from '../../shared/agentChat';
+import type { EditAgentChatTab } from '../../shared/editAgentContext';
+
+export type VideoChatTab = {
+  readonly projectId: string;
+  readonly chatTab: EditAgentChatTab;
+  readonly label: string;
+  readonly children?: readonly VideoChatTreeNode[];
+};
+
+export type VideoChatTreeNode = VideoChatTab | {
+  readonly runId: string;
+  readonly children: readonly VideoChatTreeNode[];
+};
+
+export function localizedVideoTabLabel(name: string, translate: (message: string) => string): string {
+  const generated = /^(편집|쇼츠) (\d+)$/.exec(name);
+  return generated ? `${translate(generated[1]!)} ${generated[2]}` : translate(name);
+}
+
+export function latestChatForVideoTab(
+  entries: readonly AgentChatHistoryEntry[],
+  tab: Pick<VideoChatTab, 'projectId' | 'chatTab'>
+): AgentChatHistoryEntry | undefined {
+  return entries
+    .filter(entry => entry.projectId === tab.projectId && (entry.chatTab ?? 'edit') === tab.chatTab)
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+}
 
 /**
  * Session list rules for the chat panel. Conversations are already persisted

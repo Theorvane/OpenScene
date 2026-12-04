@@ -22,15 +22,24 @@ files:
   - out/**
   - package.json
 extraResources:
+  - from: scripts/install-transcription-runtime-linux.sh
+    to: scripts/install-transcription-runtime-linux.sh
+  - from: scripts/install-transcription-runtime.sh
+    to: scripts/install-transcription-runtime.sh
+  - from: scripts/install-transcription-runtime.ps1
+    to: scripts/install-transcription-runtime.ps1
+  - from: resources/rea-video
+    to: licenses/rea-video
   # The window icon is read from resources/ at runtime on platforms that take one.
   - from: resources/icon.png
     to: icon.png
-  # OpenCut editor source is compiled into out/; ship its MIT text beside the
-  # inventory so redistributed desktop packages retain the upstream notice.
+  # Ship third-party notices and retained upstream MIT license texts beside resources.
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
-  - from: external/opencut/LICENSE
+  - from: resources/licenses/OpenCut-LICENSE.txt
     to: licenses/OpenCut-LICENSE.txt
+  - from: external/autoclip/LICENSE
+    to: licenses/AutoClip-LICENSE.txt
 mac:
   category: public.app-category.video
   icon: build/icon.png
@@ -49,6 +58,10 @@ mac:
   # APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID in the release job.
   notarize: true
 win:
+  extraResources:
+    - from: .native/windows-supervisor
+      to: native
+      filter: ['**/openscene-process-supervisor.exe']
   icon: build/icon.png
   # No code-signing certificate either, so Windows SmartScreen warns on first run.
   #
@@ -72,6 +85,7 @@ win:
 deb:
   packageName: openscene
 nsis:
+  include: build/installer.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
   # Named without spaces, or Windows cannot update itself.

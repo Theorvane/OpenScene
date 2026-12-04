@@ -1,62 +1,88 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session, shell, systemPreferences } from 'electron';
+import { providerRequestUsage, readCodexQuota } from './providerUsage';
+import { readLocalCliQuotas } from './localCliUsage';
+import { getLlmProvider } from '../shared/llmProviders';
+import { discoverProviderModels } from './providerModelDiscovery';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
 import { existsSync } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { join } from 'node:path';
+import { registerAgentExtensions } from './agentExtensions';
+import { createHyperframesTool } from './hyperframesTool';
+import { registerInactiveGeneration } from './inactiveGeneration';
+import { createSubtitleExportTool } from './subtitleExportTool';
+import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
+import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
+import { registerLocalRuntimeInstaller } from './localRuntimeInstaller';
+import { resolveWhisperCppRuntime } from './whisperCppAdapter';
 
-import { AssetLibraryStore } from './assetLibraryStore';
-import { AudioDetachService } from './audioDetachService';
-import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
+import { IPC_CHANNELS } from '../shared/ipc';
+import { ReaVideoAnalysisService } from './reaVideoAnalysisService';
+import { registerReaAnalysisIpc } from './reaVideoAnalysisIpc';
+import { ReaGenerationJobStore } from './reaGenerationJobStore';
+import { ReaGenerationService } from './reaGenerationService';
+import { registerReaGenerationIpc } from './reaGenerationIpc';
+import { REA_VIDEO_CREDENTIAL_SLOT } from '../shared/reaGenerationApi';
+import { ReaGenerationResultService } from './reaGenerationResultService';
+import { resolveGenerationReference } from './reaGenerationReference';
+import { MinimaxPaygVideoTransport } from './minimaxVideoTransport';
+import { MinimaxVideoAdapter } from './minimaxVideoAdapter';
+import { captureGenerationSourceIdentity, ReaGenerationSubmission } from './reaGenerationSubmission';
+import { REA_GENERATION_POLICY, type ReaGenerationPlan } from '../shared/reaGeneration';
+import { ReaGenerationRunner } from './reaGenerationRunner';
 import type { AppSettings, CaptureSource } from '../shared/models';
-import type { MediaKind } from '../shared/timelineTypes';
 import { SourceCatalog, type RawCaptureSource } from '../shared/sourceCatalog';
+import type { MediaKind } from '../shared/timelineTypes';
+import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
+import { readTitleFontData } from './titleFontData';
+import { executeRegisteredEditorTool } from './mcpToolDispatch';
+import { AssetLibraryStore } from './assetLibraryStore';
+import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
+import { AudioDetachService } from './audioDetachService';
 import { registerCaptureIpcHandlers } from './captureIpcHandlers';
-import { ExportIpcService } from './exportIpcService';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
+import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
+import { fail, ok } from './ipcResponses';
+import { resolvePreloadScriptPath } from './preloadPath';
 import { ProjectLocationRegistry } from './projectLocations';
-import { GenerationSpendStore } from './generationSpendStore';
 import { ProjectStore } from './projectStore';
 import { RecordingFileStore } from './recordingStore';
 import { registerResultAssetImportHandlers } from './resultAssetImportHandlers';
-import { registerUpdaterIpcHandlers } from './updaterIpcHandlers';
-import { setupUpdater } from './updater';
-import { promptForUpdate, promptForUpdateState } from './updaterPrompt';
-import { REFERENCE_IMAGE_EXTENSIONS, selectReferenceImage } from './referenceImagePicker';
 import { ResultAssetImportService } from './resultAssetImportService';
 import { registerTimelineAssetProtocol, registerTimelineAssetScheme } from './timelineAssetProtocol';
 import { registerTimelineIpcHandlers } from './timelineIpcHandlers';
 import { TimelineIpcService } from './timelineIpcService';
-import { resolvePreloadScriptPath } from './preloadPath';
-import { fail, ok } from './ipcResponses';
-import { IPC_CHANNELS } from '../shared/ipc';
-import { installApplicationMenu } from './applicationMenu';
+import { setupUpdater } from './updater';
+import { registerUpdaterIpcHandlers } from './updaterIpcHandlers';
+import { promptForUpdate, promptForUpdateState } from './updaterPrompt';
 
-import { createImageGenerationJob, createSpeechGenerationJob, createVideoGenerationJob, getCompletedAiSource, getGeneratedImageAsReference, getImageGenerationJob, getSpeechGenerationJob, getVideoGenerationJob, initializeVideoJobRecovery, listSpeechVoices, openCompletedSpeechPreviewSource, openCompletedVideoPreviewSource, setAiJobManagerAssetSourceResolver, setAiJobManagerBrowserImageGenerator, setAiJobManagerBrowserVideoGenerator, setAiJobManagerCredentialStore, setAiJobManagerSpendStore, setAiJobManagerVieNeuRuntime } from './aiJobManager';
-import { VideoJobRecoveryStore } from './videoJobRecoveryStore';
-import { getComfyUiMotionWorkerStatus } from './comfyUiMotionAdapter';
-import { CredentialStore } from './credentialStore';
-import { LlmExecutionAdapter } from './llmAdapter';
-import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from './openVideoMcpServer';
-import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from './agentChatTools';
 import { buildAgentChatGraph } from './agentChatGraph';
-import { AgentChatSessionManager } from './agentChatSession';
-import { createAgentChatModel } from './agentChatModel';
-import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
 import { AgentChatHistoryStore } from './agentChatHistoryStore';
-import { ChatGptOAuthService } from './chatGptOAuthService';
-import { registerChatGptOAuthIpcHandlers } from './registerChatGptOAuthIpcHandlers';
+import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
+import { registerLocalChatRuntimeSetup } from './localChatRuntimeSetup';
+import { createAgentChatModel } from './agentChatModel';
+import { AgentChatSessionManager } from './agentChatSession';
+import { localProcesses } from './localProcesses';
+import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from './agentChatTools';
 import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
+import { ChatGptOAuthService } from './chatGptOAuthService';
+import { CredentialStore } from './credentialStore';
+import { createJevService, registerJevCredentialIpc } from './jevCredentialService';
+import { JevConfigStore } from './jevConfigStore';
+import { registerJevConfigIpc } from './jevConfigIpc';
+import { LlmExecutionAdapter } from './llmAdapter';
 import { LlmPromptRouter } from './llmPromptRouter';
+import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from './openVideoMcpServer';
+import { registerChatGptOAuthIpcHandlers } from './registerChatGptOAuthIpcHandlers';
 import { registerLlmPromptIpcHandler } from './registerLlmPromptIpcHandler';
-import { registerWriterIpcHandler } from './registerWriterIpcHandler';
-import { BrowserSessionVault } from './browserSessionVault';
-import { BrowserSessionService } from './browserSessionService';
-import { registerBrowserSessionIpcHandlers } from './registerBrowserSessionIpcHandlers';
-import { TranscriptionService } from './transcriptionService';
 import { registerTranscriptionIpcHandlers } from './transcriptionIpcHandlers';
-import { ManagedVieNeuRuntime } from './managedVieNeuRuntime';
-import { ContinuityFrameService } from './continuityFrameService';
-import { registerContinuityFrameIpcHandlers } from './continuityFrameIpcHandlers';
+import { TranscriptionService } from './transcriptionService';
+import { ShortsService } from './shortsService';
+import { createShortsCandidateProvider } from './shortsCandidateProvider';
+import { discoverFfmpeg } from './ffmpegDiscovery';
+import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
+import { discoverOllama } from './ollamaDiscovery';
+import { measureExportedFile } from './exportMeasurement';
 
 try {
   // Node loads the developer's local .env without bundling its secrets into
@@ -76,14 +102,40 @@ const recordingStore = new RecordingFileStore(resolveRecordingsDirectory());
 const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'), 'project-locations.json'));
 const projectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations);
 const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
+const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
+  const asset = await projectStore.getAsset(projectId, assetId);
+  const source = await assetLibraryStore.getPlaybackSource(projectId, assetId);
+  if (!asset || !source) throw new Error('Imported source unavailable.');
+  return { kind: asset.kind, path: source.filePath };
+});
 const audioDetachService = new AudioDetachService({ projects: projectStore, assets: assetLibraryStore });
-const continuityFrameService = new ContinuityFrameService({ projects: projectStore, assets: assetLibraryStore });
 const exportJobStore = new ExportJobStore();
 const credentialStore = new CredentialStore(app.getPath('userData'));
-const browserSessionService = new BrowserSessionService(
-  new BrowserSessionVault(app.getPath('userData')),
-  app.getPath('temp')
-);
+// No user preference can enable this gate. Provider calls require a separate reviewed decision.
+const generationExecutionAllowed = () => REA_GENERATION_POLICY.paidExecutionAllowed;
+const reaVideoAdapter = new MinimaxVideoAdapter(new MinimaxPaygVideoTransport(generationExecutionAllowed,
+  () => credentialStore.getCredentialValue(REA_VIDEO_CREDENTIAL_SLOT)), generationExecutionAllowed);
+const reaGenerationJobs = new ReaGenerationJobStore(join(app.getPath('userData'), 'rea-generation'), reaVideoAdapter);
+const generationFfmpeg = async () => { const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE'); return ffmpeg.executablePath; };
+const generationSourceIdentity = async (plan: ReaGenerationPlan) => captureGenerationSourceIdentity(assetLibraryStore, await generationFfmpeg(), plan);
+const reaGenerationSubmission = new ReaGenerationSubmission(generationExecutionAllowed, reaGenerationJobs, generationSourceIdentity, async plan => {
+  if (!plan.referenceImage) return undefined;
+  return (await resolveGenerationReference(assetLibraryStore, join(app.getPath('userData'), 'rea-generation-images'), await generationFfmpeg(), plan.projectId, plan.referenceImage.assetId)).bytes;
+});
+const reaGenerationResults = new ReaGenerationResultService(join(app.getPath('userData'), 'rea-generation-results'), async () => {
+  const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE'); return ffmpeg.executablePath;
+}, assetLibraryStore);
+const reaGenerationObserver = new ReaGenerationRunner(reaGenerationJobs, reaVideoAdapter, reaGenerationResults, generationExecutionAllowed);
+const reaGeneration = new ReaGenerationService(credentialStore, reaGenerationJobs, async (projectId, assetId) => {
+  const asset = await projectStore.getAsset(projectId, assetId);
+  return asset?.kind === 'video' && await assetLibraryStore.getPlaybackSource(projectId, assetId) !== null;
+}, reaGenerationResults, async (projectId, trackId) => Boolean((await projectStore.open(projectId))?.timeline.tracks.some(t => t.id === trackId && t.kind === 'video')), async (projectId, assetId) => {
+  const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE');
+  return (await resolveGenerationReference(assetLibraryStore, join(app.getPath('userData'), 'rea-generation-images'), ffmpeg.executablePath, projectId, assetId)).reference;
+}, reaGenerationSubmission, generationSourceIdentity, reaGenerationObserver);
+const jevService = createJevService({ store: credentialStore });
+const jevConfigStore = new JevConfigStore(app.getPath('userData'));
+let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
 const updaterPromptIo = {
   showMessageBox: (input: Parameters<typeof dialog.showMessageBox>[0]) => dialog.showMessageBox(input),
@@ -95,25 +147,6 @@ const llmPromptRouter = new LlmPromptRouter({
   apiKeyAdapter: llmExecutionAdapter,
   chatGptAdapter: new ChatGptCodexAdapter({ oauthService: chatGptOAuthService })
 });
-setAiJobManagerCredentialStore(credentialStore);
-setAiJobManagerBrowserImageGenerator((input) => input.modelId === 'grok-imagine-image'
-  ? browserSessionService.generateGrokImagineImage(input)
-  : browserSessionService.generateGoogleFlowImage(input));
-setAiJobManagerBrowserVideoGenerator((input) => input.modelId === 'grok-imagine-video-1.5'
-  ? browserSessionService.generateGrokImagineVideo(input)
-  : browserSessionService.generateGoogleFlowVideo(input));
-const managedVieNeuRuntime = new ManagedVieNeuRuntime({ workingDirectory: process.cwd() });
-setAiJobManagerVieNeuRuntime(managedVieNeuRuntime);
-/*
-  The ceiling on what generation may cost, and the record of what it did.
-
-  Kept in userData rather than in memory because the point of a monthly limit
-  is that it survives the app closing: a loop restarted after a crash would
-  otherwise begin again from zero.
-*/
-const generationSpendStore = new GenerationSpendStore(join(app.getPath('userData'), 'generation-spend.json'));
-setAiJobManagerSpendStore(generationSpendStore);
-const videoJobRecoveryStore = new VideoJobRecoveryStore(join(app.getPath('userData'), 'video-generation-jobs.json'));
 const timelineIpcService = new TimelineIpcService({
   projects: projectStore,
   assets: assetLibraryStore,
@@ -127,19 +160,12 @@ const timelineIpcService = new TimelineIpcService({
   })
 });
 const transcriptionService = new TranscriptionService({
+  resolveRuntime: async () => {
+    const installed = await resolveWhisperCppRuntime({ workingDirectory: app.getPath('userData') });
+    return installed.status.ready ? installed : resolveWhisperCppRuntime();
+  },
   getAsset: (projectId, assetId) => projectStore.getAsset(projectId, assetId),
   openAsset: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
-});
-setAiJobManagerAssetSourceResolver(async (projectId, assetId) => {
-  const [source, asset] = await Promise.all([
-    timelineIpcService.openAssetPlaybackSource(projectId, assetId),
-    projectStore.getAsset(projectId, assetId)
-  ]);
-  if (source === null || asset === null) {
-    await source?.file.close().catch(() => undefined);
-    return null;
-  }
-  return { ...source, ...(asset.metadata === null ? {} : { durationMs: asset.metadata.durationMs }) };
 });
 const resultAssetImportService = new ResultAssetImportService({
   assets: assetLibraryStore,
@@ -148,16 +174,42 @@ const resultAssetImportService = new ResultAssetImportService({
     return result === null
       ? null
       : { sourcePath: result.outputPath, displayName: result.fileName, kind: 'video', mimeType: 'video/webm' };
-  },
-  resolveAiSource: (jobId) => getCompletedAiSource(jobId)
+  }
 });
 const exportIpcService = new ExportIpcService({
+  selectGpuEncoder: selectGpuH264Encoder,
   projects: projectStore,
   assets: assetLibraryStore,
   jobs: exportJobStore,
   exportsRoot: join(app.getPath('userData'), 'exports'),
   openPath: (path) => shell.openPath(path),
   revealPath: (path) => shell.showItemInFolder(path)
+});
+
+function notifyProjectTimelineChanged(projectId: string): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
+  }
+}
+
+const shortsService = new ShortsService({
+  projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
+  onChildSaved: notifyProjectTimelineChanged,
+  jobsDirectory: join(app.getPath('userData'), 'shorts-jobs'),
+  providerFor: input => createShortsCandidateProvider(createAgentChatModel([], credentialStore, chatGptOAuthService)({
+    modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
+  })),
+  measureSource: async (projectId, assetId) => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg and FFprobe.');
+    const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
+    if (!source) throw new Error('The local source is unavailable.');
+    try {
+      const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath: source.filePath });
+      if (!measured) throw new Error('Source inspection requires FFprobe beside FFmpeg.');
+      return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx };
+    } finally { await source.file.close(); }
+  }
 });
 
 function resolveRecordingsDirectory(): string {
@@ -171,13 +223,13 @@ function resolveRecordingsDirectory(): string {
 
 function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensions: readonly string[]): Electron.FileFilter[] {
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'image') {
-    return [{ name: 'Images', extensions: ['jpeg', 'jpg', 'png', 'webp'] }];
+    return [{ name: 'Images', extensions: [...extensions] }];
   }
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'audio') {
-    return [{ name: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'webm'] }];
+    return [{ name: 'Audio', extensions: [...extensions] }];
   }
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'video') {
-    return [{ name: 'Video', extensions: ['mov', 'mp4', 'webm'] }];
+    return [{ name: 'Video', extensions: [...extensions] }];
   }
   return [{ name: 'Media', extensions: [...extensions] }];
 }
@@ -196,7 +248,8 @@ function getScreenPermissionStatus(): string {
  * still shows Electron; this is what a packaged build and the About panel use.
  */
 const APP_NAME = 'OpenScene';
-
+let reaAnalysisWindow: BrowserWindow | null = null;
+let activeAgentChatSessions: AgentChatSessionManager | null = null;
 /** Window icon for platforms that take one; macOS uses the bundle icon. */
 function appIconPath(): string | undefined {
   const iconPath = app.isPackaged
@@ -215,11 +268,10 @@ function createWindow(): void {
     ...(appIconPath() === undefined ? {} : { icon: appIconPath() as string }),
     backgroundColor: '#10100f',
     show: false,
-    // macOS: hide the native titlebar so the renderer's product chrome acts as
-    // the draggable top bar; traffic lights are repositioned to center in it.
+    // Keep platform caption controls and let the renderer draw the title bar around them.
     ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 15 } }
-      : {}),
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } }
+      : { titleBarStyle: 'hidden' as const, titleBarOverlay: windowControlsOverlay(nativeTheme.shouldUseDarkColors ? 'dark' : 'light') }),
     webPreferences: {
       preload: resolvePreloadScriptPath(__dirname),
       contextIsolation: true,
@@ -229,10 +281,22 @@ function createWindow(): void {
       allowRunningInsecureContent: false
     }
   });
-
+  reaAnalysisWindow = mainWindow;
+  mainWindow.once('closed', () => { if (reaAnalysisWindow === mainWindow) reaAnalysisWindow = null; });
   mainWindow.once('ready-to-show', () => {
+    jevCredentialWindow = mainWindow;
+    mainWindow.once('closed', () => {
+      if (jevCredentialWindow === mainWindow) jevCredentialWindow = null;
+    });
     mainWindow.show();
   });
+
+  mainWindow.on('restore', () => {
+    mainWindow.webContents.invalidate();
+  });
+
+  // Keep native accelerators registered while the renderer draws the window menu.
+  if (process.platform !== 'darwin') mainWindow.setMenuBarVisibility(false);
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -327,6 +391,7 @@ function installDisplayMediaHandler(): void {
 }
 
 async function installIpcHandlers(): Promise<void> {
+  ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
   registerCaptureIpcHandlers({
     ipcMain,
     shell,
@@ -342,172 +407,57 @@ async function installIpcHandlers(): Promise<void> {
   });
   registerTimelineIpcHandlers(ipcMain, timelineIpcService);
   registerAudioDetachIpcHandler(ipcMain, audioDetachService);
-  registerContinuityFrameIpcHandlers(ipcMain, continuityFrameService);
   registerTranscriptionIpcHandlers(ipcMain, transcriptionService);
+  registerLocalRuntimeInstaller(ipcMain, app.isPackaged ? process.resourcesPath : app.getAppPath(),
+    app.getPath('userData'), () => transcriptionService.runtimeStatus());
   registerResultAssetImportHandlers(ipcMain, resultAssetImportService);
   registerUpdaterIpcHandlers(ipcMain, {
     controller: updaterController,
     currentVersion: app.getVersion(),
     listWindows: () => BrowserWindow.getAllWindows()
   });
-
-  ipcMain.handle(IPC_CHANNELS.aiSelectReferenceImage, () =>
-    selectReferenceImage(() => dialog.showOpenDialog({
-      title: 'Choose a reference image',
-      properties: ['openFile'],
-      filters: [{ name: 'Images', extensions: [...REFERENCE_IMAGE_EXTENSIONS] }]
-    }))
-  );
   registerExportIpcHandlers(ipcMain, exportIpcService);
+  registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
+  registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
+  ipcMain.handle(IPC_CHANNELS.shortsStart, (_event, payload: unknown) => shortsService.start(payload));
+  ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
+  ipcMain.handle(IPC_CHANNELS.shortsGet, (_event, payload: unknown) => shortsService.get(payload));
+  ipcMain.handle(IPC_CHANNELS.shortsList, (_event, payload: unknown) => shortsService.list(payload));
+  ipcMain.handle(IPC_CHANNELS.shortsCancel, (_event, payload: unknown) => shortsService.cancel(payload));
+  ipcMain.handle(IPC_CHANNELS.shortsMaterialize, (_event, payload: unknown) => shortsService.materialize(payload));
+  ipcMain.handle(IPC_CHANNELS.shortsExport, (_event, payload: unknown) => shortsService.export(payload));
+  ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (event, payload: unknown) => {
+    if (reaAnalysisWindow === null || reaAnalysisWindow.isDestroyed() || event.sender !== reaAnalysisWindow.webContents ||
+      event.senderFrame !== reaAnalysisWindow.webContents.mainFrame) return fail('INVALID_INPUT', 'Untrusted usage request.');
+    if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
+    try {
+      const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
+      const [codex, cliQuotas] = await Promise.all([connected ? readCodexQuota(chatGptOAuthService) : null, readLocalCliQuotas()]);
+      return ok({ codex, cliQuotas, recentRequests: providerRequestUsage.snapshot() });
+    } catch { return fail('UNKNOWN_ERROR', 'Provider usage is unavailable.'); }
+  });
   registerChatGptOAuthIpcHandlers({
-    service: chatGptOAuthService,
+    service: {
+      getStatus: () => chatGptOAuthService.getStatus(),
+      startDeviceAuthorization: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.startDeviceAuthorization(); },
+      cancelAuthorization: () => chatGptOAuthService.cancelAuthorization(),
+      logout: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.logout(); }
+    },
     openDeviceAuthorizationPage: (url) => shell.openExternal(url),
     registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
-  });
-  registerBrowserSessionIpcHandlers({
-    service: browserSessionService,
-    registerHandler: (channel, handler) => ipcMain.handle(channel, handler)
   });
   registerLlmPromptIpcHandler({
     router: llmPromptRouter,
     registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
   });
-  registerWriterIpcHandler({
-    credentialStore,
-    registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
-  });
 
-  ipcMain.handle(IPC_CHANNELS.aiGenerateVideo, async (_event, request) => {
-    try {
-      const job = await createVideoGenerationJob(request);
-      return ok(job);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to create video job');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGetVideoJob, async (_event, jobId: string) => {
-    const job = getVideoGenerationJob(jobId);
-    if (job === null) {
-      return fail('JOB_NOT_FOUND', 'Video generation job was not found.');
-    }
-    return ok(job);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGenerateImage, async (_event, request) => {
-    try {
-      const job = await createImageGenerationJob(request);
-      return ok(job);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to create image job');
-    }
-  });
-
-  /*
-    What generation has cost this month, and the ceiling on it.
-
-    Reading is free; setting the ceiling is a person's decision, which is why
-    it is here and not among the agent's tools — an agent that could raise its
-    own limit does not have one.
-  */
-  ipcMain.handle(IPC_CHANNELS.generationSpendGet, async () => {
-    const ledger = await generationSpendStore.read();
-    return ok({
-      total: await generationSpendStore.monthToDate(),
-      ...(ledger.capUsd === undefined ? {} : { capUsd: ledger.capUsd })
-    });
-  });
-
-  ipcMain.handle(IPC_CHANNELS.generationSpendSetCap, async (_event, capUsd: number | null) => {
-    try {
-      const ledger = await generationSpendStore.setCap(capUsd);
-      return ok({
-        total: await generationSpendStore.monthToDate(),
-        ...(ledger.capUsd === undefined ? {} : { capUsd: ledger.capUsd })
-      });
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to set the spending limit');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGetImageJob, async (_event, jobId: string) => {
-    const job = getImageGenerationJob(jobId);
-    if (job === null) {
-      return fail('JOB_NOT_FOUND', 'Image generation job was not found.');
-    }
-    return ok(job);
-  });
-
-  // Hands a generated still back in the same inline shape the file picker
-  // produces, so image-to-video does not care where the seed came from.
-  ipcMain.handle(IPC_CHANNELS.aiUseImageAsVideoReference, async (_event, jobId: string) => {
-    const reference = getGeneratedImageAsReference(jobId);
-    if (reference === null) {
-      return fail('JOB_NOT_FOUND', 'No completed image is available for that job.');
-    }
-    return ok(reference);
-  });
-
-  // The only route a generated image has out of the app until the timeline
-  // learns about stills: the user picks the destination, main writes the bytes.
-  ipcMain.handle(IPC_CHANNELS.aiSaveImageResult, async (_event, jobId: string) => {
-    const job = getImageGenerationJob(jobId);
-    const source = getCompletedAiSource(jobId);
-    if (job === null || job.status !== 'completed' || source?.kind !== 'image') {
-      return fail('JOB_NOT_FOUND', 'No completed image is available for that job.');
-    }
-    const suggested = `AI_Image_${job.id.slice(-6)}${extname(source.sourcePath)}`;
-    const choice = await dialog.showSaveDialog({ title: 'Save generated image', defaultPath: suggested });
-    if (choice.canceled || choice.filePath === undefined || choice.filePath.length === 0) {
-      return ok({ saved: false });
-    }
-    try {
-      await copyFile(source.sourcePath, choice.filePath);
-      return ok({ saved: true });
-    } catch (err) {
-      return fail('FILE_WRITE_FAILED', err instanceof Error ? err.message : 'The image could not be saved.');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGenerateSpeech, async (_event, request) => {
-    try {
-      const job = await createSpeechGenerationJob(request);
-      return ok(job);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to create speech job');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGetComfyUiMotionStatus, async () => {
-    try {
-      return ok(await getComfyUiMotionWorkerStatus());
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to inspect the ComfyUI worker.');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiListSpeechVoices, async (_event, modelId: unknown) => {
-    if (typeof modelId !== 'string' || modelId.trim().length === 0) {
-      return fail('INVALID_INPUT', 'A voice model id is required.');
-    }
-    try {
-      return ok(await listSpeechVoices(modelId));
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to list speech voices.');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.aiGetSpeechJob, async (_event, jobId: string) => {
-    const job = getSpeechGenerationJob(jobId);
-    if (job === null) {
-      return fail('JOB_NOT_FOUND', 'Speech generation job was not found.');
-    }
-    return ok(job);
-  });
+  registerJevCredentialIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: jevService });
+  registerJevConfigIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: jevConfigStore });
 
   ipcMain.handle(IPC_CHANNELS.getProviderCredentials, async () => {
     try {
       const status = await credentialStore.getCredentialStatus();
+      delete status[REA_VIDEO_CREDENTIAL_SLOT];
       return ok(status);
     } catch (err) {
       return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to retrieve credential status');
@@ -515,7 +465,12 @@ async function installIpcHandlers(): Promise<void> {
   });
 
   ipcMain.handle(IPC_CHANNELS.setProviderCredential, async (_event, provider: any, apiKey: string) => {
+    if (typeof provider !== 'string') return fail('INVALID_INPUT', 'Invalid credential provider.');
+    if (provider.startsWith('@accounts/')) return fail('PERMISSION_DENIED', 'Use provider account operations.');
+    if (provider === REA_VIDEO_CREDENTIAL_SLOT) return fail('PERMISSION_DENIED', 'Use the dedicated video credential operation.');
+    if (provider === 'typesafe-jev') return fail('PERMISSION_DENIED', 'Use the dedicated Jev credential operation.');
     try {
+      providerRequestUsage.invalidate();
       await credentialStore.setCredential(provider, apiKey);
       return ok({ updated: true });
     } catch (err) {
@@ -523,17 +478,60 @@ async function installIpcHandlers(): Promise<void> {
     }
   });
 
-  const mcpServerInstance = new OpenVideoMcpServer();
-  mcpServerInstance.setServices(projectStore, exportIpcService);
-  mcpServerInstance.setResultImportService(resultAssetImportService);
-  mcpServerInstance.setSpendStore(generationSpendStore);
-  // Agent tools write the project straight to disk; tell open editors to reload
-  // so the change shows up on the timeline instead of being silently shadowed.
-  mcpServerInstance.setProjectTimelineChangeNotifier((projectId) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
+  ipcMain.handle(IPC_CHANNELS.providerAccounts, async (_event, providerId: unknown, action: unknown) => {
+    if (typeof providerId !== 'string' || !action || typeof action !== 'object' || !('kind' in action)) {
+      return fail('INVALID_INPUT', 'Invalid provider account operation.');
+    }
+    const provider = getLlmProvider(providerId);
+    if (action.kind !== 'list') providerRequestUsage.invalidate();
+    try {
+      if (providerId === 'chatgpt') {
+        if (action.kind === 'select' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.selectAccount(action.id);
+        else if (action.kind === 'remove' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.removeAccount(action.id);
+        else if (action.kind !== 'list') return fail('INVALID_INPUT', 'Use device authorization to manage ChatGPT credentials.');
+        return ok(await chatGptOAuthService.listAccounts());
+      }
+      if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown provider.');
+      if (action.kind === 'add' && 'key' in action && typeof action.key === 'string' && action.key.trim()
+        && action.key.length <= 16384 && 'label' in action && typeof action.label === 'string' && action.label.length <= 80) {
+        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: 'add', key: action.key.trim(), label: action.label.trim() });
+      } else if ((action.kind === 'select' || action.kind === 'remove') && 'id' in action && typeof action.id === 'string') {
+        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: action.kind, id: action.id });
+      } else if (action.kind !== 'list') {
+        return fail('INVALID_INPUT', 'Invalid provider account operation.');
+      }
+      return ok(await credentialStore.listProviderAccounts(provider.credentialKey));
+    } catch {
+      return fail('UNKNOWN_ERROR', 'Could not update provider accounts.');
     }
   });
+
+  ipcMain.handle(IPC_CHANNELS.providerModels, async (_event, providerId: unknown) => {
+    if (typeof providerId !== 'string') return fail('INVALID_INPUT', 'Invalid model provider.');
+    const provider = getLlmProvider(providerId === 'chatgpt' ? 'openai' : providerId);
+    if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown model provider.');
+    try {
+      if (providerId === 'chatgpt') {
+        return ok(await discoverProviderModels(provider, '', await chatGptOAuthService.acquireCredentials()));
+      }
+      const key = await credentialStore.getCredentialValue(provider.credentialKey);
+      if (!key) return fail('INVALID_INPUT', 'No active provider account.');
+      return ok(await discoverProviderModels(provider, key));
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not load provider models.');
+    }
+  });
+
+  const mcpServerInstance = new OpenVideoMcpServer();
+  mcpServerInstance.setServices(projectStore, exportIpcService);
+  registerInactiveGeneration(ipcMain);
+  mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
+    (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
+  mcpServerInstance.setTranscriptionService(transcriptionService);
+  mcpServerInstance.setShortsService(shortsService);
+  // Agent tools write the project straight to disk; tell open editors to reload
+  // so the change shows up on the timeline instead of being silently shadowed.
+  mcpServerInstance.setProjectTimelineChangeNotifier(notifyProjectTimelineChanged);
 
   ipcMain.handle(IPC_CHANNELS.mcpGetTools, async () => {
     try {
@@ -545,44 +543,43 @@ async function installIpcHandlers(): Promise<void> {
   });
 
   ipcMain.handle(IPC_CHANNELS.mcpExecuteTool, async (_event, toolName: string, params: unknown) => {
-    try {
-      if (toolName === 'createVideoJob') {
-        const result = await mcpServerInstance.createVideoJob(params as any);
-        return ok(result);
-      }
-      if (toolName === 'createSpeechJob') {
-        const result = await mcpServerInstance.createSpeechJob(params as any);
-        return ok(result);
-      }
-      if (toolName === 'getJobStatus') {
-        const result = await mcpServerInstance.getJobStatus(params as any);
-        return ok(result);
-      }
-      if (toolName === 'addClipToTimeline') {
-        const result = await mcpServerInstance.addClipToTimeline(params as any);
-        return ok(result);
-      }
-      if (toolName === 'exportProjectVideo') {
-        const result = await mcpServerInstance.exportProjectVideo(params as any);
-        return ok(result);
-      }
-      return fail('INVALID_INPUT', `MCP tool ${toolName} is not recognized.`);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : `Failed to execute MCP tool ${toolName}`);
-    }
+    return executeRegisteredEditorTool(mcpServerInstance, toolName, params);
   });
 
-  const agentChatTools = await createAgentChatTools(mcpServerInstance);
+  const extensionTools = registerAgentExtensions(ipcMain, join(app.getPath('userData'), 'agent-extensions.json'));
+  const registerSubtitle = registerProjectSubtitleFiles(ipcMain, join(app.getPath('userData'), 'project-subtitles'),
+    projectId => projectStore.resolveDirectory(projectId),
+    async projectId => (await projectStore.open(projectId)) !== null,
+    path => shell.showItemInFolder(path),
+    projectId => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.projectSubtitlesChanged, projectId);
+    },
+    async () => {
+      const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
+      return result.canceled ? undefined : result.filePaths[0];
+    });
+  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
+    createAgentChatModel([], credentialStore, chatGptOAuthService));
+  const hyperframes = createHyperframesTool(assetLibraryStore, notifyProjectTimelineChanged);
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);
-  registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore));
+  activeAgentChatSessions = agentChatSessions;
+  registerLocalChatRuntimeSetup(ipcMain, event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
+    && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame);
+  registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore), {
+    cancelChannel: IPC_CHANNELS.agentChatCancel,
+    isTrustedSender: event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
+      && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame
+  });
 }
 
 app.setName(APP_NAME);
@@ -593,16 +590,7 @@ app.setAboutPanelOptions({
 });
 
 app.whenReady().then(async () => {
-  // Recovery completes before renderer IPC exists. An interrupted paid request
-  // is surfaced as interrupted and is never submitted again on startup.
-  try {
-    await initializeVideoJobRecovery(videoJobRecoveryStore);
-  } catch {
-    // Editing must still open when the recovery journal is unavailable. New
-    // video jobs remain fail-closed because their queued state must be written
-    // successfully before any provider request starts.
-    console.error('[OpenScene][Video Recovery] startup.failed');
-  }
+  await jevConfigStore.load();
   installApplicationMenu(() => {
     // The user asked, so an up-to-date or failed answer is reported here where
     // the startup path stays quiet about both.
@@ -612,9 +600,7 @@ app.whenReady().then(async () => {
   });
   installDisplayMediaHandler();
   registerTimelineAssetProtocol({
-    openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
-    openGeneratedSpeechSource: (jobId) => openCompletedSpeechPreviewSource(jobId),
-    openGeneratedVideoSource: (jobId) => openCompletedVideoPreviewSource(jobId)
+    openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
   });
   await installIpcHandlers();
   createWindow();
@@ -647,7 +633,32 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  exportIpcService.cancelAll();
-  managedVieNeuRuntime.stop();
+let shutdownStarted = false;
+let shutdownComplete = false;
+app.on('before-quit', event => {
+  if (shutdownComplete) return;
+  event.preventDefault();
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  const cleanup = Promise.allSettled([
+    activeAgentChatSessions?.shutdown(),
+    shortsService.shutdown(),
+    exportIpcService.shutdown(),
+    transcriptionService.shutdown(),
+    audioDetachService.shutdown(),
+    reaAnalysis.dispose(),
+    reaGeneration.dispose(),
+    localProcesses.shutdown()
+  ]);
+  const finish = (): void => {
+    if (shutdownComplete) return;
+    shutdownComplete = true;
+    clearTimeout(timeout);
+    app.quit();
+  };
+  const timeout = setTimeout(() => {
+    console.warn('[OpenScene] Timed out while waiting for background work to settle.');
+    finish();
+  }, 10_000);
+  void cleanup.then(finish);
 });

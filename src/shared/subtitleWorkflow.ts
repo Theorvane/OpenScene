@@ -114,3 +114,19 @@ export function applySubtitleCues(timeline: TimelineDocument, plan: NarrationPla
   });
   return { ...timeline, titles: [...retained, ...captions] };
 }
+
+export function addSubtitleFileToTimeline(timeline: TimelineDocument, fileId: string, cues: readonly SubtitleCue[]): TimelineDocument {
+  const prefix = `imported-subtitle-${fileId.slice(0, 36)}-`;
+  const retained = (timeline.titles ?? []).filter(title => !title.id.startsWith(prefix));
+  const captions = cues.map((cue, index) => applyCaptionPreset({
+    id: `${prefix}${index + 1}`,
+    text: cue.text,
+    timelineStartMs: cue.startMs,
+    timelineEndMs: cue.endMs,
+    sizePx: 64,
+    color: '#ffffff',
+    positionX: 0,
+    positionY: 0
+  }, DEFAULT_CAPTION_PRESET_ID));
+  return { ...timeline, titles: [...retained, ...captions] };
+}

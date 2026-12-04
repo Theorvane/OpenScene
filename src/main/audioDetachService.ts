@@ -11,6 +11,7 @@ import { parseDetachVideoAudioInput } from '../shared/timelineValidators';
 import type { AssetLibraryStore } from './assetLibraryStore';
 import { discoverFfmpeg, type FfmpegDiscoveryResult } from './ffmpegDiscovery';
 import {
+  ffmpegHasNoAudioStream,
   FfmpegExportProcessError,
   startFfmpegExportProcess,
   type FfmpegExecution
@@ -26,6 +27,7 @@ type RunAudioExtractionInput = {
   readonly outputPath: string;
   readonly durationMs: number;
   readonly onProgress?: (processedMs: number) => void;
+  readonly signal?: AbortSignal;
 };
 
 type AudioDetachServiceDependencies = {
@@ -36,27 +38,21 @@ type AudioDetachServiceDependencies = {
   readonly temporaryRoot?: string;
 };
 
-function hasNoAudioStream(diagnostics: string): boolean {
-  const normalized = diagnostics.toLowerCase();
-  return normalized.includes('matches no streams') ||
-    normalized.includes('does not contain any stream') ||
-    normalized.includes('stream specifier') && normalized.includes('no stream');
-}
-
-async function awaitWithTimeout(execution: FfmpegExecution, timeoutMs: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
+async function awaitWithTimeout(execution: FfmpegExecution, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  let timedOut = false;
+  const cancel = () => execution.cancel();
+  const timer = setTimeout(() => { timedOut = true; cancel(); }, timeoutMs);
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
-    await Promise.race([
-      execution.completion,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          execution.cancel();
-          reject(new Error('Audio extraction timed out.'));
-        }, timeoutMs);
-      })
-    ]);
+    if (signal?.aborted) cancel();
+    await execution.completion;
+    signal?.throwIfAborted();
+  } catch (error) {
+    if (timedOut) throw new Error('Audio extraction timed out.');
+    throw error;
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -85,7 +81,7 @@ async function runFfmpegExtraction(input: RunAudioExtractionInput): Promise<void
       input.outputPath
     ]
   });
-  await awaitWithTimeout(execution, EXTRACTION_TIMEOUT_MS);
+  await awaitWithTimeout(execution, EXTRACTION_TIMEOUT_MS, input.signal);
 }
 
 function detachedDisplayName(asset: MediaAsset): string {
@@ -97,13 +93,28 @@ function detachedDisplayName(asset: MediaAsset): string {
 export class AudioDetachService {
   private readonly discover: () => Promise<FfmpegDiscoveryResult>;
   private readonly runExtraction: (input: RunAudioExtractionInput) => Promise<void>;
+  private readonly shutdownController = new AbortController();
+  private readonly active = new Set<Promise<ApiResponse<DetachVideoAudioResult>>>();
 
   constructor(private readonly dependencies: AudioDetachServiceDependencies) {
     this.discover = dependencies.discoverFfmpeg ?? discoverFfmpeg;
     this.runExtraction = dependencies.runExtraction ?? runFfmpegExtraction;
   }
 
-  async detach(payload: unknown): Promise<ApiResponse<DetachVideoAudioResult>> {
+  detach(payload: unknown): Promise<ApiResponse<DetachVideoAudioResult>> {
+    const pending = this.runDetach(payload).finally(() => { this.active.delete(pending); });
+    this.active.add(pending);
+    return pending;
+  }
+
+  async shutdown(): Promise<void> {
+    this.shutdownController.abort();
+    await Promise.allSettled(this.active);
+  }
+
+  private async runDetach(payload: unknown): Promise<ApiResponse<DetachVideoAudioResult>> {
+    const signal = this.shutdownController.signal;
+    if (signal.aborted) return fail('FILE_WRITE_FAILED', 'OpenScene is shutting down.');
     const input = parseDetachVideoAudioInput(payload);
     if (input === null) return fail('INVALID_INPUT', 'The detach-audio request was not valid.');
 
@@ -141,18 +152,21 @@ export class AudioDetachService {
       // symlink/identity checks in AssetLibraryStore.
       await pipeline(
         source.file.createReadStream({ autoClose: false }),
-        createWriteStream(stagedSourcePath, { flags: 'wx', mode: 0o600 })
+        createWriteStream(stagedSourcePath, { flags: 'wx', mode: 0o600 }),
+        { signal }
       );
       await source.file.close();
       source = null;
       log('source.staged', { sourceBytes: asset.byteLength });
       log('process.started', { sourceBytes: asset.byteLength, durationMs: asset.metadata.durationMs });
       let lastProgressBucket = -1;
+      signal.throwIfAborted();
       await this.runExtraction({
         executablePath: runtime.executablePath,
         sourcePath: stagedSourcePath,
         outputPath,
         durationMs: asset.metadata.durationMs,
+        signal,
         onProgress: (processedMs) => {
           const percent = Math.min(100, Math.max(0, Math.round(processedMs / asset.metadata!.durationMs * 100)));
           const bucket = Math.floor(percent / 10);
@@ -161,6 +175,7 @@ export class AudioDetachService {
           log('process.progress', { percent, processedMs });
         }
       });
+      signal.throwIfAborted();
       log('process.completed', { elapsedSeconds: Math.round((Date.now() - startedAt) / 1000) });
 
       const imported = await this.dependencies.assets.import({
@@ -178,7 +193,7 @@ export class AudioDetachService {
       log('asset.imported', { assetId: readyAsset.id, bytes: readyAsset.byteLength });
       return ok({ asset: readyAsset });
     } catch (error: unknown) {
-      if (error instanceof FfmpegExportProcessError && hasNoAudioStream(error.diagnostics)) {
+      if (error instanceof FfmpegExportProcessError && ffmpegHasNoAudioStream(error.diagnostics)) {
         log('request.failed', { code: 'AUDIO_NOT_FOUND' });
         return fail('AUDIO_NOT_FOUND', 'This video does not contain an audio stream to detach.');
       }

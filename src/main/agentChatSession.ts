@@ -1,10 +1,14 @@
 import { Command, INTERRUPT, isInterrupted, type StateSnapshot } from '@langchain/langgraph';
 import type { AgentChatCompactInput } from '../shared/agentChat';
 import type { AgentChatContextUsage } from '../shared/agentChat';
-import type { MemorySaver } from '@langchain/langgraph-checkpoint';
 import type { BaseMessage } from '@langchain/core/messages';
 import type {
   AgentChatApprovalInput,
+  AgentChatApprovalMode,
+  AgentChatInteractionMode,
+  AgentChatProgress,
+  AgentChatToolActivity,
+  AgentChatCancelInput,
   AgentChatDisplayMessage,
   AgentChatResetInput,
   AgentChatSendInput,
@@ -15,9 +19,11 @@ import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/e
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
-import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle } from './agentChatGraph';
+import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 
 interface ConversationConfig {
+  readonly approvalMode: AgentChatApprovalMode;
+  readonly interactionMode: AgentChatInteractionMode;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -28,18 +34,33 @@ interface ConversationConfig {
 
 export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
-  private readonly checkpointer: MemorySaver;
+  private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
   private readonly createModel: AgentChatGraphBundle['createModel'];
   private readonly conversationConfigs = new Map<string, ConversationConfig>();
-
+  private readonly activeTurns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
+  private readonly cancellations = new Map<string, Promise<AgentChatTurnState>>();
+  private shuttingDown = false;
   constructor(bundle: AgentChatGraphBundle) {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
     this.createModel = bundle.createModel;
   }
 
-  async sendMessage(input: AgentChatSendInput): Promise<AgentChatTurnState> {
+  async sendMessage(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
+    return this.runExclusive(input.conversationId, () => this.sendMessageUnchecked(input, onProgress));
+  }
+
+  private async sendMessageUnchecked(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
+    const mode = input.interactionMode ?? 'project-tools';
+    if (mode !== 'project-tools') return this.errorState(input.conversationId, new Error('Only project editing tools are supported.'));
+    const existing = await this.graph.getState(this.runnableConfig(input.conversationId)).catch(() => null);
+    const pending = existing ? findPendingProposal(existing) : null;
+    if (pending) return { conversationId: input.conversationId,
+      messages: toDisplayMessages((existing!.values as { messages?: BaseMessage[] }).messages ?? []),
+      pendingApproval: pending, status: 'awaiting-approval', error: 'Respond to the current approval or cancel it before sending another request.' };
     this.conversationConfigs.set(input.conversationId, {
+      approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
+      interactionMode: mode,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -53,7 +74,7 @@ export class AgentChatSessionManager {
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
         { messages: [...seed, new HumanMessage(input.text)] },
-        this.runnableConfig(input.conversationId)
+        this.runnableConfig(input.conversationId, onProgress)
       );
       return await this.toTurnState(input.conversationId, result);
     } catch (err) {
@@ -86,8 +107,12 @@ export class AgentChatSessionManager {
       .map((message) => (message.role === 'user' ? new HumanMessage(message.text) : new AIMessage(message.text)));
   }
 
-  async respondToApproval(input: AgentChatApprovalInput): Promise<AgentChatTurnState> {
-    const config = this.runnableConfig(input.conversationId);
+  async respondToApproval(input: AgentChatApprovalInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
+    return this.runExclusive(input.conversationId, () => this.respondToApprovalUnchecked(input, onProgress));
+  }
+
+  private async respondToApprovalUnchecked(input: AgentChatApprovalInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
+    const config = this.runnableConfig(input.conversationId, onProgress);
 
     try {
       const snapshot = await this.graph.getState(config);
@@ -121,6 +146,10 @@ export class AgentChatSessionManager {
    * summary replaces the old history, the recent tail stays verbatim.
    */
   async compactConversation(input: AgentChatCompactInput): Promise<AgentChatTurnState> {
+    return this.runExclusive(input.conversationId, () => this.compactConversationUnchecked(input));
+  }
+
+  private async compactConversationUnchecked(input: AgentChatCompactInput): Promise<AgentChatTurnState> {
     const config = this.runnableConfig(input.conversationId);
     const stored = this.conversationConfigs.get(input.conversationId);
     if (stored === undefined) {
@@ -130,6 +159,9 @@ export class AgentChatSessionManager {
     try {
       const snapshot = await this.graph.getState(config);
       const messages = ((snapshot.values as { messages?: BaseMessage[] } | undefined)?.messages ?? []) as BaseMessage[];
+      const pendingApproval = findPendingProposal(snapshot);
+      if (pendingApproval) return { conversationId: input.conversationId, messages: toDisplayMessages(messages),
+        pendingApproval, status: 'awaiting-approval', error: 'Respond to the current approval or cancel it before compacting.' };
       const conversation = messages.filter((message) => !isSystemMessage(message));
       if (conversation.length <= COMPACTION_KEEP_RECENT) {
         return this.errorState(input.conversationId, new Error('This conversation is too short to compact.'));
@@ -143,7 +175,8 @@ export class AgentChatSessionManager {
         modelId: stored.modelId,
         openAiAuthMode: stored.openAiAuthMode,
         reasoningEffort: stored.reasoningEffort,
-        ollamaBaseUrl: stored.ollamaBaseUrl
+        ollamaBaseUrl: stored.ollamaBaseUrl,
+        interactionMode: stored.interactionMode
       });
       const summaryReply = await model.invoke([
         new HumanMessage(`${COMPACTION_PROMPT}\n\n<conversation>\n${transcriptForSummary(older)}\n</conversation>`)
@@ -173,16 +206,68 @@ export class AgentChatSessionManager {
   }
 
   async resetConversation(input: AgentChatResetInput): Promise<AgentChatTurnState> {
+    const cancelled = await this.cancelConversation(input);
     this.conversationConfigs.delete(input.conversationId);
     await this.checkpointer.deleteThread(input.conversationId);
     return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'idle' };
   }
 
-  private runnableConfig(conversationId: string): { configurable: Record<string, string | undefined> } {
+  /** Abort the active provider/tool request before checkpoint cancellation. */
+  abortConversation(conversationId: string): void {
+    this.activeTurns.get(conversationId)?.controller.abort();
+  }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    const turns = [...this.activeTurns.values()];
+    for (const { controller } of turns) controller.abort();
+    await Promise.allSettled([...turns.map(turn => turn.settled), ...this.cancellations.values()]);
+  }
+
+  cancelConversation(input: AgentChatCancelInput): Promise<AgentChatTurnState> {
+    const existing = this.cancellations.get(input.conversationId);
+    if (existing) return existing;
+    this.abortConversation(input.conversationId);
+    // Install one cancellation promise and settle the active turn before removing its checkpoint.
+    const cancellation = Promise.resolve().then(async () => {
+      await this.activeTurns.get(input.conversationId)?.settled;
+      const previous = await this.errorState(input.conversationId, new Error('Cancelled'));
+      await this.checkpointer.deleteThread(input.conversationId);
+      return { ...previous, pendingApproval: null, status: 'idle' as const, error: undefined };
+    }).finally(() => { this.cancellations.delete(input.conversationId); });
+    this.cancellations.set(input.conversationId, cancellation);
+    return cancellation;
+  }
+
+  private async runExclusive(conversationId: string, run: () => Promise<AgentChatTurnState>): Promise<AgentChatTurnState> {
+    if (this.shuttingDown) return this.errorState(conversationId, new Error('OpenScene is shutting down.'));
+    if (this.activeTurns.has(conversationId) || this.cancellations.has(conversationId)) return this.errorState(conversationId, new Error('An agent turn is already running.'));
+    const controller = new AbortController();
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    this.activeTurns.set(conversationId, { controller, settled });
+    try {
+      return await run();
+    }
+    finally { this.activeTurns.delete(conversationId); settle(); }
+  }
+
+  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
     const stored = this.conversationConfigs.get(conversationId);
+    const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
+      recursionLimit: 48,
+      ...(signal ? { signal } : {}),
       configurable: {
         thread_id: conversationId,
+        approvalMode: stored?.approvalMode,
+        ...(onProgress ? { agentChatProgress: (messages: readonly BaseMessage[], activity?: AgentChatToolActivity) => {
+          if (!signal?.aborted) onProgress({
+            conversationId, messages: toDisplayMessages(messages),
+            ...(activity ? { activity } : {})
+          });
+        } } : {}),
+        interactionMode: stored?.interactionMode ?? 'project-tools',
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
@@ -243,7 +328,7 @@ export class AgentChatSessionManager {
       messages: toDisplayMessages(messages),
       pendingApproval: null,
       status: 'error',
-      error: err instanceof Error ? err.message : 'Agent chat failed unexpectedly.'
+      error: err instanceof Error ? err.message : 'Agent chat failed unexpectedly.',
     };
   }
 }
@@ -319,11 +404,13 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
       return;
     }
     if (isToolMessage(message)) {
+      const durationMs = message.additional_kwargs.durationMs;
       display.push({
         id: `msg-${index}`,
         role: 'tool',
         text: contentToText(message.content),
-        toolName: message.name
+        toolName: message.name,
+        ...(typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs >= 0 ? { durationMs } : {})
       });
     }
   });

@@ -24,6 +24,19 @@ export const EDITOR_SHORTCUT_ACTION_IDS = [
 
 export type EditorShortcutActionId = (typeof EDITOR_SHORTCUT_ACTION_IDS)[number];
 
+export function resolveTimelineShortcutAction(input: {
+  readonly event: EditorShortcutKeyboardEvent;
+  readonly shortcutPreferences: EditorShortcutPreferences;
+  readonly isLocked: boolean;
+}): EditorShortcutActionId | null {
+  if (input.isLocked) return null;
+
+  const matchedBinding = getEditorShortcutBindings(input.shortcutPreferences).find((binding) =>
+    isEditorShortcutBindingMatch(input.event, binding)
+  );
+  return matchedBinding?.actionId ?? null;
+}
+
 export type EditorShortcutModifier = 'Alt' | 'Ctrl' | 'Meta' | 'Shift';
 
 export type EditorShortcutChord = {
@@ -319,11 +332,17 @@ export function isReservedEditorShortcutChord(chord: EditorShortcutChord): boole
   return RESERVED_EDITOR_SHORTCUT_CHORDS.has(serializeEditorShortcutChord(chord));
 }
 
-export function getEditorShortcutBindings(preferences: EditorShortcutPreferences): readonly EditorShortcutBinding[] {
+export function getEditorShortcutBindings(
+  preferences: EditorShortcutPreferences,
+  primaryModifier: 'Ctrl' | 'Meta' = typeof document !== 'undefined' && document.documentElement.dataset.platform !== 'darwin' ? 'Ctrl' : 'Meta'
+): readonly EditorShortcutBinding[] {
   return EDITOR_SHORTCUT_DEFINITIONS.map((definition) => {
     const hasOverride = Object.prototype.hasOwnProperty.call(preferences.overrides, definition.actionId);
     const override = preferences.overrides[definition.actionId];
-    const chord = hasOverride ? (override ?? null) : definition.defaultChord;
+    const chord = hasOverride ? (override ?? null) : {
+      ...definition.defaultChord,
+      modifiers: definition.defaultChord.modifiers.map(modifier => modifier === 'Meta' ? primaryModifier : modifier)
+    };
 
     return {
       ...definition,

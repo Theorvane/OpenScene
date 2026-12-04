@@ -1,3 +1,0 @@
-OpenScene 0.10.0: free and ad-free.
-
-Create and edit videos without a subscription or ads. The banner and post-export ad are gone. AI generation still uses the providers you connect, which may charge your own account.

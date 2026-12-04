@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { localProcesses } from './localProcesses';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,7 +75,7 @@ export type ExtractFramesInput = {
 
 function runFfmpegFrame(ffmpegPath: string, filePath: string, timeMs: number, outFile: string): Promise<void> {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(ffmpegPath, [
+    const child = localProcesses.launch(() => spawn(ffmpegPath, [
       '-hide_banner',
       '-loglevel', 'error',
       '-ss', (timeMs / 1000).toFixed(3),
@@ -84,7 +85,7 @@ function runFfmpegFrame(ffmpegPath: string, filePath: string, timeMs: number, ou
       '-q:v', '6',
       '-y',
       outFile
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }));
 
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {

@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import net from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
+import { expect, it, vi } from 'vitest';
+import { AIMessage } from '@langchain/core/messages';
+import { ProjectStore } from '../src/main/projectStore';
+import { AssetLibraryStore } from '../src/main/assetLibraryStore';
+import { ExportJobStore } from '../src/main/exportJobStore';
+import { ExportIpcService } from '../src/main/exportIpcService';
+import { ShortsService } from '../src/main/shortsService';
+import { TranscriptionService } from '../src/main/transcriptionService';
+import { startFfmpegExportProcess } from '../src/main/ffmpegExportProcess';
+import { measureExportedFile } from '../src/main/exportMeasurement';
+import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
+import { createAgentChatTools, agentChatMutatingToolNames, AGENT_CHAT_SPEND_TOOL_NAMES } from '../src/main/agentChatTools';
+import { buildAgentChatGraph } from '../src/main/agentChatGraph';
+import { AgentChatSessionManager } from '../src/main/agentChatSession';
+import { getPrimaryShortsClip, updateShortsClipSourceRange, updateShortsClipTransform, updateShortsTitle, aggregateShortsExports } from '../src/renderer/src/editor/shorts/shortsReviewState';
+// @ts-ignore JS verifier reused from existing product integration.
+import { run, verify } from '../scripts/shorts-media.mjs';
+
+const value = (r: any): any => { if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.value; };
+const root = process.env.OPENSCENE_OFFLINE_ROOT!;
+const ffmpeg = process.env.VIDEO_TOOL_FFMPEG_PATH!;
+const checksum = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
+
+it('four authored candidates use actual approval, review edits, saved projects and real batch exports', async () => {
+  const networkAttempts: string[] = [];
+  const refuse = (name: string) => (..._args: any[]): never => { networkAttempts.push(name); throw new Error(`Offline fixture refused ${name}`); };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(refuse('fetch'));
+  vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(refuse('socket.connect'));
+  for (const [name, api] of [['http', http], ['https', https]] as const) {
+    vi.spyOn(api, 'request').mockImplementation(refuse(`${name}.request`));
+    vi.spyOn(api, 'get').mockImplementation(refuse(`${name}.get`));
+  }
+  const projectsRoot = join(root, 'projects'), exportsRoot = join(root, 'exports'), jobsDirectory = join(root, 'shorts-jobs');
+  const projects = new ProjectStore(projectsRoot), assets = new AssetLibraryStore(projectsRoot, projects), jobs = new ExportJobStore();
+  const children = new Set<number>(), launched: number[] = [];
+  const exports = new ExportIpcService({ projects, assets, jobs, exportsRoot,
+    discoverFfmpeg: async () => ({ kind: 'configured', executablePath: ffmpeg }),
+    startProcess: input => startFfmpegExportProcess({ ...input, spawnProcess: (binary, args, options) => {
+      const child = spawn(binary, [...args], options);
+      if (child.pid) { children.add(child.pid); launched.push(child.pid); }
+      child.once('close', () => { if (child.pid) children.delete(child.pid); }); return child;
+    } }) });
+  const transcription = new TranscriptionService({ getAsset: (p, a) => projects.getAsset(p, a), openAsset: (p, a) => assets.openPlaybackSource(p, a),
+    resolveRuntime: async () => { throw new Error('ASR forbidden: authored captions only'); } });
+  const cues = JSON.parse(await readFile(join(root, 'fixtures/authored-cues.json'), 'utf8'));
+  let providerCalls = 0;
+  const deps = { projects, assets, exports, transcription, jobsDirectory, pollMs: 5,
+    providerFor: () => async () => { providerCalls++; return { candidates: cues.map((c: any) => ({ firstEvidenceId: c.id, lastEvidenceId: c.id,
+      reason: 'Deterministic authored fixture ranking, no model inference', evidenceIds: [c.id], context: { completeThought: true, notes: 'Authored evidence only' } })) }; },
+    measureSource: async (p: string, a: string) => {
+      const opened = (await assets.openPlaybackSource(p, a))!;
+      try { const m = (await measureExportedFile({ ffmpegPath: ffmpeg, filePath: opened.filePath }))!; return { durationMs: m.durationMs, width: m.widthPx, height: m.heightPx }; }
+      finally { await opened.file.close(); }
+    } };
+  const service = new ShortsService(deps), server = new OpenVideoMcpServer(); server.setShortsService(service);
+  const tools = await createAgentChatTools(server);
+  const approvals: any[] = [];
+  async function approved(name: string, args: any) {
+    let invocations = 0;
+    const callId = randomUUID(), conversationId = randomUUID();
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: agentChatMutatingToolNames(tools), spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
+      createModel: () => ({ invoke: async () => ++invocations === 1 ? new AIMessage({ content: '', tool_calls: [{ id: callId, name, args }] }) : new AIMessage('Fixture observation complete.') }) }));
+    const paused = await session.sendMessage({ conversationId, text: 'Authorized deterministic offline acceptance fixture action', modelId: 'local_qwen' });
+    expect(paused.status).toBe('awaiting-approval'); expect(paused.messages.some(m => m.role === 'tool')).toBe(false);
+    const resumed = await session.respondToApproval({ conversationId, toolCallId: callId, decision: 'approve' });
+    expect(resumed.status).toBe('idle');
+    approvals.push({ name, callId, pausedStatus: paused.status, decision: 'approve', resumedStatus: resumed.status });
+    const message = resumed.messages.find(m => m.role === 'tool' && m.toolName === name)!;
+    expect(message).toBeDefined(); return value(JSON.parse(message.text));
+  }
+  try {
+    const sourcePath = join(root, 'fixtures/source.mp4'), sourceHashBefore = await checksum(sourcePath);
+    const source = await projects.create({ name: 'THE-6 authored source' });
+    const imported = await assets.import({ projectId: source.id, sourcePath, displayName: 'Authored 24s source', kind: 'video', mimeType: 'video/mp4' });
+    const asset = await assets.updateMetadata({ projectId: source.id, assetId: imported.id, durationMs: 24000, width: 640, height: 360 });
+    await projects.saveAiProjectDocument(source.id, { ...source.ai, transcriptionDraft: { id: 'authored-fixture', sourceAssetId: asset.id, cues, language: 'en', status: 'approved', engine: 'whisper.cpp', modelName: 'AUTHORED-NO-ASR', createdAt: new Date().toISOString() } });
+    const before = (await projects.open(source.id))!;
+    const sourceProjectBefore = await checksum(join(projectsRoot, source.id, 'project.json'));
+    const review = await approved('startShortsSelection', { projectId: source.id, assetId: asset.id, requestedCount: 4, minDurationMs: 1000, maxDurationMs: 6000 });
+    expect(review.stage).toBe('review'); expect(review.selection.candidates).toHaveLength(4); expect(providerCalls).toBe(1);
+    expect((await projects.list())).toHaveLength(1); // Review has not materialized anything.
+    const materialized = await approved('createShortsProjects', { jobId: review.id, candidateIds: review.selection.candidates.map((c: any) => c.id) });
+    const ids = materialized.items.map((i: any) => i.resultProjectId);
+    expect(new Set(ids).size).toBe(4); expect(ids).not.toContain(source.id);
+    const edits: any[] = [];
+    for (let n = 0; n < ids.length; n++) {
+      const p = (await projects.open(ids[n]))!, clip = getPrimaryShortsClip(p.timeline)!;
+      const start = n * 6000 + 1000, end = n * 6000 + 5000;
+      const timeline = updateShortsTitle(updateShortsClipTransform(updateShortsClipSourceRange(p.timeline, { clipId: clip.id, sourceStartMs: start, sourceEndMs: end })!, clip.id,
+        { positionX: n % 2 ? 30 : -30, positionY: 0, scale: 2 })!, p.timeline.titles![0]!.id, { text: `Reviewed fixture ${n + 1}`, timelineStartMs: 0, timelineEndMs: 4000, positionY: -100 })!;
+      const saved = await projects.saveTimeline(ids[n], timeline); expect(saved.timeline).toEqual(timeline);
+      edits.push({ projectId: ids[n], sourceRange: [start, end], timeline });
+    }
+    const batch = await approved('exportShortsVideos', { jobId: materialized.id, resultProjectIds: ids });
+    expect(batch.stage).toBe('completed'); expect(batch.items).toHaveLength(4);
+    const outputs: any[] = [], exportJobsById: any = {};
+    for (let n = 0; n < 4; n++) {
+      const item = batch.items[n], job = jobs.get(item.exportJobId)!; expect(job.state.kind).toBe('completed'); exportJobsById[job.id] = job;
+      const path = join(exportsRoot, (job.state as any).fileName);
+      const measurement = verify(path, 'product', 4, 'tone');
+      const pixel = run(ffmpeg, ['-v', 'error', '-nostdin', '-ss', '1', '-i', path, '-frames:v', '1', '-vf', 'crop=2:2:500:900', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], true);
+      const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+      colors[n]!.forEach((expected, channel) => expect(Math.abs(pixel[channel] - expected)).toBeLessThan(25));
+      const pcm = run(ffmpeg, ['-v', 'error', '-nostdin', '-ss', '1', '-i', path, '-t', '0.5', '-vn', '-ac', '1', '-ar', '8000', '-f', 'f32le', '-'], true);
+      let crossings = 0; for (let k = 4; k < pcm.length; k += 4) if (pcm.readFloatLE(k - 4) <= 0 && pcm.readFloatLE(k) > 0) crossings++;
+      const frequency = crossings / (pcm.length / 4 / 8000); expect(Math.abs(frequency - (440 + n * 220))).toBeLessThan(6);
+      // White caption pixels in the lower half of a saturated flat source prove rasterized text exists.
+      const lower = run(ffmpeg, ['-v', 'error', '-nostdin', '-ss', '1', '-i', path, '-frames:v', '1', '-vf', 'crop=1080:960:0:960', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], true);
+      let whitePixels = 0; for (let k = 0; k < lower.length; k += 3) if (lower[k] > 220 && lower[k + 1] > 220 && lower[k + 2] > 220) whitePixels++;
+      expect(whitePixels).toBeGreaterThan(30);
+      outputs.push({ ...measurement, sha256: await checksum(path), exportJobId: job.id, projectId: item.resultProjectId, frequency, whitePixels, sampledAtSeconds: 1, sourceRange: edits[n].sourceRange });
+    }
+    const summary = aggregateShortsExports({ reviewJob: materialized, exportRuns: [batch], exportJobsById, unavailableExportJobIds: new Set() });
+    expect(summary.completedCount).toBe(4); expect(summary.items.every(i => i.canOpen)).toBe(true);
+    await service.shutdown(); expect(children.size).toBe(0);
+    const restoredProjects = new ProjectStore(projectsRoot), restoredJobs = new ExportJobStore();
+    const restoredAssets = new AssetLibraryStore(projectsRoot, restoredProjects);
+    const openActions: string[] = [];
+    const restoredExports = new ExportIpcService({ projects: restoredProjects, assets: restoredAssets, jobs: restoredJobs, exportsRoot,
+      startProcess: () => { throw new Error('Restoration must not render'); }, openPath: async path => { openActions.push(path); return ''; } });
+    const restored = new ShortsService({ ...deps, projects: restoredProjects, assets: restoredAssets, exports: restoredExports });
+    const restoredBatch = value(await restored.get({ jobId: batch.id })); expect(restoredBatch).toEqual(batch);
+    for (const edit of edits) expect((await restoredProjects.open(edit.projectId))!.timeline).toEqual(edit.timeline);
+    const recoveredExportIds: string[] = [];
+    for (const item of batch.items) {
+      const recovered = value(await restoredExports.getExportJob({ jobId: item.exportJobId }));
+      expect(recovered).toMatchObject({ id: item.exportJobId, projectId: item.resultProjectId, state: { kind: 'completed' } });
+      expect(value(await restoredExports.openExportResult({ jobId: item.exportJobId }))).toEqual({ opened: true });
+      recoveredExportIds.push(recovered.id);
+    }
+    expect(recoveredExportIds).toHaveLength(4); expect(openActions).toHaveLength(4);
+    expect(value(await restored.list({ projectId: source.id })).filter((j: any) => j.id === batch.id)).toHaveLength(1);
+    expect(providerCalls).toBe(1); expect(children.size).toBe(0); await restored.shutdown();
+    const sourceHashAfter = await checksum(sourcePath), after = await projects.open(source.id);
+    const sourceProjectAfter = await checksum(join(projectsRoot, source.id, 'project.json'));
+    expect(sourceHashAfter).toBe(sourceHashBefore); expect(sourceProjectAfter).toBe(sourceProjectBefore); expect(networkAttempts).toEqual([]);
+    await writeFile(join(root, 'acceptance.json'), JSON.stringify({ paidExecutionAllowed: false, approvals, review, materialized, edits, batch, outputs,
+      preservation: { sourceHashBefore, sourceHashAfter, sourceProjectBefore, sourceProjectAfter, projectHashBasis: 'Raw saved project.json bytes' },
+      lifecycle: { launched, remainingChildren: [...children], networkAttempts, networkGuardScope: 'In-process fetch/http/https/socket tripwires, not OS firewall' },
+      restart: { kind: 'Graceful service reconstruction after explicit saves; not app/profile restart or crash recovery', persistedBatch: true, persistedEdits: true, noRerun: true, recoveredExportIds, openActionScope: 'Injected OS shell callback only; no native playback launched' },
+      matrix: { actualFourExports: 'pass', agentApproval: 'pass (scripted model with actual graph approval response)', authoredCaptionRasterSamples: 'pass (text identity from saved timeline; raster pixels, no OCR)',
+        durableExportJobRestore: 'pass: public ExportIpcService provenance recovery, stable IDs and validated output actions', nativeQA: 'blocked: app launch eligibility/isolation not established', wholeAppRestart: 'unrun',
+        cancellationPartialRetry: 'separate existing verify-shorts-product integration; not this four-output fixture', resultUndoSaveRaces: 'separate existing renderer contract tests; not native evidence', realModelASRQuality: 'unverified by design' } }, null, 2));
+  } finally { await service.shutdown(); vi.restoreAllMocks(); }
+}, 120000);

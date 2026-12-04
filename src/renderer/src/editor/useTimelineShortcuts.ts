@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import {
   getEditorShortcutBindings,
@@ -15,6 +15,7 @@ const CLIP_NUDGE_MS = 100;
 type TimelineShortcutInput = {
   readonly canSplit: boolean;
   readonly isLocked: boolean;
+  readonly timelinePlaybackAvailable?: boolean;
   readonly clearSelection: () => void;
   readonly deleteSelectedClip: () => void;
   readonly duplicateSelectedClip: () => void;
@@ -42,7 +43,9 @@ const actionHandlers: Readonly<Record<EditorShortcutActionId, (input: TimelineSh
   goToStart: (input) => input.goToTimelineStart(),
   nudgeSelectionLeft: (input) => input.moveSelectedClip(-CLIP_NUDGE_MS),
   nudgeSelectionRight: (input) => input.moveSelectedClip(CLIP_NUDGE_MS),
-  saveTimeline: (input) => input.saveTimeline(),
+  saveTimeline: (input) => {
+    input.saveTimeline();
+  },
   stepBackward: (input) => input.stepPlayhead(-PLAYHEAD_STEP_MS),
   stepForward: (input) => input.stepPlayhead(PLAYHEAD_STEP_MS),
   playPause: (input) => input.setIsPlaying((current) => !current),
@@ -57,20 +60,33 @@ const actionHandlers: Readonly<Record<EditorShortcutActionId, (input: TimelineSh
   undo: (input) => input.undoTimeline()
 };
 
-export function useTimelineShortcuts(input: TimelineShortcutInput): void {
+export function useTimelineShortcuts(latestInput: TimelineShortcutInput): void {
+  const inputRef = useRef(latestInput);
+  inputRef.current = latestInput;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (input.isLocked) return;
-      if (isTextEditingShortcutTarget(event.target as { tagName?: string; isContentEditable?: boolean } | null)) return;
-      const matchedBinding = getEditorShortcutBindings(input.shortcutPreferences).find((binding) => isEditorShortcutBindingMatch(event, binding));
-      if (matchedBinding === undefined) return;
+      const input = inputRef.current;
+      const dispatchKey = (): void => {
+        if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[role="menu"], [role="menubar"]'))) return;
+        if (input.isLocked) return;
+        const formTarget = isTextEditingShortcutTarget(event.target as { tagName?: string; isContentEditable?: boolean } | null);
+        const sliderUndo = event.target instanceof HTMLInputElement && event.target.type === 'range'
+          && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z';
+        if (formTarget && !sliderUndo) return;
+        const bindings = getEditorShortcutBindings(input.shortcutPreferences);
+        const matchedBinding = bindings.find((binding) => isEditorShortcutBindingMatch(event, binding));
+        if (matchedBinding === undefined) return;
+        if (input.timelinePlaybackAvailable === false && ['playPause', 'stepBackward', 'stepForward', 'goToStart', 'goToEnd'].includes(matchedBinding.actionId)) return;
+        if (matchedBinding.actionId !== 'splitSelection' || input.canSplit) {
+          event.preventDefault();
+          actionHandlers[matchedBinding.actionId](input);
+        }
+      };
 
-      if (matchedBinding.actionId !== 'splitSelection' || input.canSplit) {
-        event.preventDefault();
-        actionHandlers[matchedBinding.actionId](input);
-      }
+      dispatchKey();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [input]);
+  }, []);
 }

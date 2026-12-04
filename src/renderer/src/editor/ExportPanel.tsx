@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 
 import type { LocalExportJob } from '../../../shared/exportTypes';
@@ -13,11 +14,16 @@ import {
 } from './exportFramePreference';
 import { errorMessage, type StatusMessage } from '../appTypes';
 import { Button, StatusCard } from '../ui';
+import { Dialog, DialogContent, DialogTitle } from '../../components/ui';
 import type { TimelineEditorController } from './useTimelineEditor';
 import { getExportActionState, getExportStatusView } from './exportUiState';
 
 type ExportPanelProps = {
   readonly editor: TimelineEditorController;
+  readonly dialog?: {
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+  };
 };
 
 const EXPORT_POLL_INTERVAL_MS = 1_000;
@@ -31,7 +37,8 @@ function getActionStatus(responseMessage: string): StatusMessage {
  * preferences live. A storage that refuses to answer is the default, not an
  * error: the worst that costs is exporting the shape the footage already is.
  */
-export function ExportPanel({ editor }: ExportPanelProps): ReactElement {
+export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement {
+  const { t } = useI18n();
   const [job, setJob] = useState<LocalExportJob | null>(null);
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
@@ -42,15 +49,16 @@ export function ExportPanel({ editor }: ExportPanelProps): ReactElement {
   const [actionStatus, setActionStatus] = useState<StatusMessage | null>(null);
   const project = editor.project;
   const hasProject = project !== null;
+  const frameDefault = project?.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME;
   const [framePreference, setFramePreference] = useState<FramePreference>(DEFAULT_EXPORT_FRAME);
   const [subtitleDelivery, setSubtitleDelivery] = useState<SubtitleDelivery>(DEFAULT_SUBTITLE_DELIVERY);
   const [metadataPrivacyMode, setMetadataPrivacyMode] = useState<MetadataPrivacyMode>(DEFAULT_METADATA_PRIVACY_MODE);
 
   useEffect(() => {
-    setFramePreference(project === null ? DEFAULT_EXPORT_FRAME : readExportFramePreference(project.id));
+    setFramePreference(project === null ? DEFAULT_EXPORT_FRAME : readExportFramePreference(project.id, frameDefault));
     setSubtitleDelivery(DEFAULT_SUBTITLE_DELIVERY);
     setMetadataPrivacyMode(DEFAULT_METADATA_PRIVACY_MODE);
-  }, [project?.id]);
+  }, [project?.id, frameDefault]);
 
   const automaticCaptionCount = useMemo(
     () => project === null ? 0 : automaticCaptionTitles(project.timeline).length,
@@ -175,9 +183,100 @@ export function ExportPanel({ editor }: ExportPanelProps): ReactElement {
   const isExporting = actionState.canCancel;
   const triggerLabel = isExporting ? `Exporting ${statusView.progressValue}%` : 'Export';
 
+  const settings = <>
+    <label className="export-panel__frame" htmlFor="export-frame"> {t("Frame")} <select
+        id="export-frame"
+        value={framePreference}
+        disabled={!hasProject}
+        onChange={(event) => {
+          const next = event.target.value as FramePreference;
+          setFramePreference(next);
+          if (project !== null) writeExportFramePreference(project.id, next, frameDefault);
+        }}
+      >
+        {EXPORT_FRAME_PREFERENCES.map((preference) => (
+          <option key={preference} value={preference}>{t(EXPORT_FRAME_LABELS[preference])}</option>
+        ))}
+      </select>
+      {/* Said in pixels, because "Portrait" is a choice and 1080 × 1920 is
+          what the file will be. */}
+      <span className="export-panel__frame-size">{frame === null ? '—' : `${frame.width} × ${frame.height}`}</span>
+    </label>
+    <fieldset className="export-panel__captions" disabled={!hasProject || isStarting || actionState.canCancel}>
+      <legend>{t('Automatic captions ({count})', { count: automaticCaptionCount })}</legend>
+      <label>
+        <input type="checkbox" checked={subtitleDelivery.burnAutomaticCaptions}
+          onChange={(event) => setSubtitleDelivery((current) => ({ ...current, burnAutomaticCaptions: event.target.checked }))} />
+        Burn approved captions into MP4
+      </label>
+      <label htmlFor="export-subtitle-sidecar">
+        Subtitle sidecar
+        <select id="export-subtitle-sidecar" value={subtitleDelivery.sidecarFormat}
+          onChange={(event) => setSubtitleDelivery((current) => ({ ...current, sidecarFormat: event.target.value as SubtitleSidecarFormat }))}>
+          {SUBTITLE_SIDECAR_FORMATS.map((format) => <option key={format} value={format} disabled={format !== 'none' && automaticCaptionCount === 0}>
+            {format === 'none' ? 'None' : format.toUpperCase()}
+          </option>)}
+        </select>
+      </label>
+      <span>{t('Sidecars contain automatic captions only; manual timeline titles remain in the MP4.')}</span>
+    </fieldset>
+    <fieldset className="export-panel__privacy" disabled={!hasProject || isStarting || actionState.canCancel}>
+      <legend>{t('Metadata and provenance')}</legend>
+      <label htmlFor="export-metadata-privacy">
+        Delivery preset
+        <select id="export-metadata-privacy" value={metadataPrivacyMode}
+          onChange={(event) => setMetadataPrivacyMode(event.target.value as MetadataPrivacyMode)}>
+          {METADATA_PRIVACY_MODES.map((mode) => <option key={mode} value={mode}>{metadataPrivacyPlan(mode).label}</option>)}
+        </select>
+      </label>
+      <span>{privacyPlan.summary}</span>
+      {privacyPlan.removedFields.length > 0 && <details>
+        <summary>Planned removal: clear {privacyPlan.removedFields.length} allowlisted personal tags</summary>
+        <p>{privacyPlan.removedFields.map((field) => field.label).join(', ')}.</p>
+      </details>}
+      {completedPrivacyVerification !== undefined && <details open>
+        <summary>{t('Verified metadata before/after')}</summary>
+        <p>{metadataPrivacyVerificationSummary(completedPrivacyVerification)}</p>
+      </details>}
+      <span>Always writes an export-ID.provenance.json manifest with the MP4 checksum and project revision. It contains no prompts, credentials, rights-note text or local paths.</span>
+      <span>Never targets Content Credentials/C2PA, SynthID, required provider labels or visible watermarks.</span>
+    </fieldset>
+    <div className="export-popover__actions" role="toolbar" aria-label="MP4 export actions">
+      <Button variant="primary" onClick={() => void startExport()} disabled={!actionState.canStart || isStarting}>{t('Export MP4')}</Button>
+      <Button variant="stop" onClick={() => void cancelExport()} disabled={!actionState.canCancel || isCancelling}>{t("Cancel")}</Button>
+      <Button onClick={() => void openExport()} disabled={!actionState.canOpen || isOpening}>{t('Open')}</Button>
+      <Button onClick={() => void revealExport()} disabled={!actionState.canReveal || isRevealing}>{t('Reveal')}</Button>
+    </div>
+    <StatusCard className="export-panel__status" tone={statusView.tone} aria-atomic="true">
+      <strong>{statusView.title}</strong>
+      <span>{statusView.detail}</span>
+    </StatusCard>
+    <label className="export-panel__progress-label" htmlFor="export-progress">
+      Export progress
+      <progress id="export-progress" max={100} value={statusView.progressValue} aria-valuetext={`${statusView.progressValue}%`} />
+    </label>
+    <p className="export-panel__boundary">{t('Local-only FFmpeg export. The renderer receives job state and result actions only, never output paths or FFmpeg arguments.')}</p>
+    {actionStatus !== null && <StatusCard className="export-panel__status" tone={actionStatus.tone}>{actionStatus.text}</StatusCard>}
+  </>;
+
+  if (dialog !== undefined) {
+    return (
+      <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
+        <DialogContent className="export-dialog" aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            document.getElementById('application-menu-trigger')?.focus();
+          }}>
+          <DialogTitle>{t('MP4 export')}</DialogTitle>
+          {settings}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <section className="export-control" aria-labelledby="export-panel-title">
-      <h2 id="export-panel-title" className="visually-hidden">MP4 export</h2>
+      <h2 id="export-panel-title" className="visually-hidden">{t('MP4 export')}</h2>
       <Button
         className="export-control__trigger"
         variant="primary"
@@ -189,81 +288,7 @@ export function ExportPanel({ editor }: ExportPanelProps): ReactElement {
       </Button>
       {isPopoverOpen && (
         <div id="export-popover" className="export-popover" role="dialog" aria-label="MP4 export">
-          <label className="export-panel__frame" htmlFor="export-frame">
-            Frame
-            <select
-              id="export-frame"
-              value={framePreference}
-              disabled={!hasProject}
-              onChange={(event) => {
-                const next = event.target.value as FramePreference;
-                setFramePreference(next);
-                if (project !== null) writeExportFramePreference(project.id, next);
-              }}
-            >
-              {EXPORT_FRAME_PREFERENCES.map((preference) => (
-                <option key={preference} value={preference}>{EXPORT_FRAME_LABELS[preference]}</option>
-              ))}
-            </select>
-            {/* Said in pixels, because "Portrait" is a choice and 1080 × 1920 is
-                what the file will be. */}
-            <span className="export-panel__frame-size">{frame === null ? '—' : `${frame.width} × ${frame.height}`}</span>
-          </label>
-          <fieldset className="export-panel__captions" disabled={!hasProject || isStarting || actionState.canCancel}>
-            <legend>Automatic captions ({automaticCaptionCount})</legend>
-            <label>
-              <input type="checkbox" checked={subtitleDelivery.burnAutomaticCaptions}
-                onChange={(event) => setSubtitleDelivery((current) => ({ ...current, burnAutomaticCaptions: event.target.checked }))} />
-              Burn approved captions into MP4
-            </label>
-            <label htmlFor="export-subtitle-sidecar">
-              Subtitle sidecar
-              <select id="export-subtitle-sidecar" value={subtitleDelivery.sidecarFormat}
-                onChange={(event) => setSubtitleDelivery((current) => ({ ...current, sidecarFormat: event.target.value as SubtitleSidecarFormat }))}>
-                {SUBTITLE_SIDECAR_FORMATS.map((format) => <option key={format} value={format} disabled={format !== 'none' && automaticCaptionCount === 0}>
-                  {format === 'none' ? 'None' : format.toUpperCase()}
-                </option>)}
-              </select>
-            </label>
-            <span>Sidecars contain automatic captions only; manual timeline titles remain in the MP4.</span>
-          </fieldset>
-          <fieldset className="export-panel__privacy" disabled={!hasProject || isStarting || actionState.canCancel}>
-            <legend>Metadata and provenance</legend>
-            <label htmlFor="export-metadata-privacy">
-              Delivery preset
-              <select id="export-metadata-privacy" value={metadataPrivacyMode}
-                onChange={(event) => setMetadataPrivacyMode(event.target.value as MetadataPrivacyMode)}>
-                {METADATA_PRIVACY_MODES.map((mode) => <option key={mode} value={mode}>{metadataPrivacyPlan(mode).label}</option>)}
-              </select>
-            </label>
-            <span>{privacyPlan.summary}</span>
-            {privacyPlan.removedFields.length > 0 && <details>
-              <summary>Planned removal: clear {privacyPlan.removedFields.length} allowlisted personal tags</summary>
-              <p>{privacyPlan.removedFields.map((field) => field.label).join(', ')}.</p>
-            </details>}
-            {completedPrivacyVerification !== undefined && <details open>
-              <summary>Verified metadata before/after</summary>
-              <p>{metadataPrivacyVerificationSummary(completedPrivacyVerification)}</p>
-            </details>}
-            <span>Always writes an export-ID.provenance.json manifest with the MP4 checksum and project revision. It contains no prompts, credentials, rights-note text or local paths.</span>
-            <span>Never targets Content Credentials/C2PA, SynthID, required provider labels or visible watermarks.</span>
-          </fieldset>
-          <div className="export-popover__actions" role="toolbar" aria-label="MP4 export actions">
-            <Button variant="primary" onClick={() => void startExport()} disabled={!actionState.canStart || isStarting}>Export MP4</Button>
-            <Button variant="stop" onClick={() => void cancelExport()} disabled={!actionState.canCancel || isCancelling}>Cancel</Button>
-            <Button onClick={() => void openExport()} disabled={!actionState.canOpen || isOpening}>Open</Button>
-            <Button onClick={() => void revealExport()} disabled={!actionState.canReveal || isRevealing}>Reveal</Button>
-          </div>
-          <StatusCard className="export-panel__status" tone={statusView.tone} aria-atomic="true">
-            <strong>{statusView.title}</strong>
-            <span>{statusView.detail}</span>
-          </StatusCard>
-          <label className="export-panel__progress-label" htmlFor="export-progress">
-            Export progress
-            <progress id="export-progress" max={100} value={statusView.progressValue} aria-valuetext={`${statusView.progressValue}%`} />
-          </label>
-          <p className="export-panel__boundary">Local-only FFmpeg export. The renderer receives job state and result actions only, never output paths or FFmpeg arguments.</p>
-          {actionStatus !== null && <StatusCard className="export-panel__status" tone={actionStatus.tone}>{actionStatus.text}</StatusCard>}
+          {settings}
         </div>
       )}
     </section>

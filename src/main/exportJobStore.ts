@@ -64,6 +64,12 @@ export class ExportJobStore {
     return this.replace(job, { ...job.state, progress });
   }
 
+  restartProgress(jobId: string, durationMs: number): LocalExportJob {
+    const job = this.requireState(jobId, ['running']);
+    if (job.state.kind !== 'running') throw new ExportJobStoreError('Export is not running.');
+    return this.replace(job, { ...job.state, progress: { processedMs: 0, durationMs, ratio: 0 } });
+  }
+
   markCompleted(
     jobId: string,
     fileName: string,

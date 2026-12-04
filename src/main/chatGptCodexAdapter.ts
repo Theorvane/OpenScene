@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { CHATGPT_CODEX_ENDPOINT_METADATA, chatGptCodexClientHeaders } from './chatGptOAuthService';
 import type { LlmCompletionRequest, LlmCompletionResponse } from './llmAdapter';
-import { getLlmModel, parseLlmModelKey } from '../shared/llmModels';
+import { resolveDiscoveredLlmModel, discoveredCodexModel } from './providerModelDiscovery';
+import { parseLlmModelKey } from '../shared/llmModels';
 import { isOpenAiCodexModelKey } from '../shared/openAiAuth';
 
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -33,7 +34,7 @@ export class ChatGptCodexAdapter {
   }
 
   async executeCompletion(request: LlmCompletionRequest): Promise<LlmCompletionResponse> {
-    const model = getLlmModel(request.modelId);
+    const model = resolveDiscoveredLlmModel(request.modelId);
     const parsed = parseLlmModelKey(request.modelId);
     if (model === undefined || parsed === null) {
       return this.unsupported(request.modelId, 'unknown', 'The model ID is not a canonical catalog model.');
@@ -41,7 +42,7 @@ export class ChatGptCodexAdapter {
     if (model.providerId !== 'openai' || parsed.providerId !== 'openai') {
       return this.unsupported(request.modelId, model.providerId, 'The selected model is not provided by OpenAI.');
     }
-    if (!isOpenAiCodexModelKey(request.modelId)) {
+    if (!isOpenAiCodexModelKey(request.modelId) && !discoveredCodexModel(request.modelId)) {
       return this.unsupported(request.modelId, model.providerId, 'The ChatGPT backend does not serve the selected OpenAI model.');
     }
 

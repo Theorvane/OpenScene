@@ -1,20 +1,34 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
+import { Button } from '../../components/ui';
 import { formatDuration } from '../format';
-import { EditPointNavigation } from '../../../../external/opencut/apps/web/src/components/editor/edit-point-navigation';
+import { EditorEditPointNavigation } from './workbench/EditorEditPointNavigation';
+import { PlayheadScrubber } from './workbench/PlayheadScrubber';
+import { useI18n } from '../i18n';
 import { buildTimelineView, clientXToTimelineMs } from './editorTimelineView';
 import { buildRulerTicks } from './timelineRulerTicks';
 import { useClipThumbnails } from './clipThumbnails';
 import { useClipWaveform } from './clipWaveform';
 import type { ThumbnailClip } from '../../../shared/clipThumbnails';
 import { clipDurationMs, playheadForClipSelection } from '../../../shared/timelineClipGeometry';
+import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { nextVisualBoundaryMs, previousVisualBoundaryMs } from '../../../shared/timelinePlayback';
 import { snapTimelinePosition } from '../../../shared/timelineSnapping';
+import {
+  computeClipDropPositionMs,
+  computeTrimPositionMs,
+  hasExceededDragThreshold,
+  resolveTargetLane,
+  type LaneBounds,
+  type TimelineDragPreview,
+  type TimelinePointerDragSession
+} from './timelinePointerDrag';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type TimelineCanvasProps = {
   readonly editor: TimelineEditorController;
   readonly id?: string;
+  readonly showHistoryControls?: boolean;
 };
 
 type TimelineDragPayload =
@@ -36,40 +50,12 @@ function readTimelineDrag(event: DragEvent): TimelineDragPayload | null {
   }
 }
 
-function writeTimelineDrag(event: DragEvent, payload: TimelineDragPayload): void {
+export function writeTimelineDrag(event: DragEvent, payload: TimelineDragPayload): void {
   // A trim handle lives inside a draggable clip. Do not overwrite its payload.
   event.stopPropagation();
   event.dataTransfer.setData(TIMELINE_DRAG_TYPE, JSON.stringify(payload));
   event.dataTransfer.effectAllowed = 'move';
 }
-
-const TOOL_BUTTON_STYLE = {
-  width: '26px',
-  height: '26px',
-  border: 'none',
-  borderRadius: 'var(--radius-xs)',
-  background: 'transparent',
-  color: 'var(--text-weak)',
-  cursor: 'pointer',
-  fontSize: '12px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  transition: 'background var(--transition-fast), color var(--transition-fast)'
-} as const satisfies CSSProperties;
-
-const ACTIVE_TOOL_BUTTON_STYLE = {
-  ...TOOL_BUTTON_STYLE,
-  background: 'var(--surface-control-selected)',
-  color: 'var(--color-primary)'
-} as const satisfies CSSProperties;
-
-const DISABLED_TOOL_BUTTON_STYLE = {
-  ...TOOL_BUTTON_STYLE,
-  color: 'var(--text-weaker)',
-  cursor: 'not-allowed',
-  opacity: 0.45
-} as const satisfies CSSProperties;
 
 function toolIcon(path: ReactNode, size = 14): ReactElement {
   return (
@@ -97,7 +83,9 @@ const ICONS = {
   volumeOff: toolIcon(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 9l5 6M21 9l-5 6" /></>, 12),
   headphones: toolIcon(<><path d="M4 14v-2a8 8 0 0116 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></>, 12),
   lock: toolIcon(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>, 12),
-  unlock: toolIcon(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 017.8-1.3" /></>, 12)
+  unlock: toolIcon(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 017.8-1.3" /></>, 12),
+  undo: toolIcon(<><path d="M9 14L4 9l5-5" /><path d="M20 20v-7a4 4 0 00-4-4H4" /></>),
+  redo: toolIcon(<><path d="M15 14l5-5-5-5" /><path d="M4 20v-7a4 4 0 014-4h12" /></>)
 } as const;
 
 /**
@@ -109,43 +97,6 @@ const ICONS = {
 export const TRACK_RAIL_WIDTH = '168px';
 
 const TRACK_GRID_TEMPLATE = `${TRACK_RAIL_WIDTH} minmax(0, 1fr)`;
-
-const TRACK_TOGGLE_STYLE_BASE = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '20px',
-  height: '18px',
-  border: 'none',
-  borderRadius: 'var(--radius-xs)',
-  background: 'transparent',
-  color: 'var(--text-weaker)',
-  padding: 0,
-  cursor: 'pointer',
-  lineHeight: 1,
-  transition: 'background var(--transition-fast), color var(--transition-fast)'
-} as const satisfies CSSProperties;
-
-const TRACK_TOGGLE_STYLE = TRACK_TOGGLE_STYLE_BASE;
-
-/** Two glyphs, so the 20px toggle box would wrap them onto two lines. */
-const INSERT_TRACK_BUTTON_STYLE = {
-  ...TRACK_TOGGLE_STYLE_BASE,
-  width: 'auto',
-  padding: '0 3px',
-  fontSize: 'var(--text-micro)'
-} as const satisfies CSSProperties;
-
-
-function trackToggleStyle(isOn: boolean, tone: 'danger' | 'warning' | 'primary'): CSSProperties {
-  if (!isOn) return TRACK_TOGGLE_STYLE;
-  const toneColor = tone === 'danger' ? 'var(--destructive)' : tone === 'warning' ? 'var(--warning)' : 'var(--primary)';
-  return {
-    ...TRACK_TOGGLE_STYLE,
-    background: `color-mix(in srgb, ${toneColor} 15%, transparent)`,
-    color: toneColor
-  };
-}
 
 /**
  * The frames drawn inside a clip.
@@ -168,7 +119,7 @@ function trackToggleStyle(isOn: boolean, tone: 'danger' | 'warning' | 'primary')
  * the two makes the mismatch unrepresentable: until the answer matches the asked
  * question, the answer is null.
  */
-function useAssetPlaybackUrl(projectId: string, assetId: string): string | null {
+export function useAssetPlaybackUrl(projectId: string, assetId: string): string | null {
   const [resolved, setResolved] = useState<{ readonly assetId: string; readonly url: string } | null>(null);
 
   useEffect(() => {
@@ -266,9 +217,12 @@ function ClipWaveform({
   );
 }
 
-export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElement {
+export function TimelineCanvas({ editor, id, showHistoryControls = true }: TimelineCanvasProps): ReactElement {
+  const { t } = useI18n();
   const project = editor.project;
   const view = project === null ? null : buildTimelineView(project.timeline, project.assets);
+  const titles = project?.timeline.titles ?? [];
+  const scrubberDurationMs = project === null ? 0 : timelineDurationMs(project.timeline);
   const playheadPercent = view === null ? 0 : (editor.playheadMs / view.durationMs) * 100;
 
   // UI/UX Enhancements: Zoom level, Track Mute/Solo/Lock, and active tool selection
@@ -278,9 +232,227 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
   const [soloTracks, setSoloTracks] = useState<Record<string, boolean>>({});
   const [lockedTracks, setLockedTracks] = useState<Record<string, boolean>>({});
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [dragPreview, setDragPreview] = useState<TimelineDragPreview | null>(null);
   const [snappingEnabled, setSnappingEnabled] = useState(true);
   const snapMs = 1;
   const selectedClip = editor.selectedClip;
+  const laneElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const pointerDragRef = useRef<TimelinePointerDragSession | null>(null);
+  const suppressNextClickClipIdRef = useRef<string | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const dragContextRef = useRef({ project, view, editor, snappingEnabled, lockedTracks });
+  dragContextRef.current = { project, view, editor, snappingEnabled, lockedTracks };
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+  }, []);
+
+  const readLaneBounds = (): LaneBounds[] => {
+    const bounds: LaneBounds[] = [];
+    laneElementsRef.current.forEach((element, trackId) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        bounds.push({ trackId, top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width });
+      }
+    });
+    return bounds;
+  };
+
+  const startPointerDrag = (session: TimelinePointerDragSession, captureTarget?: HTMLElement | null): void => {
+    dragCleanupRef.current?.();
+    pointerDragRef.current = session;
+    let aborted = false;
+
+    if (captureTarget != null && typeof captureTarget.setPointerCapture === 'function') {
+      try {
+        captureTarget.setPointerCapture(session.pointerId);
+      } catch {
+        // Synthetic or detached targets may decline pointer capture; window listeners remain active.
+      }
+    }
+
+    const releaseCapture = (): void => {
+      if (captureTarget == null || typeof captureTarget.releasePointerCapture !== 'function') return;
+      try {
+        if (typeof captureTarget.hasPointerCapture !== 'function' || captureTarget.hasPointerCapture(session.pointerId)) {
+          captureTarget.releasePointerCapture(session.pointerId);
+        }
+      } catch {
+        // Ignore already-released capture.
+      }
+    };
+
+
+    const detach = (): void => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
+      window.removeEventListener('keydown', onWindowKeyDown);
+      releaseCapture();
+      dragCleanupRef.current = null;
+    };
+
+    const cancelDrag = (): void => {
+      aborted = true;
+      detach();
+      pointerDragRef.current = null;
+      setDragOverTrackId(null);
+      setDragPreview(null);
+    };
+
+    // Register synchronous module-level rollback handler so renderer Stop or
+    // main-process `stopping` cancels this drag BEFORE synthetic `mouseUp` lands.
+
+    const onWindowKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        cancelDrag();
+      }
+    };
+
+    const onWindowPointerMove = (event: PointerEvent): void => {
+      if (aborted) {
+        cancelDrag();
+        return;
+      }
+      const active = pointerDragRef.current;
+      if (active === null || active.pointerId !== event.pointerId) return;
+      const ctx = dragContextRef.current;
+      if (ctx.project === null || ctx.view === null) {
+        cancelDrag();
+        return;
+      }
+
+      if (!active.moved) {
+        if (!hasExceededDragThreshold(active.startClientX, active.startClientY, event.clientX, event.clientY)) return;
+        pointerDragRef.current = { ...active, moved: true };
+      }
+
+      const lanes = readLaneBounds();
+      if (active.kind === 'clip') {
+        const targetLane = resolveTargetLane(lanes, event.clientY, active.sourceTrackId, ctx.lockedTracks);
+        if (targetLane === null) return;
+        const previewStartMs = computeClipDropPositionMs({
+          timeline: ctx.project.timeline,
+          clipId: active.clipId,
+          clientX: event.clientX,
+          laneLeft: targetLane.left,
+          laneWidth: targetLane.width,
+          durationMs: ctx.view.durationMs,
+          offsetMs: active.offsetMs,
+          playheadMs: ctx.editor.playheadMs,
+          snappingEnabled: ctx.snappingEnabled,
+          altKey: event.altKey,
+          snapMs
+        });
+        setDragOverTrackId(targetLane.trackId);
+        setDragPreview({
+          kind: 'clip',
+          clipId: active.clipId,
+          targetTrackId: targetLane.trackId,
+          previewStartMs,
+          deltaMs: previewStartMs - active.originalStartMs
+        });
+        return;
+      }
+
+      const trimLane = lanes.find((lane) => lane.trackId === active.trackId && !ctx.lockedTracks[lane.trackId]);
+      if (trimLane === undefined) return;
+      const previewTimeMs = computeTrimPositionMs({
+        timeline: ctx.project.timeline,
+        clipId: active.clipId,
+        clientX: event.clientX,
+        laneLeft: trimLane.left,
+        laneWidth: trimLane.width,
+        durationMs: ctx.view.durationMs,
+        playheadMs: ctx.editor.playheadMs,
+        snappingEnabled: ctx.snappingEnabled,
+        altKey: event.altKey,
+        snapMs
+      });
+      setDragPreview({
+        kind: 'trim',
+        clipId: active.clipId,
+        trackId: active.trackId,
+        edge: active.edge,
+        previewTimeMs
+      });
+    };
+
+    const onWindowPointerUp = (event: PointerEvent): void => {
+      const active = pointerDragRef.current;
+      if (active === null || active.pointerId !== event.pointerId) return;
+      // Synchronous check BEFORE any commit: if Stop/cancel aborted this drag,
+      // discard the synthetic mouseUp release with zero timeline or Undo mutation.
+      const wasAborted = aborted;
+      const ctx = dragContextRef.current;
+      detach();
+      pointerDragRef.current = null;
+      setDragOverTrackId(null);
+      setDragPreview(null);
+
+      if (wasAborted) return;
+
+      (() => {
+        if (!active.moved || ctx.project === null || ctx.view === null) return;
+
+        suppressNextClickClipIdRef.current = active.clipId;
+        window.setTimeout(() => {
+          if (suppressNextClickClipIdRef.current === active.clipId) {
+            suppressNextClickClipIdRef.current = null;
+          }
+        }, 0);
+
+        const lanes = readLaneBounds();
+        if (active.kind === 'clip') {
+          const targetLane = resolveTargetLane(lanes, event.clientY, active.sourceTrackId, ctx.lockedTracks);
+          if (targetLane === null) return;
+          const position = computeClipDropPositionMs({
+            timeline: ctx.project.timeline,
+            clipId: active.clipId,
+            clientX: event.clientX,
+            laneLeft: targetLane.left,
+            laneWidth: targetLane.width,
+            durationMs: ctx.view.durationMs,
+            offsetMs: active.offsetMs,
+            playheadMs: ctx.editor.playheadMs,
+            snappingEnabled: ctx.snappingEnabled,
+            altKey: event.altKey,
+            snapMs
+          });
+          ctx.editor.moveClipToTrack(active.clipId, targetLane.trackId, position);
+          return;
+        }
+
+        const trimLane = lanes.find((lane) => lane.trackId === active.trackId && !ctx.lockedTracks[lane.trackId]);
+        if (trimLane === undefined) return;
+        const position = computeTrimPositionMs({
+          timeline: ctx.project.timeline,
+          clipId: active.clipId,
+          clientX: event.clientX,
+          laneLeft: trimLane.left,
+          laneWidth: trimLane.width,
+          durationMs: ctx.view.durationMs,
+          playheadMs: ctx.editor.playheadMs,
+          snappingEnabled: ctx.snappingEnabled,
+          altKey: event.altKey,
+          snapMs
+        });
+        ctx.editor.trimClipTo(active.clipId, active.edge, position);
+      })();
+    };
+
+    const onWindowPointerCancel = (event: PointerEvent): void => {
+      const active = pointerDragRef.current;
+      if (active === null || active.pointerId !== event.pointerId) return;
+      cancelDrag();
+    };
+
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+    window.addEventListener('keydown', onWindowKeyDown);
+    dragCleanupRef.current = detach;
+  };
 
   const onLaneDrop = (event: DragEvent<HTMLDivElement>, trackId: string): void => {
     if (view === null || project === null) return;
@@ -320,11 +492,13 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
   };
 
   const onRulerPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (editor.isBusy) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     scrubRuler(event);
   };
 
   const onRulerPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (editor.isBusy) return;
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     scrubRuler(event);
   };
@@ -452,153 +626,170 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
   };
 
   return (
-    <section id={id} className="timeline-panel editor-timeline-region" aria-labelledby="timeline-title" style={{ display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 0, padding: 0 }}>
+    <section
+      id={id}
+      className="timeline-panel editor-timeline-region"
+      data-testid="timeline-canvas"
+      data-dirty={editor.hasUnsavedTimeline ? 'true' : 'false'}
+      data-saving={editor.isSavingTimeline ? 'true' : 'false'}
+      data-save-status={editor.timelineSaveStatus}
+      data-save-error={editor.timelineSaveError ?? undefined}
+      aria-labelledby="timeline-title"
+      tabIndex={-1}
+      style={{ display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 0, padding: 0 }}
+    >
       {/* Slim timeline toolbar: title + view tools on the left, zoom cluster on the right */}
       <div
-        className="panel-heading"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 'var(--space-3)',
-          minHeight: '36px',
-          padding: '0 var(--space-3)',
-          borderBottom: '1px solid var(--border)'
-        }}
+        className="panel-heading timeline-toolbar"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
+        <div className="timeline-toolbar__cluster">
           <h2 id="timeline-title" style={{ margin: 0, fontSize: 'var(--text-small)', fontWeight: 600, letterSpacing: 'var(--tracking-tight)' }}>
             Timeline
           </h2>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="Timeline view tools">
-            <button
+          <div className="timeline-toolbar__tools" role="group" aria-label="Timeline view tools">
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('select')}
-              style={activeTool === 'select' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'select'}
               aria-label="Selection tool"
-              title="Selection Tool (V)"
+              title={t('Selection Tool (V)')}
             >
               {ICONS.select}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('razor')}
-              style={activeTool === 'razor' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'razor'}
               aria-label="Razor tool"
-              title="Razor Cut Tool (C)"
+              title={t('Razor Cut Tool (C)')}
             >
               {ICONS.razor}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('hand')}
-              style={activeTool === 'hand' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'hand'}
               aria-label="Hand tool"
-              title="Hand Tool (H)"
+              title={t('Hand Tool (H)')}
             >
               {ICONS.hand}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => setActiveTool('text')}
-              style={activeTool === 'text' ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-pressed={activeTool === 'text'}
               aria-label="Type tool"
-              title="Type Tool (T)"
+              title={t('Type Tool (T)')}
             >
               {ICONS.text}
-            </button>
+            </Button>
           </div>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
           {/* Clip tools (reference toolbar): act on the selected clip */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }} role="toolbar" aria-label="Selected clip tools">
-            <button
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.splitAtPlayhead}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Split selected clip at playhead"
-              title="Split at playhead"
+              title={t('Split at playhead')}
             >
               {ICONS.splitAtPlayhead}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => selectedClip !== null && editor.trimClipTo(selectedClip.clip.id, 'left', editor.playheadMs)}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Trim selected clip start to playhead"
-              title="Split left (keep right side)"
+              title={t('Split left (keep right side)')}
             >
               {ICONS.splitLeft}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={() => selectedClip !== null && editor.trimClipTo(selectedClip.clip.id, 'right', editor.playheadMs)}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Trim selected clip end to playhead"
-              title="Split right (keep left side)"
+              title={t('Split right (keep left side)')}
             >
               {ICONS.splitRight}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.duplicateSelectedClip}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Duplicate selected clip"
-              title="Duplicate clip"
+              title={t('Duplicate clip')}
             >
               {ICONS.duplicate}
-            </button>
-            <button
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
               type="button"
               onClick={editor.deleteSelectedClip}
               disabled={selectedClip === null}
-              style={selectedClip === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
               aria-label="Delete selected clip"
-              title="Delete clip"
+              title={t('Delete clip')}
             >
               {ICONS.trash}
-            </button>
-            <button type="button" disabled style={DISABLED_TOOL_BUTTON_STYLE} aria-label="Separate audio (coming soon)" title="Separate audio — coming soon">
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button" type="button" disabled={selectedClip?.asset?.kind !== 'video' || editor.isBusy} onClick={() => void editor.detachSelectedClipAudio()} aria-label="Detach selected clip audio" title="Detach audio to an aligned audio track">
               {ICONS.separateAudio}
-            </button>
-            <button type="button" disabled style={DISABLED_TOOL_BUTTON_STYLE} aria-label="Freeze frame (coming soon)" title="Freeze frame — coming soon">
-              {ICONS.freeze}
-            </button>
+            </Button>
+            <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)', margin: '0 2px' }} />
+            {showHistoryControls && <><Button variant="navigation" size="icon" className="timeline-toolbar-button"
+              type="button"
+              data-testid="timeline-undo-btn"
+              onClick={editor.undoTimeline}
+              disabled={!editor.canUndoTimeline}
+              aria-label="Undo timeline edit"
+              title={t('Undo (Cmd/Ctrl+Z)')}
+            >
+              {ICONS.undo}
+            </Button>
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button"
+              type="button"
+              data-testid="timeline-redo-btn"
+              onClick={editor.redoTimeline}
+              disabled={!editor.canRedoTimeline}
+              aria-label="Redo timeline edit"
+              title={t('Redo (Cmd/Ctrl+Shift+Z)')}
+            >
+              {ICONS.redo}
+            </Button></>}
           </div>
         </div>
 
-        {/* Right cluster: edit-point navigation, snapping, and zoom */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-          <EditPointNavigation disabled={project === null} onPrevious={() => stepToEditPoint('previous')} onNext={() => stepToEditPoint('next')} />
+        {/* Right cluster: accessible playhead scrubber, edit-point navigation, snapping, and zoom */}
+        <div className="timeline-toolbar__cluster">
+          <PlayheadScrubber
+            playheadMs={editor.playheadMs}
+            durationMs={scrubberDurationMs}
+            disabled={editor.isBusy || project === null}
+            formatTime={formatDuration}
+            onSeek={editor.setPlayheadMs}
+          />
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <button
+          <EditorEditPointNavigation disabled={project === null || editor.isBusy} onPrevious={() => stepToEditPoint('previous')} onNext={() => stepToEditPoint('next')} />
+          <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => setSnappingEnabled((enabled) => !enabled)}
-            style={snappingEnabled ? ACTIVE_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
             aria-pressed={snappingEnabled}
             aria-label="Toggle snapping"
             title={snappingEnabled ? 'Snap to clip edges and playhead (hold Alt to bypass)' : 'Snapping off'}
           >
             {ICONS.magnet}
-          </button>
+          </Button>
           <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)' }} />
-          <button
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => zoomBy(1 / 1.4)}
-            style={TOOL_BUTTON_STYLE}
             aria-label="Zoom timeline out"
             title="Zoom out"
           >
             −
-          </button>
+          </Button>
           <input
             type="range"
             min="1"
@@ -610,25 +801,23 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
             aria-label="Timeline zoom level"
             title="Adjust timeline zoom level (Ctrl/Cmd + scroll on the tracks)"
           />
-          <button
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={() => zoomBy(1.4)}
-            style={TOOL_BUTTON_STYLE}
             aria-label="Zoom timeline in"
             title="Zoom in"
           >
             +
-          </button>
-          <button
+          </Button>
+          <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
             onClick={fitTimeline}
             disabled={project === null}
-            style={project === null ? DISABLED_TOOL_BUTTON_STYLE : TOOL_BUTTON_STYLE}
             aria-label="Fit the whole timeline"
             title="Fit the whole timeline"
           >
             {ICONS.fitTimeline}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -693,20 +882,14 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
               </strong>
 
               {/* Scale cell: same width and left edge as the track lanes; ticks and
-                  labels are real times chosen adaptively from the pixel density. */}
+                  labels are real times chosen adaptively from the pixel density.
+                  Pointer-only visual scrub surface — semantic slider semantics live on PlayheadScrubber. */}
               <div
                 ref={rulerScaleRef}
                 onPointerDown={onRulerPointerDown}
                 onPointerMove={onRulerPointerMove}
-                role="slider"
-                aria-label="Timeline playhead position"
-                aria-valuemin={0}
-                aria-valuemax={view.durationMs}
-                aria-valuenow={editor.playheadMs}
-                aria-valuetext={`Playhead at ${formatDuration(editor.playheadMs)}`}
-                tabIndex={-1}
                 style={{
-                  cursor: 'ew-resize',
+                  cursor: editor.isBusy ? 'not-allowed' : 'ew-resize',
                   position: 'relative',
                   minWidth: 0,
                   // Visible so the scrub dot can hang below the ruler and meet
@@ -813,10 +996,30 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
               }}
             />
 
+            {titles.length > 0 && (
+              <div className="timeline-track timeline-subtitle-track" style={{ gridTemplateColumns: TRACK_GRID_TEMPLATE }}>
+                <div className="timeline-track__label">{t('Text')}</div>
+                <div className="timeline-track__lane timeline-subtitle-track__lane">
+                  {titles.filter(title => title.timelineStartMs < view.durationMs).map(title => {
+                    const widthPercent = (Math.min(title.timelineEndMs, view.durationMs) - title.timelineStartMs) / view.durationMs * 100;
+                    return (
+                    <button key={title.id} type="button" className="timeline-subtitle-cue"
+                      title={`${formatDuration(title.timelineStartMs)} – ${formatDuration(title.timelineEndMs)} · ${title.text}`}
+                      onClick={() => editor.setPlayheadMs(title.timelineStartMs)}
+                      style={{
+                        insetInlineStart: `${title.timelineStartMs / view.durationMs * 100}%`,
+                        inlineSize: `max(${widthPercent / 2}%, calc(${widthPercent}% - 1px))`
+                      }}><span>{title.text}</span></button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {/* Tracks */}
             {project.timeline.tracks.map((track) => (
               <div
                 className="timeline-track"
+                data-testid={`timeline-track-${track.id}`}
                 key={track.id}
                 style={{
                   gridTemplateColumns: TRACK_GRID_TEMPLATE,
@@ -849,61 +1052,60 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                   {/* One row: the state toggles, then the lifecycle actions.
                       A third row overflowed the 42px audio track height. */}
                   <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
-                    <button
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title={mutedTracks[track.id] ? 'Unmute track' : 'Mute track'}
                       aria-label={mutedTracks[track.id] ? 'Unmute track' : 'Mute track'}
                       aria-pressed={Boolean(mutedTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setMutedTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(mutedTracks[track.id]), 'danger')}
+                      data-tone="danger"
                     >
                       {mutedTracks[track.id] ? ICONS.volumeOff : ICONS.volumeOn}
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Solo track"
                       aria-label="Solo track"
                       aria-pressed={Boolean(soloTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setSoloTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(soloTracks[track.id]), 'warning')}
+                      data-tone="warning"
                     >
                       {ICONS.headphones}
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
                       aria-label={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
                       aria-pressed={Boolean(lockedTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setLockedTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
-                      style={trackToggleStyle(Boolean(lockedTracks[track.id]), 'primary')}
                     >
                       {lockedTracks[track.id] ? ICONS.lock : ICONS.unlock}
-                    </button>
+                    </Button>
 
                     {/* Separated because these change the document, not just
                         the view. Insert position is layer order: above means
                         over this track in the composite. */}
                     <span aria-hidden="true" style={{ width: '1px', height: '12px', margin: '0 2px', background: 'var(--line-subtle)' }} />
 
-                    <button
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Add a track above (higher video layer)"
                       aria-label={`Add a track above ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'above'); }}
-                      style={INSERT_TRACK_BUTTON_STYLE}
+                      data-insert
                     >
                       +↑
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Add a track below (lower video layer)"
                       aria-label={`Add a track below ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'below'); }}
-                      style={INSERT_TRACK_BUTTON_STYLE}
+                      data-insert
                     >
                       +↓
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Rename track"
                       aria-label={`Rename ${track.name}`}
@@ -912,25 +1114,32 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                         const next = window.prompt('Track name', track.name);
                         if (next !== null) editor.renameTimelineTrack(track.id, next);
                       }}
-                      style={TRACK_TOGGLE_STYLE}
                     >
                       ✎
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
                       title="Remove track"
                       aria-label={`Remove ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.removeTimelineTrack(track.id); }}
-                      style={trackToggleStyle(false, 'danger')}
                     >
                       ✕
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
                 {/* Track Lane */}
                 <div
                   className="timeline-track__lane"
+                  data-testid={`timeline-lane-${track.id}`}
+                  data-track-id={track.id}
+                  ref={(element) => {
+                    if (element === null) {
+                      laneElementsRef.current.delete(track.id);
+                    } else {
+                      laneElementsRef.current.set(track.id, element);
+                    }
+                  }}
                   onDragOver={(event) => {
                     if (lockedTracks[track.id]) return;
                     event.preventDefault();
@@ -938,7 +1147,13 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                   }}
                   onDragLeave={() => setDragOverTrackId((current) => (current === track.id ? null : current))}
                   onDrop={(event) => !lockedTracks[track.id] && onLaneDrop(event, track.id)}
-                  onPointerDown={(event) => activeTool !== 'hand' && !lockedTracks[track.id] && scrubLane(event)}
+                  onPointerDown={(event) => {
+                    if (activeTool !== 'hand' && !lockedTracks[track.id]) {
+                      event.currentTarget.focus({ preventScroll: true });
+                      scrubLane(event);
+                    }
+                  }}
+                  tabIndex={-1}
                   role="application"
                   aria-label={`${track.name} lane. Drop assets or clips here.`}
                   style={{
@@ -948,20 +1163,31 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                     outlineOffset: dragOverTrackId === track.id ? '-1.5px' : undefined,
                     background: dragOverTrackId === track.id ? 'color-mix(in srgb, var(--primary) 7%, var(--surface-inset))' : undefined,
                     backgroundImage: lockedTracks[track.id]
-                      ? 'repeating-linear-gradient(45deg, rgba(0,0,0,0.08) 0px, rgba(0,0,0,0.08) 6px, transparent 6px, transparent 12px)'
+                      ? 'repeating-linear-gradient(45deg, var(--os-ui-pattern-line) 0px, var(--os-ui-pattern-line) 6px, transparent 6px, transparent 12px)'
                       : undefined,
                     cursor: lockedTracks[track.id] ? 'not-allowed' : activeTool === 'razor' ? 'crosshair' : 'default',
                     position: 'relative'
                   }}
                 >
                   {/* Track Clips */}
-                  {(view.blocksByTrackId[track.id] ?? []).map((block) => (
+                  {(view.blocksByTrackId[track.id] ?? []).map((block) => {
+                    const isPointerDraggingClip = dragPreview?.kind === 'clip' && dragPreview.clipId === block.clip.id;
+                    const renderedLeftPercent = isPointerDraggingClip
+                      ? Math.max(0, (dragPreview.previewStartMs / Math.max(1, view.durationMs)) * 100)
+                      : block.leftPercent;
+                    return (
                     <button
                       className={`timeline-clip timeline-clip--${block.kind}${editor.selectedClipIds.includes(block.clip.id) || editor.selectedClipId === block.clip.id ? ' timeline-clip--selected' : ''}`}
-                      draggable={!lockedTracks[track.id] && activeTool === 'select'}
+                      data-testid={`timeline-clip-${block.clip.id}`}
+                      data-clip-id={block.clip.id}
+                      data-timeline-start-ms={block.clip.timelineStartMs}
                       key={block.clip.id}
                       type="button"
                       onClick={(event) => {
+                        if (suppressNextClickClipIdRef.current === block.clip.id) {
+                          suppressNextClickClipIdRef.current = null;
+                          return;
+                        }
                         if (lockedTracks[track.id]) return;
                         if (activeTool === 'razor') {
                           razorSplitClip(event, block.clip.id);
@@ -970,21 +1196,38 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                         editor.setSelectedClipId(block.clip.id);
                         editor.setPlayheadMs(playheadForClipSelection(block.clip, editor.playheadMs));
                       }}
-                      onDragStart={(event) => {
-                        if (lockedTracks[track.id] || activeTool !== 'select') return;
-                        writeTimelineDrag(event, {
-                          kind: 'clip',
-                          clipId: block.clip.id,
-                          offsetMs: clientXToTimelineMs({
-                            clientX: event.clientX,
-                            laneLeft: event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0,
-                            laneWidth: event.currentTarget.parentElement?.getBoundingClientRect().width ?? 1,
-                            durationMs: view.durationMs,
-                            snapMs: 1
-                          }) - block.clip.timelineStartMs
+                      onPointerDown={(event) => {
+                        if (event.button !== 0 || lockedTracks[track.id] || activeTool !== 'select') return;
+                        event.stopPropagation();
+                        const laneRect = event.currentTarget.parentElement?.getBoundingClientRect();
+                        if (laneRect === undefined || laneRect.width <= 0) return;
+                        const pointerMs = clientXToTimelineMs({
+                          clientX: event.clientX,
+                          laneLeft: laneRect.left,
+                          laneWidth: laneRect.width,
+                          durationMs: view.durationMs,
+                          snapMs: 1
                         });
+                        startPointerDrag({
+                          kind: 'clip',
+                          pointerId: event.pointerId,
+                          clipId: block.clip.id,
+                          sourceTrackId: track.id,
+                          startClientX: event.clientX,
+                          startClientY: event.clientY,
+                          offsetMs: pointerMs - block.clip.timelineStartMs,
+                          originalStartMs: block.clip.timelineStartMs,
+                          moved: false
+                        }, event.currentTarget);
                       }}
-                      style={{ left: `${block.leftPercent}%`, width: `${Math.max(block.widthPercent, 2)}%`, cursor: activeTool === 'razor' ? 'crosshair' : undefined }}
+                      style={{
+                        left: `${renderedLeftPercent}%`,
+                        width: `${Math.max(block.widthPercent, 2)}%`,
+                        cursor: activeTool === 'razor' ? 'crosshair' : isPointerDraggingClip ? 'grabbing' : undefined,
+                        opacity: isPointerDraggingClip ? 0.82 : undefined,
+                        outline: isPointerDraggingClip ? '1.5px solid var(--ring)' : undefined,
+                        zIndex: isPointerDraggingClip ? 5 : undefined
+                      }}
                       title={`${block.assetName} starts at ${formatDuration(block.clip.timelineStartMs)}`}
                       aria-label={`${block.assetName}, ${block.kind} clip from ${formatDuration(block.clip.timelineStartMs)} for ${formatDuration(clipDurationMs(block.clip))}`}
                     >
@@ -1012,12 +1255,49 @@ export function TimelineCanvas({ editor, id }: TimelineCanvasProps): ReactElemen
                           widthPercent={block.widthPercent}
                         />
                       )}
-                      <span className="timeline-clip__handle timeline-clip__handle--left" draggable={!lockedTracks[track.id] && activeTool === 'select'} onDragStart={(event) => writeTimelineDrag(event, { kind: 'trim', clipId: block.clip.id, edge: 'left' })} aria-hidden="true" />
+                      <span
+                        className="timeline-clip__handle timeline-clip__handle--left"
+                        data-testid={`timeline-clip-${block.clip.id}-trim-left`}
+                        onPointerDown={(event) => {
+                          if (event.button !== 0 || lockedTracks[track.id] || activeTool !== 'select') return;
+                          event.stopPropagation();
+                          startPointerDrag({
+                            kind: 'trim',
+                            pointerId: event.pointerId,
+                            clipId: block.clip.id,
+                            trackId: track.id,
+                            edge: 'left',
+                            startClientX: event.clientX,
+                            startClientY: event.clientY,
+                            moved: false
+                          }, event.currentTarget);
+                        }}
+                        aria-hidden="true"
+                      />
                       <strong>{block.assetName}</strong>
                       <small>{formatDuration(clipDurationMs(block.clip))}</small>
-                      <span className="timeline-clip__handle timeline-clip__handle--right" draggable={!lockedTracks[track.id] && activeTool === 'select'} onDragStart={(event) => writeTimelineDrag(event, { kind: 'trim', clipId: block.clip.id, edge: 'right' })} aria-hidden="true" />
+                      <span
+                        className="timeline-clip__handle timeline-clip__handle--right"
+                        data-testid={`timeline-clip-${block.clip.id}-trim-right`}
+                        onPointerDown={(event) => {
+                          if (event.button !== 0 || lockedTracks[track.id] || activeTool !== 'select') return;
+                          event.stopPropagation();
+                          startPointerDrag({
+                            kind: 'trim',
+                            pointerId: event.pointerId,
+                            clipId: block.clip.id,
+                            trackId: track.id,
+                            edge: 'right',
+                            startClientX: event.clientX,
+                            startClientY: event.clientY,
+                            moved: false
+                          }, event.currentTarget);
+                        }}
+                        aria-hidden="true"
+                      />
                     </button>
-                  ))}
+                    );
+                  })}
 
             {/* Takes the remaining height so the timeline fills its panel.
                 Clicking it clears the selection, like empty space in any NLE. */}

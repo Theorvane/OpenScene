@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { act, createElement, type ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { AgentChatToolActivity } from '../src/shared/agentChat';
+const draftModule = '../src/renderer/src/agentChatDraft.ts';
+const { readChatDraft } = await import(draftModule);
+
+const fixture = vi.hoisted(() => ({
+  send: vi.fn(), setInput: vi.fn(), input: undefined as string | undefined,
+  busy: false, activity: null as AgentChatToolActivity | null
+}));
+vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({
+  selectedModel: { label: 'Fixture', providerLabel: 'Fixture' }, isLocalModel: true, modelReady: true,
+  input: fixture.input ?? '조합 중인 한국어', setInput: fixture.setInput, messages: [], pendingApproval: null,
+  status: fixture.busy ? 'thinking' : 'idle', isBusy: fixture.busy,
+  activity: fixture.activity,
+  interactionMode: 'project-tools', activeProject: null, sendMessage: fixture.send,
+  changeInteractionMode: vi.fn(), respondToApproval: vi.fn(), resetConversation: vi.fn(), compactConversation: vi.fn()
+}) }));
+vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => null }));
+vi.mock('../src/renderer/src/AgentChatSessionPicker', () => ({ AgentChatSessionPicker: () => null }));
+vi.mock('../src/renderer/src/cua/useCuaOverlay', () => ({ useCuaOverlay: () => null }));
+
+let cleanup: (() => void) | undefined;
+beforeAll(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  (globalThis as unknown as { HTMLElement: { prototype: { scrollIntoView: () => void } } }).HTMLElement.prototype.scrollIntoView = () => {};
+});
+afterEach(() => {
+  act(() => cleanup?.());
+  cleanup = undefined;
+  fixture.send.mockClear();
+  fixture.setInput.mockClear();
+  fixture.input = undefined;
+  fixture.busy = false;
+  fixture.activity = null;
+  vi.unstubAllGlobals();
+});
+
+describe('actual AgentChatPanel composer IME boundary', () => {
+  it('ignores composing Enter, key229 and Process; keeps Shift+Enter and ordinary Enter behavior', async () => {
+    const path = '../src/renderer/src/AgentChatPanel.tsx';
+    const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+    const doc = (globalThis as unknown as { document: { createElement: (tag: string) => Element; body: { appendChild: (node: Element) => void } } }).document;
+    const container = doc.createElement('div'); doc.body.appendChild(container);
+    const root = createRoot(container); cleanup = () => { root.unmount(); container.remove(); };
+    await act(async () => root.render(createElement(AgentChatPanel, { width: 360, onCollapse: vi.fn() })));
+    const textarea = container.querySelector('[aria-label="Edit Agent prompt"]')!;
+    const EventCtor = (globalThis as unknown as { KeyboardEvent: new (name: string, options: object) => Event }).KeyboardEvent;
+    for (const options of [{ key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 }, { key: 'Process' }, { key: 'Enter', shiftKey: true }]) {
+      const event = new EventCtor('keydown', { bubbles: true, cancelable: true, ...options });
+      act(() => { textarea.dispatchEvent(event); });
+      expect(fixture.send).not.toHaveBeenCalled(); expect(event.defaultPrevented).toBe(false);
+    }
+    const enter = new EventCtor('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => { textarea.dispatchEvent(enter); });
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith('조합 중인 한국어'); expect(enter.defaultPrevented).toBe(true);
+  });
+});
+
+it('shows the matching installed skill and inserts it into the existing draft without sending', async () => {
+  fixture.input = 'Please /auto for this video';
+  vi.stubGlobal('videoTool', { agentExtensions: vi.fn(async () => ({ ok: true, value: [
+    { id: 'autoclip', kind: 'skill', builtIn: true, name: 'AutoClip' },
+    { id: 'ffmpeg-skill', kind: 'skill', builtIn: true, name: 'FFmpeg Skill' }
+  ] })) });
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  cleanup = () => { root.unmount(); container.remove(); };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  const textarea = container.querySelector('textarea')!;
+  await act(async () => {
+    textarea.setSelectionRange('Please /auto'.length, 'Please /auto'.length);
+    textarea.focus();
+  });
+  const list = document.querySelector('[role="listbox"]');
+  expect(list?.querySelectorAll('[role="option"]')).toHaveLength(1);
+  expect(list?.textContent).toContain('/autoclip');
+  act(() => { textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  const tagged = fixture.setInput.mock.calls.at(-1)?.[0];
+  expect(readChatDraft(tagged)).toMatchObject({ text: 'Please for this video', tags: [{ label: '/autoclip', prompt: expect.stringContaining('AutoClip') }] });
+  expect(fixture.send).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  fixture.input = tagged;
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  expect(container.querySelector('.agent-chat-draft-tag')?.textContent).toContain('/autoclip');
+  expect(textarea.value).toBe('Please for this video');
+  act(() => { textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  expect(fixture.send).toHaveBeenCalledWith(expect.stringMatching(/AutoClip.*\nPlease for this video$/));
+});
+
+it('filters project files from an @ mention and inserts the selected asset reference', async () => {
+  fixture.input = 'Review @take.mp please';
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  cleanup = () => { root.unmount(); container.remove(); };
+  await act(async () => root.render(createElement(AgentChatPanel, { projectAssets: [
+    { id: 'video-fixture', displayName: 'Take.mp4', kind: 'video' },
+    { id: 'audio-fixture', displayName: 'Music.wav', kind: 'audio' }
+  ] })));
+  const textarea = container.querySelector('textarea')!;
+  await act(async () => {
+    textarea.setSelectionRange('Review @take.mp'.length, 'Review @take.mp'.length);
+    textarea.focus();
+  });
+  const options = document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]');
+  expect(options).toHaveLength(1);
+  expect(options[0]?.textContent).toContain('Take.mp4');
+  act(() => options[0]?.click());
+  const tagged = fixture.setInput.mock.calls.at(-1)?.[0];
+  expect(readChatDraft(tagged)).toMatchObject({ text: 'Review please', tags: [{ label: '@Take.mp4', prompt: expect.stringContaining('video-fixture') }] });
+  expect(fixture.send).not.toHaveBeenCalled();
+});
+
+it('skips general loading and keeps measured tool progress', async () => {
+  fixture.busy = true;
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  cleanup = () => { root.unmount(); host.remove(); };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  expect(host.querySelector('progress')).toBeNull();
+
+  fixture.activity = { toolName: 'getProjectTimeline' };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  expect(host.querySelector('.agent-chat-work__running')?.textContent).toContain('getProjectTimeline');
+  expect(host.querySelector('progress')).toBeNull();
+
+  fixture.activity = { toolName: 'exportSpeechSubtitles', stage: 'transcribing', percent: 35 };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  expect(host.querySelector('progress')?.value).toBe(35);
+});

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { tool } from '@langchain/core/tools';
 import { AIMessage } from '@langchain/core/messages';
-import { buildAgentChatGraph, type AgentChatModelFactory } from '../src/main/agentChatGraph';
+import {
+  buildAgentChatGraph,
+  EXISTING_FOOTAGE_EDIT_POLICY,
+  type AgentChatModelFactory
+} from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 
 const READ_ONLY_TOOL_NAME = 'getJobStatus';
@@ -61,6 +65,100 @@ function buildFailingSession(firstReply: AIMessage, failure: Error): AgentChatSe
 }
 
 describe('agent chat graph', () => {
+  it('passes a failed tool result to the model and ends the turn even if the model requests another tool', async () => {
+    const name = 'runFixtureSkill';
+    let runs = 0;
+    const broken = tool(async () => {
+      runs++;
+      return JSON.stringify({ ok: false, error: { message: 'The timeline has no audible tracks.' } });
+    }, { name, description: 'Run a fixture skill', schema: z.object({}) });
+    const toolCall = { id: 'first', name, args: {} };
+    let calls = 0;
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: [broken],
+      mutatingToolNames: new Set(),
+      createModel: () => ({
+        invoke: async messages => {
+          if (++calls === 1) return new AIMessage({ content: '', tool_calls: [toolCall] });
+          expect(messages.some(message => String(message.content).includes('no audible tracks'))).toBe(true);
+          return new AIMessage({ content: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.', tool_calls: [{ ...toolCall, id: 'retry' }] });
+        }
+      })
+    }));
+    const result = await session.sendMessage({ conversationId: 'failed-skill', text: '쇼츠 만들어줘', modelId: 'qwen2.5-coder' });
+    expect(result).toMatchObject({ status: 'idle', messages: expect.arrayContaining([
+      expect.objectContaining({ text: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.' })
+    ]) });
+    expect(runs).toBe(1);
+  });
+
+  it('auto-approves local edits only for the active project and keeps export gated', async () => {
+    const editName = 'trimTimelineClip';
+    const edit = tool(async () => 'Edited', {
+      name: editName, description: 'Trim the timeline', schema: z.object({ projectId: z.string() })
+    });
+    const activeProject = { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 };
+    const run = (conversationId: string, name: string, projectId: string) => new AgentChatSessionManager(buildAgentChatGraph({
+      tools: [...fakeTools, edit],
+      mutatingToolNames: new Set([editName, MUTATING_TOOL_NAME]),
+      createModel: scriptedModel([
+        new AIMessage({ content: '', tool_calls: [{ id: 'call', name, args: { projectId } }] }),
+        new AIMessage('Finished.')
+      ])
+    })).sendMessage({ conversationId, text: 'Do the requested action', modelId: 'qwen2.5-coder', approvalMode: 'auto-edit', activeProject });
+    expect(await run('local-edit', editName, 'current')).toMatchObject({ status: 'idle',
+      messages: expect.arrayContaining([expect.objectContaining({ toolName: editName, text: 'Edited' })])
+    });
+    expect(await run('other-project', editName, 'other')).toMatchObject({ status: 'awaiting-approval' });
+    expect(await run('export', MUTATING_TOOL_NAME, 'current')).toMatchObject({ status: 'awaiting-approval' });
+  });
+
+  it('delivers partial text and tool results while the same turn is still running', async () => {
+    let release!: () => void;
+    let reportToolResult!: () => void;
+    const finish = new Promise<void>(resolve => { release = resolve; });
+    const sawToolResult = new Promise<void>(resolve => { reportToolResult = resolve; });
+    let call = 0;
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: fakeTools,
+      mutatingToolNames: MUTATING_TOOL_NAMES,
+      createModel: () => ({
+        invoke: async (_messages, options) => {
+          if (++call === 1) {
+            options?.onText?.('Checking');
+            return new AIMessage({
+              content: 'Checking the project.',
+              tool_calls: [{ id: 'read-1', name: READ_ONLY_TOOL_NAME, args: { jobId: 'job-1' } }]
+            });
+          }
+          options?.onText?.('The result');
+          await finish;
+          return new AIMessage('The result is ready.');
+        }
+      })
+    }));
+    const chunks: string[][] = [];
+    const runningTools: string[] = [];
+    const turn = session.sendMessage({ conversationId: 'stream-1', text: 'Check status', modelId: 'qwen2.5-coder' }, progress => {
+      chunks.push(progress.messages.map(message => message.toolName ?? message.text));
+      if (progress.activity) runningTools.push(progress.activity.toolName);
+      if (progress.messages.at(-1)?.text === 'The result') reportToolResult();
+    });
+    try {
+      await Promise.race([sawToolResult, turn]);
+      expect(chunks).toContainEqual(['Check status', 'Checking']);
+      expect(runningTools).toEqual([READ_ONLY_TOOL_NAME]);
+      expect(chunks).toContainEqual(['Check status', 'Checking the project.', READ_ONLY_TOOL_NAME]);
+      expect(chunks.at(-1)).toEqual(['Check status', 'Checking the project.', READ_ONLY_TOOL_NAME, 'The result']);
+    } finally {
+      release();
+    }
+    const finished = await turn;
+    expect(finished.messages.at(-1)?.text).toBe('The result is ready.');
+    expect(finished.messages.find(message => message.toolName === READ_ONLY_TOOL_NAME)?.durationMs).toEqual(expect.any(Number));
+  });
+
+
   it('keeps the conversation visible when a turn fails instead of blanking it', async () => {
     const session = buildFailingSession(new AIMessage('Sure thing.'), new Error('400 status code (no body)'));
     await session.sendMessage({ conversationId: 'c-fail', text: 'hi', modelId: 'qwen2.5-coder' });
@@ -307,7 +405,7 @@ describe('agent chat graph', () => {
     expect(seenSystemPrompts[0]).not.toContain('active project scope');
   });
 
-  it('turns watchProjectVideo frame output into a summary tool message plus a multimodal image message, never base64 text', async () => {
+  it('delivers timestamped video frames to the model even when speech inspection returns no cues', async () => {
     const jpegBase64 = 'ZmFrZS1qcGVnLWJ5dGVz';
     const watchTool = tool(
       async () =>
@@ -329,7 +427,11 @@ describe('agent chat graph', () => {
 
     const seenMessageContents: unknown[][] = [];
     const bundle = buildAgentChatGraph({
-      tools: [watchTool],
+      tools: [watchTool, tool(async () => JSON.stringify({ success: true, cues: [] }), {
+        name: 'transcribeProjectVideoRange',
+        description: 'Inspect speech in a source range.',
+        schema: z.object({})
+      })],
       mutatingToolNames: new Set(),
       createModel: (() => {
         let call = 0;
@@ -338,7 +440,10 @@ describe('agent chat graph', () => {
             seenMessageContents.push(messages.map((message) => message.content as unknown));
             call += 1;
             return call === 1
-              ? new AIMessage({ content: '', tool_calls: [{ id: 'call-w', name: 'watchProjectVideo', args: { projectId: 'p', assetId: 'a' } }] })
+              ? new AIMessage({ content: '', tool_calls: [
+                { id: 'call-w', name: 'watchProjectVideo', args: { projectId: 'p', assetId: 'a' } },
+                { id: 'call-speech', name: 'transcribeProjectVideoRange', args: {} }
+              ] })
               : new AIMessage('The clip opens on a city skyline.');
           }
         });
@@ -346,7 +451,7 @@ describe('agent chat graph', () => {
     });
     const session = new AgentChatSessionManager(bundle);
 
-    const result = await session.sendMessage({ conversationId: 'cw', text: 'what is in take.mp4?', modelId: 'qwen2.5-coder' });
+    const result = await session.sendMessage({ conversationId: 'cw', text: 'what is in take.mp4?', modelId: 'openai/gpt-4o-mini' });
 
     // The transcript shown to the user never contains raw base64 frames.
     expect(JSON.stringify(result.messages)).not.toContain(jpegBase64);
@@ -356,10 +461,13 @@ describe('agent chat graph', () => {
 
     // The model's second invocation sees the frames as image_url content blocks.
     const secondInvocation = seenMessageContents[1]!;
+    const speechIndex = secondInvocation.findIndex((content) => typeof content === 'string' && content.includes('"cues":[]'));
     const multimodal = secondInvocation.find(
       (content) => Array.isArray(content) && content.some((part) => (part as { type?: string }).type === 'image_url')
     ) as readonly { type: string; image_url?: { url: string } }[] | undefined;
     expect(multimodal).toBeDefined();
+    expect(speechIndex).toBeGreaterThan(-1);
+    expect(secondInvocation.indexOf(multimodal)).toBeGreaterThan(speechIndex);
     const imageParts = multimodal!.filter((part) => part.type === 'image_url');
     expect(imageParts).toHaveLength(2);
     expect(imageParts[0]!.image_url?.url).toBe(`data:image/jpeg;base64,${jpegBase64}`);

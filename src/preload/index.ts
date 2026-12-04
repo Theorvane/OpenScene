@@ -1,11 +1,30 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { REA_GENERATION_CHANNELS, type ReaGenerationApi } from '../shared/reaGenerationApi';
 
-import { IPC_CHANNELS } from '../shared/ipc';
-import type { GenerationSpendView } from '../shared/generationSpend';
-import type { UpdaterState } from '../shared/updater';
+import type {
+  AgentChatApprovalInput,
+  AgentChatCancelInput,
+  AgentChatCompactInput,
+  AgentChatHistoryEntry,
+  AgentChatHistoryGetInput,
+  AgentChatResetInput,
+  AgentChatSendInput,
+  LocalChatRuntime,
+  LocalChatRuntimeAction,
+  LocalChatRuntimeStatus,
+  LocalChatModel,
+  LocalChatModelRuntime,
+  AgentChatStoredConversation,
+  AgentChatProgress,
+  AgentChatTurnState
+} from '../shared/agentChat';
+import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
 import type { ExportJobActionInput, LocalExportJob, LocalFfmpegRuntimeStatus, StartExportJobInput } from '../shared/exportTypes';
-import type { ImageGenerationJob, ImageGenerationRequest, ReferenceImageSelection, TextToSpeechJob, TextToSpeechRequest, VideoGenerationJob, VideoGenerationRequest } from '../shared/providerSeams';
-import type { VoiceChoice } from '../shared/voiceCatalog';
+import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agentExtensions';
+import { IPC_CHANNELS } from '../shared/ipc';
+import { JEV_CREDENTIAL_CHANNELS, type JevCredentialApi } from '../shared/jevCredentials';
+import { JEV_CONFIG_CHANNELS, type JevConfigApi } from '../shared/jevConfig';
 import type {
   AbortRecordingInput,
   ApiResponse,
@@ -22,12 +41,17 @@ import type {
   SourceAvailabilityInput,
   StartRecordingInput
 } from '../shared/models';
+import type { ChatGptOAuthStatus, OpenAiAuthMode } from '../shared/openAiAuth';
+import type { TimelineMenuCommandId, TimelineMenuState } from '../shared/timelineMenuCommands';
+import { parseTimelineMenuCommandId } from '../shared/timelineMenuCommands';
+import type { WindowMenuAction } from '../shared/windowMenuActions';
+import type { TitleFontData, TitleFontRequest } from '../shared/titleTypography';
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  DeleteProjectInput,
   DetachVideoAudioInput,
   DetachVideoAudioResult,
-  DeleteProjectInput,
   GetAssetPlaybackUrlInput,
   ImportProjectAssetsInput,
   ImportRecordingResultAssetInput,
@@ -39,25 +63,9 @@ import type {
   SaveTimelineInput,
   UpdateAssetMetadataInput
 } from '../shared/timelineTypes';
-import { parseTimelineMenuCommandId } from '../shared/timelineMenuCommands';
-import type { TimelineMenuCommandId, TimelineMenuState } from '../shared/timelineMenuCommands';
-import type {
-  AgentChatApprovalInput,
-  AgentChatCompactInput,
-  AgentChatHistoryEntry,
-  AgentChatHistoryGetInput,
-  AgentChatResetInput,
-  AgentChatSendInput,
-  AgentChatStoredConversation,
-  AgentChatTurnState
-} from '../shared/agentChat';
-import type { ChatGptOAuthStatus, OpenAiAuthMode } from '../shared/openAiAuth';
-import type { BrowserSessionProviderId, BrowserSessionStatus } from '../shared/browserSession';
-import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
-import type { WriterDraft, WriterGenerationInput } from '../shared/writerWorkflow';
-import type { ComfyUiMotionWorkerStatus } from '../shared/comfyUiMotion';
 import type { StartTranscriptionInput, TranscriptionJob, WhisperCppRuntimeStatus } from '../shared/transcription';
-import type { ExtractContinuationFrameResult, ProjectAssetReferenceInput } from '../shared/continuityFrame';
+import type { ShortsStartInput, ShortsJobInput, ShortsListInput, ShortsMaterializeInput, ShortsExportInput, ShortsJob } from '../shared/shortsTypes';
+import type { UpdaterState } from '../shared/updater';
 
 type ImportProjectAssetsResult = {
   readonly assets: readonly MediaAsset[];
@@ -67,7 +75,22 @@ type AssetPlaybackUrl = {
   readonly url: string;
 };
 
-export interface VideoToolApi {
+export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerationApi {
+  discoverOllama(input: { readonly baseUrl: string }): Promise<ApiResponse<import('../shared/ollamaModels').OllamaDiscovery>>;
+  reaAnalysisRuntime(): Promise<ApiResponse<ReaAnalysisRuntime>>;
+  reaAnalysisStart(input: ReaAnalysisInput): Promise<ApiResponse<ReaAnalysisJob>>;
+  reaAnalysisGet(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
+  reaAnalysisCancel(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
+  reaAnalysisPrepareImport(input: ReaPrepareImportInput): Promise<ApiResponse<readonly unknown[]>>;
+  shortsStart(input: ShortsStartInput): Promise<ApiResponse<ShortsJob>>;
+  shortsGet(input: ShortsJobInput): Promise<ApiResponse<ShortsJob>>;
+  shortsList(input: ShortsListInput): Promise<ApiResponse<readonly ShortsJob[]>>;
+  shortsCancel(input: ShortsJobInput): Promise<ApiResponse<{ accepted: boolean }>>;
+  shortsMaterialize(input: ShortsMaterializeInput): Promise<ApiResponse<ShortsJob>>;
+  shortsExport(input: ShortsExportInput): Promise<ApiResponse<ShortsJob>>;
+  getTitleFontData(request: TitleFontRequest): Promise<ApiResponse<TitleFontData>>;
+  performWindowMenuAction(action: WindowMenuAction): void;
+  setWindowCaptionTheme(mode: 'light' | 'dark'): void;
   onTimelineMenuCommand(listener: (commandId: TimelineMenuCommandId) => void): () => void;
   onProjectTimelineChanged(listener: (projectId: string) => void): () => void;
   updateTimelineMenuState(state: TimelineMenuState): void;
@@ -84,38 +107,40 @@ export interface VideoToolApi {
   revealResult(input: ResultActionInput): Promise<ApiResponse<{ revealed: boolean }>>;
   listProjects(): Promise<ApiResponse<readonly LocalProjectSummary[]>>;
   createProject(input: CreateProjectInput): Promise<ApiResponse<CreateProjectResult>>;
+  createEditVersion(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProject(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProjectFolder(input?: { readonly projectType: import('../shared/projectTypes').ProjectType }): Promise<ApiResponse<OpenProjectFolderResult>>;
-  createEditingCopy(input: { readonly projectId: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   deleteProject(input: DeleteProjectInput): Promise<ApiResponse<{ readonly deleted: boolean }>>;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   importRecordingResultAsset(input: ImportRecordingResultAssetInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
-  importAiResultAsset(input: { projectId: string; jobId: string }): Promise<ApiResponse<ImportProjectAssetsResult>>;
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
+  removeProjectAsset(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<LocalProjectSnapshot>>;
+  listProjectSubtitles(projectId: string): Promise<ApiResponse<readonly { id: string; name: string }[]>>;
+  revealProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<true>>;
+  importProjectSubtitle(projectId: string): Promise<ApiResponse<boolean>>;
+  readProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<readonly import('../shared/narrationPlan').SubtitleCue[]>>;
+  removeProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<true>>;
+  onProjectSubtitlesChanged(listener: (projectId: string) => void): () => void;
   saveTimeline(input: SaveTimelineInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   saveAiProjectDocument(input: SaveAiProjectDocumentInput): Promise<ApiResponse<LocalProjectSnapshot>>;
+  installLocalRuntime(runtime: 'ffmpeg' | 'whisper'): Promise<ApiResponse<true>>;
+  openGoogleFlowChrome(): Promise<ApiResponse<true>>;
   getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>>;
   startExportJob(input: StartExportJobInput): Promise<ApiResponse<LocalExportJob>>;
   getExportJob(input: ExportJobActionInput): Promise<ApiResponse<LocalExportJob>>;
   cancelExportJob(input: ExportJobActionInput): Promise<ApiResponse<{ readonly cancelled: boolean }>>;
   openExportResult(input: ExportJobActionInput): Promise<ApiResponse<{ readonly opened: boolean }>>;
   revealExportResult(input: ExportJobActionInput): Promise<ApiResponse<{ readonly revealed: boolean }>>;
-  aiGenerateVideo(request: VideoGenerationRequest): Promise<ApiResponse<VideoGenerationJob>>;
-  aiGetComfyUiMotionStatus(): Promise<ApiResponse<ComfyUiMotionWorkerStatus>>;
-  aiSelectReferenceImage(): Promise<ApiResponse<ReferenceImageSelection | null>>;
-  aiExtractContinuationFrame(input: ProjectAssetReferenceInput): Promise<ApiResponse<ExtractContinuationFrameResult>>;
-  aiGetProjectImageReference(input: ProjectAssetReferenceInput): Promise<ApiResponse<ReferenceImageSelection>>;
-  aiGetVideoJob(jobId: string): Promise<ApiResponse<VideoGenerationJob>>;
-  aiGenerateSpeech(request: TextToSpeechRequest): Promise<ApiResponse<TextToSpeechJob>>;
-  aiListSpeechVoices(modelId: string): Promise<ApiResponse<readonly VoiceChoice[]>>;
-  aiGetSpeechJob(jobId: string): Promise<ApiResponse<TextToSpeechJob>>;
   getTranscriptionRuntimeStatus(): Promise<ApiResponse<WhisperCppRuntimeStatus>>;
   startTranscription(input: StartTranscriptionInput): Promise<ApiResponse<TranscriptionJob>>;
   getTranscriptionJob(jobId: string): Promise<ApiResponse<TranscriptionJob>>;
   cancelTranscriptionJob(jobId: string): Promise<ApiResponse<{ readonly cancelled: boolean }>>;
+  providerAccounts(provider: string, action: import('../shared/providerAccounts').ProviderAccountAction): Promise<ApiResponse<readonly import('../shared/providerAccounts').ProviderAccount[]>>;
+  providerModels(provider: string): Promise<ApiResponse<readonly import('../shared/aiDomainModels').AiDomainModelConfig[]>>;
+  getProviderUsage(): Promise<ApiResponse<import('../shared/providerUsage').ProviderUsageSnapshot>>;
   getProviderCredentialStatus(): Promise<ApiResponse<Record<string, boolean>>>;
   setProviderCredential(provider: string, apiKey: string): Promise<ApiResponse<{ readonly updated: boolean }>>;
   getChatGptOAuthStatus(): Promise<ApiResponse<ChatGptOAuthStatus>>;
@@ -123,9 +148,6 @@ export interface VideoToolApi {
   cancelChatGptOAuth(): Promise<ApiResponse<ChatGptOAuthStatus>>;
   logoutChatGptOAuth(): Promise<ApiResponse<ChatGptOAuthStatus>>;
   openChatGptDeviceAuthorizationPage(): Promise<ApiResponse<{ readonly opened: boolean }>>;
-  getBrowserSessionStatuses(): Promise<ApiResponse<readonly BrowserSessionStatus[]>>;
-  startBrowserSession(providerId: BrowserSessionProviderId): Promise<ApiResponse<BrowserSessionStatus>>;
-  clearBrowserSession(providerId: BrowserSessionProviderId): Promise<ApiResponse<BrowserSessionStatus>>;
   executeLlmPrompt(request: {
     modelId: string;
     prompt: string;
@@ -133,24 +155,20 @@ export interface VideoToolApi {
     ollamaBaseUrl?: string;
     openAiAuthMode?: OpenAiAuthMode;
   }): Promise<ApiResponse<{ ok: boolean; modelId: string; providerId: string; completion?: string; error?: string }>>;
-  generateWriterDraft(input: WriterGenerationInput): Promise<ApiResponse<WriterDraft>>;
   mcpGetTools(): Promise<ApiResponse<unknown>>;
   mcpExecuteTool(toolName: string, params: unknown): Promise<ApiResponse<unknown>>;
+  agentExtensions(action: AgentExtensionAction): Promise<ApiResponse<readonly AgentExtensionSummary[]>>;
+  onAgentChatProgress(listener: (progress: AgentChatProgress) => void): () => void;
   agentChatSend(input: AgentChatSendInput): Promise<ApiResponse<AgentChatTurnState>>;
+  localChatRuntime(runtime: LocalChatRuntime, action: LocalChatRuntimeAction): Promise<ApiResponse<LocalChatRuntimeStatus>>;
+  localChatModels(runtime: LocalChatModelRuntime): Promise<ApiResponse<readonly LocalChatModel[]>>;
+  agentChatCancel(input: AgentChatCancelInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatApprove(input: AgentChatApprovalInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatReset(input: AgentChatResetInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatCompact(input: AgentChatCompactInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatHistoryList(): Promise<ApiResponse<readonly AgentChatHistoryEntry[]>>;
   agentChatHistoryGet(input: AgentChatHistoryGetInput): Promise<ApiResponse<AgentChatStoredConversation | null>>;
   agentChatHistoryDelete(input: AgentChatHistoryGetInput): Promise<ApiResponse<boolean>>;
-  aiGenerateImage(request: ImageGenerationRequest): Promise<ApiResponse<ImageGenerationJob>>;
-  aiGetImageJob(jobId: string): Promise<ApiResponse<ImageGenerationJob>>;
-  aiUseImageAsVideoReference(jobId: string): Promise<ApiResponse<ReferenceImageSelection>>;
-  aiSaveImageResult(jobId: string): Promise<ApiResponse<{ readonly saved: boolean }>>;
-  /** What generation has cost this month, and the ceiling if one is set. */
-  getGenerationSpend(): Promise<ApiResponse<GenerationSpendView>>;
-  /** Null removes the ceiling. A person's decision, never the agent's. */
-  setGenerationSpendCap(capUsd: number | null): Promise<ApiResponse<GenerationSpendView>>;
   onUpdaterStateChanged(listener: (snapshot: UpdaterSnapshot) => void): () => void;
   getUpdaterState(): Promise<ApiResponse<UpdaterSnapshot>>;
   checkForUpdates(): Promise<ApiResponse<UpdaterSnapshot>>;
@@ -172,6 +190,37 @@ function parseUpdaterSnapshot(payload: unknown): UpdaterSnapshot | null {
 }
 
 const videoTool: VideoToolApi = {
+  discoverOllama: (input) => ipcRenderer.invoke(IPC_CHANNELS.ollamaDiscover, input),
+  reaAnalysisRuntime: () => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.runtime),
+  reaGenerationStatus: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.status),
+  reaGenerationSetCredential: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.setCredential, input),
+  reaGenerationClearCredential: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.clearCredential),
+  reaGenerationPrepare: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepare, input),
+  reaGenerationGet: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.get, input),
+  reaGenerationCancel: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.cancel, input),
+  reaGenerationGetResult: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.getResult, input),
+  reaGenerationAssemble: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.assemble, input),
+  reaGenerationPrepareImport: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepareImport, input),
+  reaGenerationReference: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.reference, input),
+  reaGenerationSubmit: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.submit, input),
+  reaAnalysisStart: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.start, input),
+  reaAnalysisGet: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.get, input),
+  reaAnalysisCancel: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.cancel, input),
+  reaAnalysisPrepareImport: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.prepareImport, input),
+  getJevConfig: () => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.get),
+  setJevConfig: config => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.set, config),
+  getJevCredentialStatus: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.status),
+  setJevCredential: apiKey => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.set, apiKey),
+  clearJevCredential: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.clear),
+  shortsStart: input => ipcRenderer.invoke(IPC_CHANNELS.shortsStart, input) as Promise<ApiResponse<ShortsJob>>,
+  shortsGet: input => ipcRenderer.invoke(IPC_CHANNELS.shortsGet, input) as Promise<ApiResponse<ShortsJob>>,
+  shortsList: input => ipcRenderer.invoke(IPC_CHANNELS.shortsList, input) as Promise<ApiResponse<readonly ShortsJob[]>>,
+  shortsCancel: input => ipcRenderer.invoke(IPC_CHANNELS.shortsCancel, input) as Promise<ApiResponse<{ accepted: boolean }>>,
+  shortsMaterialize: input => ipcRenderer.invoke(IPC_CHANNELS.shortsMaterialize, input) as Promise<ApiResponse<ShortsJob>>,
+  shortsExport: input => ipcRenderer.invoke(IPC_CHANNELS.shortsExport, input) as Promise<ApiResponse<ShortsJob>>,
+  getTitleFontData: request => ipcRenderer.invoke(IPC_CHANNELS.getTitleFontData, request) as Promise<ApiResponse<TitleFontData>>,
+  performWindowMenuAction: (action) => ipcRenderer.send(IPC_CHANNELS.windowMenuAction, action),
+  setWindowCaptionTheme: (mode) => ipcRenderer.send(IPC_CHANNELS.windowCaptionTheme, mode),
   onTimelineMenuCommand: (listener) => {
     const subscription = (_event: IpcRendererEvent, payload: unknown): void => {
       const commandId = parseTimelineMenuCommandId(payload);
@@ -205,17 +254,26 @@ const videoTool: VideoToolApi = {
   revealResult: (input) => ipcRenderer.invoke(IPC_CHANNELS.revealResult, input) as Promise<ApiResponse<{ revealed: boolean }>>,
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.projectsList) as Promise<ApiResponse<readonly LocalProjectSummary[]>>,
   createProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreate, input) as Promise<ApiResponse<CreateProjectResult>>,
+  createEditVersion: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreateEditVersion, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpen, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProjectFolder: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpenFolder, input) as Promise<ApiResponse<OpenProjectFolderResult>>,
-  createEditingCopy: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreateEditingCopy, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   deleteProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDelete, input) as Promise<ApiResponse<{ readonly deleted: boolean }>>,
   renameProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsRename, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   importProjectAssets: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   importRecordingResultAsset: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectRecordingResultImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
-  importAiResultAsset: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.projectAiResultImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
+  removeProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetRemove, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
+  listProjectSubtitles: projectId => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitlesList, projectId),
+  revealProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleReveal, projectId, id),
+  importProjectSubtitle: projectId => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleImport, projectId),
+  readProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleRead, projectId, id),
+  removeProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleRemove, projectId, id),
+  onProjectSubtitlesChanged: listener => {
+    const subscription = (_event: IpcRendererEvent, projectId: string): void => listener(projectId);
+    ipcRenderer.on(IPC_CHANNELS.projectSubtitlesChanged, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.projectSubtitlesChanged, subscription);
+  },
   updateAssetMetadata: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetMetadataUpdate, input) as Promise<ApiResponse<MediaAsset>>,
   detachVideoAudio: (input) =>
@@ -225,6 +283,8 @@ const videoTool: VideoToolApi = {
   saveTimeline: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectTimelineSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   saveAiProjectDocument: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAiDocumentSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
+  installLocalRuntime: runtime => ipcRenderer.invoke(IPC_CHANNELS.installLocalRuntime, runtime) as Promise<ApiResponse<true>>,
+  openGoogleFlowChrome: () => ipcRenderer.invoke(IPC_CHANNELS.openGoogleFlowChrome) as Promise<ApiResponse<true>>,
   getFfmpegRuntimeStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getFfmpegRuntimeStatus) as Promise<ApiResponse<LocalFfmpegRuntimeStatus>>,
   startExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.startExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
   getExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.getExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
@@ -234,22 +294,13 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.openExportResult, input) as Promise<ApiResponse<{ readonly opened: boolean }>>,
   revealExportResult: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.revealExportResult, input) as Promise<ApiResponse<{ readonly revealed: boolean }>>,
-  aiGenerateVideo: (request) => ipcRenderer.invoke(IPC_CHANNELS.aiGenerateVideo, request) as Promise<ApiResponse<VideoGenerationJob>>,
-  aiGetComfyUiMotionStatus: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetComfyUiMotionStatus) as Promise<ApiResponse<ComfyUiMotionWorkerStatus>>,
-  aiSelectReferenceImage: () => ipcRenderer.invoke(IPC_CHANNELS.aiSelectReferenceImage) as Promise<ApiResponse<ReferenceImageSelection | null>>,
-  aiExtractContinuationFrame: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiExtractContinuationFrame, input) as Promise<ApiResponse<ExtractContinuationFrameResult>>,
-  aiGetProjectImageReference: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiGetProjectImageReference, input) as Promise<ApiResponse<ReferenceImageSelection>>,
-  aiGetVideoJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.aiGetVideoJob, jobId) as Promise<ApiResponse<VideoGenerationJob>>,
-  aiGenerateSpeech: (request) => ipcRenderer.invoke(IPC_CHANNELS.aiGenerateSpeech, request) as Promise<ApiResponse<TextToSpeechJob>>,
-  aiListSpeechVoices: (modelId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiListSpeechVoices, modelId) as Promise<ApiResponse<readonly VoiceChoice[]>>,
-  aiGetSpeechJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.aiGetSpeechJob, jobId) as Promise<ApiResponse<TextToSpeechJob>>,
   getTranscriptionRuntimeStatus: () => ipcRenderer.invoke(IPC_CHANNELS.transcriptionRuntimeStatus) as Promise<ApiResponse<WhisperCppRuntimeStatus>>,
   startTranscription: (input) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionStart, input) as Promise<ApiResponse<TranscriptionJob>>,
   getTranscriptionJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionGetJob, jobId) as Promise<ApiResponse<TranscriptionJob>>,
   cancelTranscriptionJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.transcriptionCancelJob, jobId) as Promise<ApiResponse<{ readonly cancelled: boolean }>>,
+  providerAccounts: (provider, action) => ipcRenderer.invoke(IPC_CHANNELS.providerAccounts, provider, action),
+  providerModels: (provider) => ipcRenderer.invoke(IPC_CHANNELS.providerModels, provider),
+  getProviderUsage: () => ipcRenderer.invoke(IPC_CHANNELS.getProviderUsage),
   getProviderCredentialStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getProviderCredentials) as Promise<ApiResponse<Record<string, boolean>>>,
   setProviderCredential: (provider, apiKey) =>
@@ -264,22 +315,23 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.logoutChatGptOAuth) as Promise<ApiResponse<ChatGptOAuthStatus>>,
   openChatGptDeviceAuthorizationPage: () =>
     ipcRenderer.invoke(IPC_CHANNELS.openChatGptDeviceAuthorizationPage) as Promise<ApiResponse<{ readonly opened: boolean }>>,
-  getBrowserSessionStatuses: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.getBrowserSessionStatuses) as Promise<ApiResponse<readonly BrowserSessionStatus[]>>,
-  startBrowserSession: (providerId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.startBrowserSession, providerId) as Promise<ApiResponse<BrowserSessionStatus>>,
-  clearBrowserSession: (providerId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.clearBrowserSession, providerId) as Promise<ApiResponse<BrowserSessionStatus>>,
   executeLlmPrompt: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.executeLlmPrompt, request) as Promise<
       ApiResponse<{ ok: boolean; modelId: string; providerId: string; completion?: string; error?: string }>
     >,
-  generateWriterDraft: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.writerGenerate, input) as Promise<ApiResponse<WriterDraft>>,
   mcpGetTools: () => ipcRenderer.invoke(IPC_CHANNELS.mcpGetTools) as Promise<ApiResponse<unknown>>,
   mcpExecuteTool: (toolName: string, params: unknown) =>
     ipcRenderer.invoke(IPC_CHANNELS.mcpExecuteTool, toolName, params) as Promise<ApiResponse<unknown>>,
+  agentExtensions: action => ipcRenderer.invoke(IPC_CHANNELS.agentExtensions, action),
+  onAgentChatProgress: (listener) => {
+    const subscription = (_event: Electron.IpcRendererEvent, progress: AgentChatProgress): void => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.agentChatProgress, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentChatProgress, subscription);
+  },
   agentChatSend: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatSend, input) as Promise<ApiResponse<AgentChatTurnState>>,
+  localChatRuntime: (runtime, action) => ipcRenderer.invoke(IPC_CHANNELS.localChatRuntime, runtime, action) as Promise<ApiResponse<LocalChatRuntimeStatus>>,
+  localChatModels: (runtime) => ipcRenderer.invoke(IPC_CHANNELS.localChatModels, runtime) as Promise<ApiResponse<readonly LocalChatModel[]>>,
+  agentChatCancel: input => ipcRenderer.invoke(IPC_CHANNELS.agentChatCancel, input) as Promise<ApiResponse<AgentChatTurnState>>,
   agentChatApprove: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.agentChatApprove, input) as Promise<ApiResponse<AgentChatTurnState>>,
   agentChatReset: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatReset, input) as Promise<ApiResponse<AgentChatTurnState>>,
@@ -290,17 +342,6 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.agentChatHistoryGet, input) as Promise<ApiResponse<AgentChatStoredConversation | null>>,
   agentChatHistoryDelete: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.agentChatHistoryDelete, input) as Promise<ApiResponse<boolean>>,
-  aiGenerateImage: (request) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiGenerateImage, request) as Promise<ApiResponse<ImageGenerationJob>>,
-  aiGetImageJob: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.aiGetImageJob, jobId) as Promise<ApiResponse<ImageGenerationJob>>,
-  aiUseImageAsVideoReference: (jobId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiUseImageAsVideoReference, jobId) as Promise<ApiResponse<ReferenceImageSelection>>,
-  aiSaveImageResult: (jobId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.aiSaveImageResult, jobId) as Promise<ApiResponse<{ readonly saved: boolean }>>,
-  getGenerationSpend: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.generationSpendGet) as Promise<ApiResponse<GenerationSpendView>>,
-  setGenerationSpendCap: (capUsd) =>
-    ipcRenderer.invoke(IPC_CHANNELS.generationSpendSetCap, capUsd) as Promise<ApiResponse<GenerationSpendView>>,
   onUpdaterStateChanged: (listener) => {
     const subscription = (_event: IpcRendererEvent, payload: unknown): void => {
       const snapshot = parseUpdaterSnapshot(payload);

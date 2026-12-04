@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { AiProjectDocument } from '../../../shared/aiProjectDomain';
+import { applyTitleAppearanceToAutomaticCaptions } from '../../../shared/captionStyle';
+import { detachVideoAudioOnTimeline } from '../../../shared/detachVideoAudio';
+import type { NarrationPlan } from '../../../shared/narrationPlan';
+import { addSubtitleFileToTimeline, applySubtitleCues } from '../../../shared/subtitleWorkflow';
+import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
+import { isValidClipEffects } from '../../../shared/timelineEffects';
 import {
   addTrack,
   addTrackBeside,
-  removeTrack,
-  renameTrack,
   deleteClip,
   moveClip,
   placeClip,
+  removeTrack,
+  renameTrack,
   splitClip,
-  trimClipLeft,
   timelineDurationMs,
+  trimClipLeft,
   trimClipRight,
   updateClipEffects
 } from '../../../shared/timelineLogic';
-import { isValidClipEffects } from '../../../shared/timelineEffects';
+import { addTitle, removeTitle, titleAt, updateTitle } from '../../../shared/timelineTitleLogic';
 import {
   cutNearest,
   removeTransitionAtCut,
@@ -22,32 +29,36 @@ import {
   transitionForCut,
   type TimelineCut
 } from '../../../shared/timelineTransitionLogic';
-import { DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
 import type {
   ClipEffects,
   LocalProjectSnapshot,
   LocalProjectSummary,
-  MediaAsset,
   MediaKind,
   TimelineDocument,
   TransitionType
 } from '../../../shared/timelineTypes';
-import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
-import { addTitle, removeTitle, titleAt, updateTitle } from '../../../shared/timelineTitleLogic';
-import { applyTitleAppearanceToAutomaticCaptions } from '../../../shared/captionStyle';
-import { applySubtitleCues } from '../../../shared/subtitleWorkflow';
-import type { NarrationPlan } from '../../../shared/narrationPlan';
+import { DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
 import { applyTranscriptionCues, type TranscriptionDraft } from '../../../shared/transcription';
+import { connectVideoClips } from '../../../shared/videoCanvas';
+import { applyCanvasBlock } from '../../../shared/videoCanvasBlocks';
+import { EMPTY_CANVAS_GRAPH, parseVideoCanvasGraph, type VideoCanvasGraph } from '../../../shared/videoCanvasGraph';
+import { applyEditorOperations } from '../../../shared/editorOperations';
+import { applyVerifiedGenerationImport } from '../../../shared/reaGenerationImport';
+import type { PreparedGenerationImport } from '../../../shared/reaGenerationResults';
+
+export function computeTimelineContentFingerprint(
+  project: Pick<LocalProjectSnapshot, 'id' | 'timeline' | 'assets'> | null
+): string {
+  return project === null ? 'null' : JSON.stringify([project.id, project.timeline, project.assets]);
+}
 import { errorMessage, type StatusMessage } from '../appTypes';
 import { createTimelineHistory, pushTimelineHistory, redoTimelineHistory, undoTimelineHistory, type TimelineHistory } from './editorTimelineHistory';
-import { clampPlayheadMs, findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
+import { timelineUsesMediaAsset } from '../../../shared/mediaLibraryView';
+import { findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
 import { metadataProbeFailureMessage } from './mediaLoadFailures';
 import { useProjectAssetImports } from './useProjectAssetImports';
 import { useTimelinePlayback } from './useTimelinePlayback';
-import type { AiProjectDocument } from '../../../shared/aiProjectDomain';
-import { detachVideoAudioOnTimeline } from '../../../shared/detachVideoAudio';
-import { assembleApprovedProductionCut, buildApprovedProductionAssemblyPlan } from '../../../shared/productionWorkflow';
-import { pipelineBaseRequest } from '../../../shared/writerPipeline';
+import { recoverTimelineDraft, storeTimelineDraft } from './timelineDraftRecovery';
 
 type TimelineUpdate = (timeline: TimelineDocument) => TimelineDocument | null;
 
@@ -57,7 +68,24 @@ function createOpaqueId(prefix: string): string {
 
 export function useTimelineEditor() {
   const [projects, setProjects] = useState<readonly LocalProjectSummary[]>([]);
-  const [project, setProject] = useState<LocalProjectSnapshot | null>(null);
+  const [project, setProjectState] = useState<LocalProjectSnapshot | null>(null);
+  const projectRef = useRef<LocalProjectSnapshot | null>(null);
+  const savedTimelineBase = useRef<{ projectId: string; timeline: string } | null>(null);
+  const projectGenerationRef = useRef(0);
+  const projectLoadEpochRef = useRef(0);
+  const projectOpenRequestRef = useRef(0);
+  const manualSaveRef = useRef<object | null>(null);
+  // Update request ownership synchronously, including edits batched before render.
+  const setProject: typeof setProjectState = useCallback((update) => {
+    const next = typeof update === 'function' ? update(projectRef.current) : update;
+    const base = savedTimelineBase.current;
+    if (next && base?.projectId === next.id && next.timeline !== projectRef.current?.timeline) {
+      storeTimelineDraft(next.id, base.timeline, next.timeline);
+    }
+    if (next !== projectRef.current) projectGenerationRef.current += 1;
+    projectRef.current = next;
+    setProjectState(next);
+  }, []);
   const [newProjectName, setNewProjectName] = useState('Untitled cutdown');
   const [selectedAssetId, setSelectedAssetId] = useState('');
   const [selectedClipId, setSelectedClipId] = useState('');
@@ -67,15 +95,49 @@ export function useTimelineEditor() {
   const [timelineHistory, setTimelineHistory] = useState<TimelineHistory | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [hasUnsavedTimeline, setHasUnsavedTimeline] = useState(false);
+  const [isSavingTimeline, setIsSavingTimeline] = useState(false);
+  const [timelineSaveError, setTimelineSaveError] = useState<string | null>(null);
+  const [hasSavedTimelineOnce, setHasSavedTimelineOnce] = useState(false);
   const [metadataProbeFailuresByAssetId, setMetadataProbeFailuresByAssetId] = useState<Readonly<Record<string, string>>>({});
   const [metadataProbeRetryRevisionsByAssetId, setMetadataProbeRetryRevisionsByAssetId] = useState<Readonly<Record<string, number>>>({});
   const [statusMessage, setStatusMessage] = useState<StatusMessage>({ tone: 'neutral', text: 'Create or open a project to start editing locally.' });
-  const projectRef = useRef<LocalProjectSnapshot | null>(null);
+  // Monotonic committed content revision for stale project response rejection.
+  // Increments ONLY when committed project/timeline/assets content actually changes
+  // (never on selection, focus, playhead, uncommitted drag preview, HUD changes, or
+  // no-op saveTimeline round-trips returning identical timeline/assets content).
+  const contentRevisionRef = useRef<{
+    projectId: string | null;
+    timeline: TimelineDocument | null;
+    assets: LocalProjectSnapshot['assets'] | null;
+    fingerprint: string;
+    revision: number;
+  }>({
+    projectId: null,
+    timeline: null,
+    assets: null,
+    fingerprint: 'null',
+    revision: 0
+  });
 
-  useEffect(() => {
-    projectRef.current = project;
-  }, [project]);
-
+  const nextProjectId = project?.id ?? null;
+  const nextTimeline = project?.timeline ?? null;
+  const nextAssets = project?.assets ?? null;
+  if (
+    contentRevisionRef.current.projectId !== nextProjectId ||
+    contentRevisionRef.current.timeline !== nextTimeline ||
+    contentRevisionRef.current.assets !== nextAssets
+  ) {
+    const nextFingerprint = computeTimelineContentFingerprint(project);
+    if (nextFingerprint !== contentRevisionRef.current.fingerprint) {
+      contentRevisionRef.current.revision += 1;
+      contentRevisionRef.current.fingerprint = nextFingerprint;
+    }
+    contentRevisionRef.current.projectId = nextProjectId;
+    contentRevisionRef.current.timeline = nextTimeline;
+    contentRevisionRef.current.assets = nextAssets;
+  }
+  const contentRevision = contentRevisionRef.current.revision;
+  const contentFingerprint = contentRevisionRef.current.fingerprint;
   const selectedAsset = useMemo(
     () => project?.assets.find((asset) => asset.id === selectedAssetId) ?? null,
     [project, selectedAssetId]
@@ -87,10 +149,19 @@ export function useTimelineEditor() {
   const playback = useTimelinePlayback(project);
 
   const setLoadedProject = useCallback((snapshot: LocalProjectSnapshot | null) => {
-    setProject(snapshot);
+    projectLoadEpochRef.current += 1;
+    manualSaveRef.current = null;
+    setIsSavingTimeline(false);
+    const recovered = snapshot === null ? null : recoverTimelineDraft(snapshot);
+    savedTimelineBase.current = snapshot === null ? null : { projectId: snapshot.id, timeline: JSON.stringify(snapshot.timeline) };
+    const loaded = snapshot === null || recovered === null ? snapshot : { ...snapshot, timeline: recovered };
+    setProject(loaded);
+    setHasUnsavedTimeline(recovered !== null);
     setSelectedClipIds([]);
-    setTimelineHistory(snapshot === null ? null : createTimelineHistory(snapshot.timeline));
-    playback.resetPlayback();
+    setTimelineHistory(loaded === null ? null : createTimelineHistory(loaded.timeline));
+    setTimelineSaveError(null);
+    setHasSavedTimelineOnce(false);
+    playback.resetPlayback(loaded);
   }, [playback]);
 
   const refreshProjects = useCallback(async () => {
@@ -145,14 +216,29 @@ export function useTimelineEditor() {
     }
   }, []);
 
-  const openProject = useCallback(async (projectId: string): Promise<boolean> => {
-    const response = await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.');
+  const openProject = useCallback(async (projectId: string, guard?: { readonly isCurrent: () => boolean }): Promise<boolean> => {
+    const request = ++projectOpenRequestRef.current;
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const current = (): boolean => guard === undefined || (request === projectOpenRequestRef.current &&
+      generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current && guard.isCurrent());
+    // Requested-shorts navigation must not install a reply over another project,
+    // request or local edit. Existing callers keep their established behavior.
+    const guardedOpen = async () => {
+      setIsBusy(true);
+      try { return await window.videoTool.openProject({ projectId }); }
+      catch { if (current()) setStatusMessage({ tone: 'danger', text: 'The project could not be opened.' }); return null; }
+      finally { if (request === projectOpenRequestRef.current) setIsBusy(false); }
+    };
+    const response = guard === undefined
+      ? await invokeWhileBusy(() => window.videoTool.openProject({ projectId }), 'The project could not be opened.')
+      : await guardedOpen();
+    if (!current()) return false;
     if (response === null) return false;
     if (response.ok) {
       setLoadedProject(response.value);
       setSelectedAssetId(response.value.assets[0]?.id ?? '');
       setSelectedClipId('');
-      setHasUnsavedTimeline(false);
       setStatusMessage({ tone: 'neutral', text: '' });
       return true;
     }
@@ -160,25 +246,43 @@ export function useTimelineEditor() {
     return false;
   }, [invokeWhileBusy, setLoadedProject]);
 
-  const createProject = useCallback(async (): Promise<boolean> => {
-    const response = await invokeWhileBusy(() => window.videoTool.createProject({ name: newProjectName }), 'The project could not be created.');
-    if (response === null) return false;
+  // Capture before any prerequisite IPC (for example refreshing the project
+  // inventory). A late refresh must not bless a newer dirty revision as safe.
+  const prepareProjectNavigation = useCallback(() => {
+    const generation = projectGenerationRef.current;
+    const epoch = projectLoadEpochRef.current;
+    const request = projectOpenRequestRef.current;
+    const ownsState = (): boolean => generation === projectGenerationRef.current && epoch === projectLoadEpochRef.current;
+    const isCurrent = (): boolean => ownsState() && request === projectOpenRequestRef.current;
+    return {
+      isCurrent,
+      openProject: (projectId: string, isActive: () => boolean): Promise<boolean> => {
+        if (!isCurrent() || !isActive()) return Promise.resolve(false);
+        return openProject(projectId, { isCurrent: () => ownsState() && isActive() });
+      }
+    };
+  }, [openProject]);
+
+  const createProjectForImport = useCallback(async (name = newProjectName): Promise<LocalProjectSnapshot | null> => {
+    const response = await invokeWhileBusy(() => window.videoTool.createProject({ name }), 'The project could not be created.');
+    if (response === null) return null;
     if (response.ok) {
       if (response.value.cancelled) {
-        return false;
+        return null;
       }
       const project = response.value.project;
       setLoadedProject(project);
       setSelectedAssetId('');
       setSelectedClipId('');
-      setHasUnsavedTimeline(false);
       await refreshProjects();
       setStatusMessage({ tone: 'success', text: `Created ${project.name} in its own folder.` });
-      return true;
+      return project;
     }
     setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
-    return false;
+    return null;
   }, [invokeWhileBusy, newProjectName, refreshProjects, setLoadedProject]);
+
+  const createProject = useCallback(async (name?: string): Promise<boolean> => (await createProjectForImport(name)) !== null, [createProjectForImport]);
 
   const openProjectFolder = useCallback(async (projectType: import('../../../shared/projectTypes').ProjectType = 'editing'): Promise<boolean> => {
     const response = await invokeWhileBusy(() => window.videoTool.openProjectFolder({ projectType }), 'The project folder could not be opened.');
@@ -191,7 +295,6 @@ export function useTimelineEditor() {
       setLoadedProject(project);
       setSelectedAssetId(project.assets[0]?.id ?? '');
       setSelectedClipId('');
-      setHasUnsavedTimeline(false);
       await refreshProjects();
       setStatusMessage(response.value.created
         ? { tone: 'success', text: `Created ${project.name} in the selected folder.` }
@@ -203,24 +306,30 @@ export function useTimelineEditor() {
   }, [invokeWhileBusy, refreshProjects, setLoadedProject]);
 
   const deleteCurrentProject = useCallback(async () => {
-    if (project === null) return;
+    if (project === null) return false;
     const response = await invokeWhileBusy(() => window.videoTool.deleteProject({ projectId: project.id }), 'The project could not be deleted.');
-    if (response === null) return;
-    if (response.ok) {
+    if (response === null) return false;
+    if (response.ok && response.value.deleted) {
       setLoadedProject(null);
       setSelectedAssetId('');
       setSelectedClipId('');
       setHasUnsavedTimeline(false);
       await refreshProjects();
       setStatusMessage({ tone: 'warning', text: 'Project deleted locally.' });
-      return;
+      return true;
     }
-    setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
+    setStatusMessage({ tone: 'danger', text: response.ok ? 'The project could not be deleted.' : errorMessage(response.error) });
+    return false;
   }, [invokeWhileBusy, project, refreshProjects, setLoadedProject]);
 
-  const { importAssets, importRecordingResult, importAiResult } = useProjectAssetImports({ project, setIsBusy, setProject, setSelectedAssetId, setStatusMessage });
+  const closeProject = useCallback(() => { setLoadedProject(null); setSelectedAssetId(''); setSelectedClipId(''); setHasUnsavedTimeline(false); }, [setLoadedProject]);
 
-  const replaceTimeline = useCallback((update: TimelineUpdate, successText: string, rejectionText?: string): TimelineDocument | null => {
+  const setProjectFromExternalImport: typeof setProject = useCallback((next) => {
+    setProject(next);
+  }, []);
+  const { importAssets, importRecordingResult } = useProjectAssetImports({ project, createProjectForImport, setIsBusy, setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage });
+
+  const replaceTimeline = useCallback((update: TimelineUpdate, successText: string, rejectionText?: string, importedAssets?: LocalProjectSnapshot['assets']): TimelineDocument | null => {
     if (project === null) return null;
     const timeline = update(project.timeline);
     if (timeline === null) {
@@ -232,10 +341,14 @@ export function useTimelineEditor() {
       });
       return null;
     }
-    setProject({ ...project, timeline });
+    const nextProject = { ...project, timeline, assets: importedAssets ?? project.assets };
+    const nextFingerprint = computeTimelineContentFingerprint(nextProject);
+    const changed = nextFingerprint !== computeTimelineContentFingerprint(project);
+    setProject(nextProject);
     setTimelineHistory((current) => current === null ? createTimelineHistory(timeline) : pushTimelineHistory(current, timeline));
     playback.clampToTimeline(timeline);
     setHasUnsavedTimeline(true);
+    setTimelineSaveError(null);
     setStatusMessage({ tone: 'neutral', text: successText });
     return timeline;
   }, [playback, project]);
@@ -283,11 +396,13 @@ export function useTimelineEditor() {
     share is the undo history and the "rejected, and here is why" path, because
     a rule that refuses silently is the thing this editor keeps being caught by.
   */
-  const addTitleAtPlayhead = useCallback(() => {
-    replaceTimeline(
-      (timeline) => addTitle(timeline, { id: createOpaqueId('title'), atMs: playback.playheadMs }),
+  const addTitleAtPlayhead = useCallback((text?: string) => {
+    const id = createOpaqueId('title');
+    const result = replaceTimeline(
+      (timeline) => addTitle(timeline, { id, atMs: playback.playheadMs, ...(text === undefined ? {} : { text }) }),
       'Added a title.'
     );
+    return result === null ? null : id;
   }, [playback.playheadMs, replaceTimeline]);
 
   const editTitle = useCallback(
@@ -337,6 +452,21 @@ export function useTimelineEditor() {
     }
   }, [project, replaceTimeline]);
 
+  const placeSubtitleFile = useCallback(async (fileId: string): Promise<boolean> => {
+    if (!project || project !== projectRef.current) return false;
+    const response = await invokeWhileBusy(
+      () => window.videoTool.readProjectSubtitle(project.id, fileId),
+      'Could not read the SRT timestamps or text.'
+    );
+    if (!response || project !== projectRef.current) return false;
+    if (!response.ok) {
+      setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
+      return false;
+    }
+    return replaceTimeline(timeline => addSubtitleFileToTimeline(timeline, fileId, response.value),
+      'Added subtitle file to the timeline.') !== null;
+  }, [invokeWhileBusy, project, replaceTimeline]);
+
   /** The title under the playhead, which is the one an inspector should be showing. */
   const titleAtPlayhead = useMemo(
     () => (project === null ? null : titleAt(project.timeline, playback.playheadMs)),
@@ -370,42 +500,6 @@ export function useTimelineEditor() {
     setSelectedAssetId(asset.id);
     setSelectedClipId(placement.clip.id);
     setSelectedClipIds([placement.clip.id]);
-    return true;
-  }, [playback, project, replaceTimeline]);
-
-  const assembleApprovedWriterShots = useCallback((): boolean => {
-    if (project === null) return false;
-    const plan = buildApprovedProductionAssemblyPlan(project.ai, project.assets.map((asset) => ({
-      id: asset.id,
-      kind: asset.kind,
-      durationMs: asset.metadata?.durationMs ?? null
-    })));
-    if (!plan.ok) {
-      setStatusMessage({ tone: 'warning', text: plan.reason });
-      return false;
-    }
-    const target = project.timeline.tracks.find((track) => track.kind === 'video');
-    if (target === undefined) {
-      setStatusMessage({ tone: 'warning', text: 'Add a video track before assembling the approved production cut.' });
-      return false;
-    }
-    const assembled = assembleApprovedProductionCut({
-      timeline: project.timeline,
-      plan,
-      targetTrackId: target.id,
-      allowExistingPrefix: pipelineBaseRequest(project.ai.writerPipeline)?.productionScope !== undefined,
-      clipIdForShot: () => createOpaqueId('production-clip')
-    });
-    if (!assembled.ok) {
-      setStatusMessage({ tone: 'warning', text: assembled.reason });
-      return false;
-    }
-    const timeline = replaceTimeline(
-      () => assembled.timeline,
-      `Assembled ${plan.shots.length} approved Writer shot(s) in production order.`
-    );
-    if (timeline === null) return false;
-    playback.setPlayheadMs(Math.max(0, timelineDurationMs(timeline) - plan.totalDurationMs), timeline);
     return true;
   }, [playback, project, replaceTimeline]);
 
@@ -618,7 +712,6 @@ export function useTimelineEditor() {
     }
 
     const nextProject = { ...current, assets, timeline: transaction.timeline };
-    projectRef.current = nextProject;
     setProject(nextProject);
     setTimelineHistory((history) => history === null
       ? createTimelineHistory(transaction.timeline)
@@ -638,6 +731,11 @@ export function useTimelineEditor() {
     if (timelineHistory === null) return;
     const next = undoTimelineHistory(timelineHistory);
     if (next === null) return;
+    const currentProject = projectRef.current;
+    const nextProject = currentProject === null ? null : { ...currentProject, timeline: next.present };
+    const nextFingerprint = nextProject === null ? null : computeTimelineContentFingerprint(nextProject);
+    const changed = currentProject !== null && nextFingerprint !== null
+      && nextFingerprint !== computeTimelineContentFingerprint(currentProject);
     setTimelineHistory(next);
     setProject((current) => current === null ? current : { ...current, timeline: next.present });
     playback.clampToTimeline(next.present);
@@ -649,6 +747,11 @@ export function useTimelineEditor() {
     if (timelineHistory === null) return;
     const next = redoTimelineHistory(timelineHistory);
     if (next === null) return;
+    const currentProject = projectRef.current;
+    const nextProject = currentProject === null ? null : { ...currentProject, timeline: next.present };
+    const nextFingerprint = nextProject === null ? null : computeTimelineContentFingerprint(nextProject);
+    const changed = currentProject !== null && nextFingerprint !== null
+      && nextFingerprint !== computeTimelineContentFingerprint(currentProject);
     setTimelineHistory(next);
     setProject((current) => current === null ? current : { ...current, timeline: next.present });
     playback.clampToTimeline(next.present);
@@ -668,39 +771,47 @@ export function useTimelineEditor() {
     return false;
   }, [clearMetadataProbeFailure, project]);
 
-  // The Edit Agent writes the project on disk from the main process, so an open
-  // editor must reload — otherwise the change is invisible and the next local
-  // save silently overwrites it. The edit always lands: it was asked for. Local
-  // unsaved work is not discarded but pushed onto the undo stack, because
-  // refusing to load left the agent's result invisible after any local edit.
+  // Agent writes join the same history and playback session as manual/canvas edits.
   useEffect(() => {
     const openProjectId = project?.id;
     if (openProjectId === undefined) return;
-    return window.videoTool.onProjectTimelineChanged((changedProjectId) => {
-      if (changedProjectId !== openProjectId) return;
+    let requestRevision = 0;
+    let live = true;
+    const unsubscribe = window.videoTool.onProjectTimelineChanged((changedProjectId) => {
+      if (changedProjectId !== openProjectId) {
+        void refreshProjects();
+        return;
+      }
+      const epoch = projectLoadEpochRef.current;
+      const generation = projectGenerationRef.current;
+      const request = ++requestRevision;
       void (async () => {
-        const response = await window.videoTool.openProject({ projectId: openProjectId });
-        if (!response.ok) {
-          setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
-          return;
+        try {
+          const response = await window.videoTool.openProject({ projectId: openProjectId });
+          if (!live || request !== requestRevision || projectRef.current?.id !== openProjectId || epoch !== projectLoadEpochRef.current) return;
+          if (generation !== projectGenerationRef.current) {
+            setStatusMessage({ tone: 'warning', text: 'The agent saved an update, but newer local edits are open. Review the saved project before replacing this draft.' });
+            return;
+          }
+          if (!response.ok) { setStatusMessage({ tone: 'danger', text: errorMessage(response.error) }); return; }
+          const snapshot = response.value;
+          if (snapshot.id !== openProjectId) return;
+          const base = JSON.stringify(snapshot.timeline);
+          savedTimelineBase.current = { projectId: snapshot.id, timeline: base };
+          storeTimelineDraft(snapshot.id, base, snapshot.timeline);
+          setProject(snapshot);
+          setTimelineHistory(current => current === null ? createTimelineHistory(snapshot.timeline) : pushTimelineHistory(current, snapshot.timeline));
+          playback.clampToTimeline(snapshot.timeline);
+          setHasUnsavedTimeline(false);
+          setHasSavedTimelineOnce(true);
+          setStatusMessage({ tone: 'success', text: 'Agent edits applied to the open timeline. Use Undo to restore the previous edit.' });
+        } catch {
+          if (live && request === requestRevision && projectRef.current?.id === openProjectId) setStatusMessage({ tone: 'danger', text: 'The saved agent edit could not be refreshed.' });
         }
-        const snapshot = response.value;
-        if (!hasUnsavedTimeline) {
-          setLoadedProject(snapshot);
-          setStatusMessage({ tone: 'success', text: 'Timeline updated by the Edit Agent.' });
-          return;
-        }
-        setProject(snapshot);
-        setTimelineHistory((current) => current === null
-          ? createTimelineHistory(snapshot.timeline)
-          : pushTimelineHistory(current, snapshot.timeline));
-        playback.clampToTimeline(snapshot.timeline);
-        // In memory now matches disk; undo restores the local work.
-        setHasUnsavedTimeline(false);
-        setStatusMessage({ tone: 'warning', text: 'Loaded the Edit Agent timeline. Your unsaved edits are one undo away.' });
       })();
     });
-  }, [hasUnsavedTimeline, playback, project?.id, setLoadedProject]);
+    return () => { live = false; unsubscribe(); };
+  }, [playback.clampToTimeline, project?.id, refreshProjects, setProject]);
 
   const renameProject = useCallback(async (name: string): Promise<boolean> => {
     if (project === null) return false;
@@ -717,23 +828,113 @@ export function useTimelineEditor() {
   }, [project, refreshProjects]);
 
   const saveTimeline = useCallback(async (): Promise<boolean> => {
-    if (project === null) return false;
-    const response = await invokeWhileBusy(
-      () => window.videoTool.saveTimeline({ projectId: project.id, timeline: project.timeline }),
-      'The timeline could not be saved.'
-    );
-    if (response === null) return false;
-    if (response.ok) {
-      // Saving before an Agent turn must not move the playhead or clear the
-      // current selection. The persisted timeline is the one already shown.
-      setProject(response.value);
-      setHasUnsavedTimeline(false);
-      setStatusMessage({ tone: 'success', text: 'Timeline saved locally.' });
-      return true;
+    const submitted = projectRef.current;
+    if (submitted === null || manualSaveRef.current !== null) return false;
+    const request = {};
+    const epoch = projectLoadEpochRef.current;
+    const generation = projectGenerationRef.current;
+    const ownsRequest = () => manualSaveRef.current === request
+      && projectLoadEpochRef.current === epoch && projectRef.current?.id === submitted.id;
+    const matchesSubmission = () => ownsRequest() && projectGenerationRef.current === generation;
+    manualSaveRef.current = request;
+    setIsSavingTimeline(true);
+    setTimelineSaveError(null);
+    try {
+      const response = await window.videoTool.saveTimeline({ projectId: submitted.id, timeline: submitted.timeline });
+      if (response.ok && ownsRequest()) {
+        const base = JSON.stringify(response.value.timeline);
+        savedTimelineBase.current = { projectId: submitted.id, timeline: base };
+        storeTimelineDraft(submitted.id, base, matchesSubmission() ? response.value.timeline : projectRef.current!.timeline);
+      }
+      // A successful write of an older snapshot does not make the live editor
+      // safe to navigate away from. Keep edits, undo history and playback intact.
+      if (!matchesSubmission()) return false;
+      if (response.ok) {
+        if (computeTimelineContentFingerprint(response.value) !== computeTimelineContentFingerprint(submitted)) {
+        }
+        setProject(response.value);
+        setHasUnsavedTimeline(false);
+        setTimelineSaveError(null);
+        setHasSavedTimelineOnce(true);
+        setStatusMessage({ tone: 'success', text: 'Timeline saved locally.' });
+        return true;
+      }
+      const message = errorMessage(response.error);
+      setTimelineSaveError(message);
+      setStatusMessage({ tone: 'danger', text: message });
+      return false;
+    } catch (error: unknown) {
+      if (matchesSubmission()) {
+        const message = error instanceof Error ? error.message : 'The timeline could not be saved.';
+        setTimelineSaveError(message);
+        setStatusMessage({ tone: 'danger', text: message });
+      }
+      return false;
+    } finally {
+      if (ownsRequest()) {
+        manualSaveRef.current = null;
+        setIsSavingTimeline(false);
+      }
     }
-    setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
-    return false;
-  }, [invokeWhileBusy, project]);
+  }, [setProject]);
+
+  const removeAsset = useCallback(async (assetId: string): Promise<void> => {
+    const source = projectRef.current;
+    if (source === null || timelineUsesMediaAsset(source.timeline, assetId)) return;
+    if (hasUnsavedTimeline && !await saveTimeline()) return;
+    if (projectRef.current?.id !== source.id) return;
+    const response = await invokeWhileBusy(
+      () => window.videoTool.removeProjectAsset({ projectId: source.id, assetId }),
+      'The file could not be removed from the project.'
+    );
+    if (response === null || projectRef.current?.id !== source.id) return;
+    if (!response.ok) {
+      setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
+      return;
+    }
+    setProject(current => current?.id !== source.id ? current : {
+      ...current, assets: current.assets.filter(asset => asset.id !== assetId),
+      ai: response.value.ai, updatedAt: response.value.updatedAt
+    });
+    setSelectedAssetId(current => current === assetId ? '' : current);
+    setTimelineHistory(current => current === null ? null : {
+      ...current,
+      past: current.past.filter(timeline => !timelineUsesMediaAsset(timeline, assetId)),
+      future: current.future.filter(timeline => !timelineUsesMediaAsset(timeline, assetId))
+    });
+    clearMetadataProbeFailure(assetId);
+    setStatusMessage({ tone: 'neutral', text: '' });
+  }, [clearMetadataProbeFailure, hasUnsavedTimeline, invokeWhileBusy, saveTimeline, setProject]);
+
+  const createEditVersion = useCallback(async (): Promise<string | null> => {
+    const source = projectRef.current;
+    if (source === null || (hasUnsavedTimeline && !await saveTimeline())) return null;
+    const navigation = prepareProjectNavigation();
+    const response = await invokeWhileBusy(() => window.videoTool.createEditVersion({ projectId: source.id }), 'The edit version could not be created.');
+    if (response === null) return null;
+    if (!response.ok) {
+      setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
+      return null;
+    }
+    if (navigation.isCurrent()) {
+      const version = response.value;
+      setLoadedProject(version);
+      setSelectedAssetId(version.assets[0]?.id ?? '');
+      setSelectedClipId('');
+    }
+    await refreshProjects();
+    return projectRef.current?.id === response.value.id ? response.value.id : null;
+  }, [hasUnsavedTimeline, invokeWhileBusy, prepareProjectNavigation, refreshProjects, saveTimeline, setLoadedProject]);
+
+  const timelineSaveStatus: 'clean' | 'dirty' | 'saving' | 'saved' | 'error' = isSavingTimeline
+    ? 'saving'
+    : timelineSaveError !== null
+      ? 'error'
+      : hasUnsavedTimeline
+        ? 'dirty'
+        : hasSavedTimelineOnce
+          ? 'saved'
+          : 'clean';
 
   const saveAiProjectDocument = useCallback(async (ai: AiProjectDocument): Promise<boolean> => {
     if (project === null) return false;
@@ -760,13 +961,42 @@ export function useTimelineEditor() {
   }, [project, refreshProjects]);
 
   return {
-    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, createProject, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
-    importRecordingResult, importAiResult, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
+    applyGeneratedImport: (prepared: PreparedGenerationImport): boolean => {
+      if (project === null) return false;
+      const applied = applyVerifiedGenerationImport(project, prepared);
+      return applied !== null && replaceTimeline(() => applied.timeline, 'Verified generated shot imported. Use Undo to restore.', undefined, applied.assets) !== null;
+    },
+    applyEditingOperations: (operations: readonly unknown[]): boolean => {
+      if (project === null) return false;
+      const result = applyEditorOperations(project.timeline, operations, project.assets);
+      if (!result.success) { setStatusMessage({ tone: 'warning', text: result.error }); return false; }
+      return replaceTimeline(() => result.timeline, 'Workspace edits applied. Use Undo to restore.') !== null;
+    },
+    updateCanvasGraph: (graph: VideoCanvasGraph) => replaceTimeline((timeline) => {
+      const parsed = parseVideoCanvasGraph(graph);
+      return parsed === null ? null : { ...timeline, canvas: parsed };
+    }, 'Canvas workflow updated.'),
+    applyCanvasBlock: (blockId: string): boolean => {
+      if (project === null) return false;
+      const result = applyCanvasBlock(project.timeline, project.timeline.canvas ?? EMPTY_CANVAS_GRAPH, blockId);
+      if (!result.success) {
+        setStatusMessage({ tone: 'warning', text: result.error });
+        return false;
+      }
+      return replaceTimeline(() => result.timeline, 'Block output applied to the timeline.') !== null;
+    },
+    connectVideoClips: (fromId: string, toId: string) => replaceTimeline(
+      (timeline) => connectVideoClips(timeline, fromId, toId),
+      'Connected clips. The video track now plays continuously in the new order.'
+    ),
+    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
+    isSavingTimeline, timelineSaveError, timelineSaveStatus,
+    importRecordingResult, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
-    addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles,
-    openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, assembleApprovedWriterShots, project, projects, refreshProjects, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
+    addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
+    openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
     clearSelection, goToTimelineEnd, goToTimelineStart, selectAllClips, selectedAsset, selectedAssetId, selectedClip, selectedClipId, selectedClipIds,
-    setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
+    closeProject, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
     splitSelectedClip, statusMessage, trimSelectedClip, updateAssetMetadata, updateSelectedClipEffects, detachSelectedClipAudio,
     activePlaybackClip: playback.activePlaybackClip, canRedoTimeline: (timelineHistory?.future.length ?? 0) > 0,
     canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack,

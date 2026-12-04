@@ -1,0 +1,294 @@
+/* Orca-derived desktop roles. Authored colors live only in theme-palettes.json.
+   See docs/design/orca-token-map.md for source values and product adaptations. */
+@font-face {
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-body: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif;
+  --font-display: var(--font-body);
+  --font-mono: 'SF Mono', SFMono-Regular, ui-monospace, 'Cascadia Code', Menlo, Consolas, 'Liberation Mono', monospace;
+  --type-micro: .6875rem;
+  --type-caption: .75rem;
+  --type-control: .8125rem;
+  --type-body: .875rem;
+  --type-section: 1rem;
+  --type-title: 1.125rem;
+  --type-display: 1.5rem;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+  --tracking-tight: -.025em;
+  --tracking-normal: 0em;
+  --tracking-body: .01em;
+  --tracking-wide: .025em;
+  --text-micro: var(--type-micro);
+  --text-caption: var(--type-caption);
+  --text-small: var(--type-control);
+  --text-body: var(--type-body);
+  --text-subhead: var(--type-section);
+  --text-title: var(--type-title);
+  --text-hero: var(--type-display);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-dialog: 12px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 28px; --space-8: 32px; --space-9: 40px;
+
+  /* Foundation pairs and legacy component aliases. */
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--selection);
+  --accent-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --text: var(--foreground);
+  --text-strong: var(--foreground);
+  --text-weak: var(--muted-foreground);
+  --color-text: var(--foreground);
+  --color-muted: var(--muted-foreground);
+  --color-faint: var(--text-weaker);
+  --color-obsidian: var(--background);
+  --color-obsidian-2: var(--canvas);
+  --color-graphite: var(--track-video);
+  --color-panel: var(--card);
+  --color-panel-soft: var(--card);
+  --color-panel-strong: var(--popover);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-audio: var(--track-audio);
+  --color-danger: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --status-normal: var(--muted-foreground);
+  --surface-control: var(--card);
+  --surface-control-hover: var(--hover);
+  --surface-control-selected: var(--selection);
+  --surface-hover: var(--hover);
+  --surface-active: var(--selection);
+  --surface-inset: var(--canvas);
+  --surface-inset-strong: var(--canvas);
+  --surface-raised: var(--popover);
+  --surface-raised-soft: var(--card);
+  --surface-rule: var(--border);
+  --surface-rule-strong: var(--border-strong);
+  --surface-nav-active: var(--selection);
+  --line-subtle: var(--border);
+  --line-control: var(--border-strong);
+  --line-selected: var(--border-strong);
+  --focus-ring: var(--ring);
+  --focus-shadow: color-mix(in srgb, var(--ring) 20%, transparent);
+
+  /* Detailed interaction roles, shared across buttons, tabs and menus. */
+  --control-foreground: var(--foreground);
+  --control-muted: var(--muted-foreground);
+  --control-border: var(--border-strong);
+  --control-hover: var(--hover);
+  --control-active: var(--selection);
+  --selection-foreground: var(--foreground);
+  --tab-bar: var(--chrome);
+  --tab-active: var(--card);
+  --tab-inactive: var(--chrome);
+  --tab-foreground: var(--muted-foreground);
+  --tab-active-foreground: var(--foreground);
+  --menu-surface: var(--popover);
+  --menu-border: var(--border-strong);
+  --menu-separator: var(--border);
+  --menu-hover: var(--selection);
+  --dialog-surface: var(--card);
+  --dialog-border: var(--border-strong);
+  --floating-border: var(--border-strong);
+  --split-divider: var(--border);
+  --split-divider-hover: var(--ring);
+  --notice-surface: var(--popover);
+  --notice-foreground: var(--foreground);
+  --notice-muted: var(--muted-foreground);
+  --notice-border: var(--border-strong);
+  --notice-shadow: var(--shadow-panel);
+
+  /* Orca chat canvas / composer / text / code / selection roles. */
+  --chat-canvas: var(--background);
+  --chat-pane: var(--chat-canvas);
+  --chat-sheet: var(--card);
+  --chat-foreground: var(--foreground);
+  --chat-foreground-strong: var(--foreground);
+  --chat-foreground-faint: var(--text-weaker);
+  --chat-user-surface: var(--secondary);
+  --chat-user-border: var(--border);
+  --chat-code-foreground: var(--foreground);
+  --chat-code-surface: var(--canvas);
+  --chat-code-border: var(--border);
+  --chat-inline-code-surface: var(--secondary);
+  --chat-inline-code-border: var(--border);
+  --chat-composer-surface: var(--card);
+  --chat-composer-border: var(--border-strong);
+  --chat-focus-ring: var(--ring);
+  --chat-link: var(--link);
+  --chat-selection-surface: var(--selection);
+  --chat-selection-foreground: var(--foreground);
+  --chat-warning: var(--warning);
+  --chat-unread: var(--info);
+  --chat-diff-added: var(--success);
+  --chat-diff-removed: var(--destructive);
+  --question-card-border: var(--border-strong);
+  --question-option-border: var(--border);
+  --ai-action-accent: var(--track-node);
+  --agent-question: var(--warning);
+  --agent-question-text: var(--warning);
+  --agent-working: var(--warning);
+  --workspace-status-done: var(--success);
+  --workspace-status-review: var(--info);
+  --workspace-status-progress: var(--warning);
+  --unread: var(--info);
+  --callout-note: var(--info);
+  --callout-important: var(--track-node);
+  --diff-added: var(--success);
+  --diff-removed: var(--destructive);
+  --diff-added-background: color-mix(in srgb, var(--success) 12%, var(--card));
+  --diff-removed-background: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  --annotation-highlight: var(--warning);
+  --markdown-search-match: color-mix(in srgb, var(--warning) 24%, var(--card));
+  --markdown-search-match-active: color-mix(in srgb, var(--warning) 40%, var(--card));
+  --os-ui-scrollbar-track: transparent;
+  accent-color: var(--ring);
+  scrollbar-color: var(--muted-foreground) transparent;
+}
+
+body {
+  font-family: var(--font-body);
+  font-size: var(--type-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-normal);
+  letter-spacing: var(--tracking-body);
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+/* Keep system fallback proportions stable without touching authored video captions. */
+:is(.desktop-sidebar, .desktop-shell__chrome, .settings-workspace, .agent-chat-log) { font-size-adjust: from-font; }
+:is(button, input, select, textarea) { font-family: var(--font-body); }
+::selection { background: var(--chat-selection-surface); color: var(--chat-selection-foreground); }
+:is(a, .agent-chat-message__text a) { color: var(--link); }
+.desktop-shell > .desktop-shell__chrome { background: var(--chrome); border-color: var(--border); }
+.desktop-shell .project-tab { color: var(--tab-foreground); background: var(--tab-inactive); }
+.desktop-shell .project-tab--active { color: var(--tab-active-foreground); background: var(--tab-active); }
+.desktop-shell .project-tab:is(:hover, :focus-visible) { background: var(--hover); color: var(--foreground); }
+.desktop-shell .project-tab--active:is(:hover, :focus-visible) { background: var(--tab-active); }
+.desktop-shell :is(.settings-subheading, .os-ws-header__title) { font-family: var(--font-body); font-size: var(--type-section); font-weight: var(--weight-semibold); line-height: var(--leading-snug); letter-spacing: var(--tracking-tight); color: var(--foreground); }
+.desktop-shell :is(.settings-group__label, .agent-chat-panel__title) { font-size: var(--type-control); font-weight: var(--weight-semibold); color: var(--foreground); }
+.desktop-shell :is(.settings-list__note, .agent-chat-log__hint) { color: var(--muted-foreground); font-size: var(--type-caption); line-height: var(--leading-normal); }
+.desktop-shell .agent-chat-message--user { background: var(--chat-user-surface); border-color: var(--chat-user-border); }
+.desktop-shell :is(.agent-chat-message__text, .agent-chat-message__list) { color: var(--chat-foreground); font-size: var(--type-control); font-weight: var(--weight-regular); line-height: var(--leading-normal); }
+.desktop-shell .agent-chat-message__body strong { font-weight: var(--weight-semibold); }
+.desktop-shell .agent-chat-message__role { font-family: var(--font-body); font-size: var(--type-micro); font-weight: var(--weight-regular); letter-spacing: var(--tracking-normal); text-transform: none; color: var(--muted-foreground); }
+.desktop-shell .agent-chat-message__pre { background: var(--chat-code-surface); border-color: var(--chat-code-border); color: var(--chat-code-foreground); }
+.desktop-shell .agent-chat-message__body :not(pre) > code { background: var(--chat-inline-code-surface); color: var(--chat-code-foreground); }
+.desktop-shell .agent-chat-panel__form { background: var(--chat-canvas); }
+.desktop-shell .agent-chat-prompt-card { background: var(--chat-composer-surface); border-color: var(--chat-composer-border); }
+
+@media (forced-colors: active) {
+  :root, :root[data-preset][data-theme] { --foreground: CanvasText; --muted-foreground: CanvasText; --text-weaker: CanvasText; --background: Canvas; --card: Canvas; --popover: Canvas; --sidebar: Canvas; --chrome: Canvas; --canvas: Canvas; --border: ButtonBorder; --border-strong: ButtonBorder; --selection: Highlight; --selection-foreground: HighlightText; --primary: ButtonText; --primary-foreground: ButtonFace; --ring: Highlight; --link: LinkText; }
+  .desktop-shell :is(.project-tab--active, .os-ui-button--navigation[aria-pressed='true']) { outline: 1px solid Highlight; }
+}
+
+.desktop-shell :is(h1, h2, h3, h4) { font-family: var(--font-display); font-weight: var(--weight-semibold); line-height: var(--leading-snug); letter-spacing: var(--tracking-tight); color: var(--foreground); }
+.desktop-shell h1 { font-size: var(--type-display); }
+.desktop-shell h2 { font-size: var(--type-title); }
+.desktop-shell h3 { font-size: var(--type-section); }
+.desktop-shell h4 { font-size: var(--type-body); }
+
+/* Authored media typography is independent of application UI tracking/fallback sizing. */
+.preview-title, .shorts-crop-viewport__caption-item { letter-spacing: normal; font-size-adjust: none; }
+
+/* Conversation cards: quiet surfaces; state is carried by icon, text and badge. */
+:root {
+  --task-card-surface: var(--card);
+  --task-card-border: var(--border);
+  --task-card-title: var(--foreground);
+  --task-card-body: var(--muted-foreground);
+  --task-card-meta: var(--text-weaker);
+  --task-card-status: var(--info);
+  --task-card-badge: var(--secondary);
+}
+.status-card.status-card,
+.agent-chat-approval {
+  min-inline-size: 0;
+  border: 1px solid var(--task-card-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  background: var(--task-card-surface);
+  color: var(--task-card-title);
+  box-shadow: none;
+}
+.status-card.status-card::before { display: none; }
+.status-card:has(> .status-card__icon) { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 10px; }
+.status-card__icon { inline-size: 16px; block-size: 16px; margin-block-start: 2px; color: var(--task-card-status); }
+.status-card--success { --task-card-status: var(--success); }
+.status-card--warning { --task-card-status: var(--warning); }
+.status-card--danger { --task-card-status: var(--destructive); }
+.status-card__content { min-inline-size: 0; font-size: var(--type-control); line-height: var(--leading-normal); }
+.status-card__content > :first-child { margin-block-start: 0; }
+.status-card__content > :last-child { margin-block-end: 0; }
+.agent-chat-shorts-card.agent-chat-shorts-card {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block: 8px;
+  font-family: var(--font-body);
+}
+.agent-chat-shorts-card__header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-inline-size: 0; }
+.desktop-shell .agent-chat-shorts-card__header h3 { flex: 1 1 120px; min-inline-size: 0; margin: 0; font-size: var(--type-control); font-weight: var(--weight-semibold); line-height: var(--leading-normal); letter-spacing: var(--tracking-normal); overflow-wrap: anywhere; }
+.agent-chat-shorts-card__icon { display: grid; place-items: center; flex: 0 0 16px; color: var(--task-card-status); }
+.agent-chat-shorts-card__icon svg { inline-size: 16px; block-size: 16px; }
+.agent-chat-shorts-card__stage { flex: 0 0 auto; border-radius: 4px; background: var(--task-card-badge); color: var(--task-card-status); padding: 2px 6px; font-size: var(--type-micro); font-weight: var(--weight-medium); line-height: var(--leading-normal); }
+.agent-chat-shorts-card[data-stage='completed'] { --task-card-status: var(--success); }
+.agent-chat-shorts-card:is([data-stage='partial'], [data-stage='review']) { --task-card-status: var(--warning); }
+.agent-chat-shorts-card[data-stage='failed'] { --task-card-status: var(--destructive); }
+.agent-chat-shorts-card[data-stage='cancelled'] { --task-card-status: var(--muted-foreground); }
+.agent-chat-shorts-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-inline-start: 24px; color: var(--task-card-meta); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
+.agent-chat-shorts-card > p { margin: 0; padding-inline-start: 24px; color: var(--task-card-body); font-size: var(--type-caption); line-height: var(--leading-normal); }
+.agent-chat-shorts-card__actions { padding-block-start: 8px; border-block-start: 1px solid var(--task-card-border); }
+.agent-chat-shorts-card__actions .os-ui-button { margin: 0; }
+.agent-chat-approval { container-type: inline-size; gap: 12px; }
+.agent-chat-approval__icon { inline-size: 28px; block-size: 28px; border: 1px solid var(--border); background: var(--secondary); color: var(--warning); }
+.desktop-shell .agent-chat-approval__header h3 { font-size: var(--type-body); line-height: var(--leading-normal); letter-spacing: var(--tracking-normal); }
+.agent-chat-approval__label { color: var(--task-card-meta); font-size: var(--type-micro); font-weight: var(--weight-medium); }
+.agent-chat-approval__description { color: var(--task-card-body); font-size: var(--type-control); line-height: var(--leading-normal); }
+.agent-chat-approval__details { padding-block-start: 8px; border-block-start: 1px solid var(--border); }
+.agent-chat-approval__actions { border-block-start: 1px solid var(--border); padding-block-start: 12px; gap: 8px; }
+.agent-chat-tool { border-color: var(--border); background: var(--card); }
+.agent-chat-tool__status { font-weight: var(--weight-medium); }
+.agent-chat-work__running { color: var(--muted-foreground); font-size: var(--type-control); }
+@container (max-width: 24rem) {
+  .agent-chat-shorts-card__stage { margin-inline-start: 24px; }
+  .agent-chat-approval__actions .os-ui-button { flex: 1 1 auto; }
+}
+
+/* Actual edit-version tabs share the same header surface roles. */
+.edit-version-tabs__tab { background: var(--tab-inactive); }
+.edit-version-tabs__tab[data-active='true'] { background: var(--tab-active); }
+.desktop-shell .edit-version-tabs__select.os-ui-button--navigation[aria-pressed='true']:is(:hover, :active),
+.desktop-shell .edit-version-tabs__select.os-ui-button--navigation[aria-pressed='true'] { background: transparent; color: var(--tab-active-foreground); }
+.agent-chat-work__running {
+  margin-block: 6px;
+  padding: 12px;
+  border: 1px solid var(--task-card-border);
+  border-radius: var(--radius-md);
+  background: var(--task-card-surface);
+}
+.agent-chat-work__running .agent-chat-activity__line { color: var(--task-card-title); font-size: var(--type-control); font-weight: var(--weight-medium); }
+.agent-chat-work__running .agent-chat-activity__line > :nth-child(2) { color: var(--task-card-meta); font-variant-numeric: tabular-nums; }

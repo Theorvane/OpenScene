@@ -15,7 +15,11 @@ describe('native Timeline menu source boundaries', () => {
     expect(source).toContain('onTimelineMenuCommand');
     expect(source).toContain('updateTimelineMenuState');
     expect(source).toContain('ipcRenderer.removeListener');
-    expect(source).not.toContain('event: Electron.IpcRendererEvent');
+    const subscription = source.slice(source.indexOf('onTimelineMenuCommand: (listener)'), source.indexOf('updateTimelineMenuState:'));
+    expect(subscription).toContain('parseTimelineMenuCommandId(payload)');
+    expect(subscription).toContain('listener(commandId)');
+    expect(subscription).not.toMatch(/listener\([^)]*(?:_event|event|payload)/);
+    expect(subscription).toContain('return () => ipcRenderer.removeListener(IPC_CHANNELS.timelineMenuCommand, subscription)');
   });
 
   it('Given renderer menu integration, When commands and state cross process boundaries, Then only the typed preload API is used', async () => {
