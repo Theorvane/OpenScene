@@ -117,7 +117,7 @@ jobs:
 
       - name: Package ${{ matrix.platform }}
         env:
-          # macOS signs with the Developer ID certificate and notarizes. No
+          # macOS signs with the Developer ID certificate without notarization. No
           # Windows certificate exists, and auto-discovery there would only find
           # nothing slowly.
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.platform == 'mac' }}
@@ -132,25 +132,22 @@ jobs:
           # owner", silently, from the user's side of it.
           CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npx electron-builder --${{ matrix.platform }} --publish never
 
-      # electron-builder skips notarization *silently* when the credentials are
-      # missing — "skipped macOS notarization" is a log line, not a failure. That
-      # would publish a build Gatekeeper still rejects while the release notes
-      # say it opens normally. Assert the result instead of trusting the run.
-      - name: Verify the macOS build is signed, hardened, and notarized
+      # Direct-download DMGs are deliberately unnotarized. Signature integrity,
+      # Developer ID identity and hardened runtime remain mandatory; this does
+      # not assert Gatekeeper acceptance or successful installed-app opening.
+      - name: Verify the macOS build is signed and hardened
         if: matrix.platform == 'mac'
         run: |
           for app in dist/mac*/*.app; do
             echo "checking $app"
             codesign --verify --deep --strict --verbose=1 "$app"
-            codesign -dv --verbose=2 "$app" 2>&1 | grep -q 'flags=.*runtime' || {
+            details="$(codesign -dv --verbose=2 "$app" 2>&1)"
+            printf '%s\n' "$details" | grep -q 'Authority=Developer ID Application:' || {
+              echo "::error::$app has no Developer ID Application signature"; exit 1; }
+            printf '%s\n' "$details" | grep -q 'flags=.*runtime' || {
               echo "::error::$app is not built with the hardened runtime"; exit 1; }
-            xcrun stapler validate "$app"
-            spctl -a -vvv -t exec "$app"
           done
 
       # latest*.yml and the blockmaps are what the in-app updater reads; shipping
@@ -218,6 +215,6 @@ jobs:
             gh release create "$TAG" \
               --title "OpenScene $TAG" \
               --generate-notes \
-              --notes "The macOS builds are signed with a Developer ID certificate and notarized by Apple, so they open normally. The Windows builds are unsigned, so SmartScreen warns on first run: choose More info, then Run anyway. The Linux builds are unsigned, which is normal for AppImage and deb." \
+              --notes "The macOS builds are signed with a Developer ID certificate and hardened, but not notarized by Apple. Download the DMG for your Mac; macOS may block opening. See the release notes and https://support.apple.com/en-us/102445 before making a per-app opening decision. Installed-app opening and update installation are unverified. The Windows builds are unsigned and may show SmartScreen warnings. The Linux builds are unsigned." \
               artifacts/*
           fi

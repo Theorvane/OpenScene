@@ -31,7 +31,7 @@
 ### Describe the edit
 
 <p align="center">
-  <img src="docs/assets/screenshots/chat.jpg" alt="OpenScene editing assistant showing an illustrative offline review plan beside demo interview footage and the media library" width="1440" />
+  <img src="docs/assets/screenshots/chat.jpg" alt="OpenScene editing assistant showing an illustrative offline review plan with demo interview footage and the media library" width="1440" />
 </p>
 
 *Actual app UI with an illustrative offline conversation fixture. No model was called and no edits were applied.*
