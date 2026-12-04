@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawnProcessTree } from './windowsProcessTree';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -63,7 +63,7 @@ async function renderTitle(directory: string, ffmpegPath: string, signal: AbortS
   // Fixed argv only. The Windows shell is needed for npm.cmd on standard Node installs.
   const command = ['--yes', HYPERFRAMES_PACKAGE, 'render', '.', '--output', 'motion-title.mp4', '--quality', 'looks', '--workers', '1'];
   const windows = process.platform === 'win32';
-  const child = localProcesses.launch(() => spawn(
+  const child = localProcesses.launch(() => spawnProcessTree(
     windows ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') : 'npx',
     windows ? ['/d', '/c', 'npx', ...command] : command,
     {

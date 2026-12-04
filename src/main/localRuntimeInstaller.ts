@@ -1,24 +1,47 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
-import { promisify } from 'node:util';
 import type { IpcMain } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { fail, ok } from './ipcResponses';
 import { FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE, FFMPEG_CAPTION_UNAVAILABLE, supportsCaptionRendering } from './ffmpegCaptionReadiness';
 import { localProcesses } from './localProcesses';
+import { spawnProcessTree } from './windowsProcessTree';
 
-const execute = promisify(execFile);
 const installOptions = { windowsHide: true, timeout: 20 * 60_000, maxBuffer: 2 * 1024 * 1024 };
 
 export async function executeInstaller(executable: string, args: string[]): Promise<void> {
   localProcesses.assertAvailable();
   if (process.platform === 'win32') {
-    const pending = execute(executable, args, installOptions);
-    localProcesses.track(pending.child, true);
-    await pending;
+    const child = spawnProcessTree(executable, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    localProcesses.track(child, true);
+    child.stdin.end();
+    await new Promise<void>((resolve, reject) => {
+      let bytes = 0;
+      let diagnostic = '';
+      let failure: Error | undefined;
+      const stop = (message: string): void => {
+        failure ??= new Error(message);
+        void localProcesses.terminate(child);
+      };
+      const timer = setTimeout(() => stop('Windows runtime installation timed out.'), installOptions.timeout);
+      const output = (chunk: Buffer): void => {
+        bytes += chunk.length;
+        diagnostic = (diagnostic + chunk.toString('utf8')).slice(-4096);
+        if (bytes > installOptions.maxBuffer) stop('Windows installer output exceeded the supported size.');
+      };
+      child.stdout.on('data', output); child.stderr.on('data', output);
+      child.stdin.on('error', () => { /* Process exit reports startup failure. */ });
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.once('close', code => {
+        clearTimeout(timer);
+        if (failure) reject(failure);
+        else if (code === 0) resolve();
+        else reject(new Error(`Windows runtime installer failed (${code}): ${diagnostic}`));
+      });
+    });
     return;
   }
   const child = spawn(executable, args, { detached: true, stdio: 'ignore' });

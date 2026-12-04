@@ -58,6 +58,10 @@ mac:
   # APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID in the release job.
   notarize: true
 win:
+  extraResources:
+    - from: .native/windows-supervisor
+      to: native
+      filter: ['**/openscene-process-supervisor.exe']
   icon: build/icon.png
   # No code-signing certificate either, so Windows SmartScreen warns on first run.
   #

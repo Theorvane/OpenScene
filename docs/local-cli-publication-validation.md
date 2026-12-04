@@ -4,7 +4,7 @@ The owner-supplied commits 56c28b7, 9c46bb7 and 4d6a64a are preserved.
 
 ## OpenCode boundary
 
-OpenCode chat, discovery and setup are disabled before subprocess launch. Persisted runtime identifiers remain valid and produce an actionable error. Other local CLI providers remain available.
+OpenCode chat, discovery and setup are disabled before subprocess launch. Persisted runtime identifiers remain valid and produce an actionable error. Claude Code and Codex remain available. Antigravity is separately gated before project-context transport/discovery/setup because ambient global/plugin hooks are not isolated; see the CLI project tool connection plan.
 
 On macOS arm64, installed opencode-ai 1.19.6 rejects `auth list --format json --standalone` and lacks the V2 run/API contract. The resolver prefers ~/.local/bin/opencode, so a legacy binary there would shadow the official V2 installer destination ~/.opencode/bin/opencode. No installation or credential was changed.
 
@@ -41,3 +41,9 @@ Windows ownership references:
 - https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
 - https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject
 - https://nodejs.org/api/child_process.html
+
+## Windows ownership correction (pending native validation and independent review)
+
+The new native supervisor assigns itself to a non-inheritable kill-on-close Job Object before creating any target. Normal descendants inherit that job at creation. This removes both post-spawn assignment races and PID recovery: cancellation/shutdown use the retained supervisor ChildProcess handle. A separate inherited control pipe causes supervisor exit if the app disappears; the actual target receives only an explicit standard-handle list. Target exit status and streams are forwarded, and remaining descendants are killed when the supervisor exits. Job/nested-job/startup failure has no unowned fallback. POSIX group behavior is retained. Windows runtime installers use the same boundary with their existing timeout/output budgets and executable arguments.
+
+Builds use installed Visual Studio C++ Build Tools and static CRT, compile x64 and ARM64, and ship only the two supervisor executables under resources/native/<arch>. Native inert tests cover Unicode argv/stdin/output/status, immediate descendants through cancellation/timeout/shutdown, exited leaders, owner control-pipe disappearance, missing targets and enclosing-job process limits. The existing Windows CI build invokes a named CI-only postbuild script that runs the installed electron-builder with --win --dir --publish never, disables signing discovery/credentials for this validation process and verifies both resources while excluding the test host. Normal non-CI builds retain their documented out/ behavior. macOS skips these Windows-only native fixtures; those skips are not evidence of a Windows fix. Native Windows CI and independent security/specification review are required before this hold can be cleared. Build scripts download no compiler, model or runtime. Full design and source references: docs/superpowers/plans/2026-12-04-windows-process-ownership.md.

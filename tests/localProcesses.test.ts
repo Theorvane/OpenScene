@@ -5,7 +5,7 @@ import { LocalProcessRegistry } from '../src/main/localProcesses';
 
 it('stops only tracked workers, waits for close, and blocks new workers during shutdown', async () => {
   const registry = new LocalProcessRegistry();
-  const spawnWorker = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true });
+  const spawnWorker = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); setTimeout(()=>process.exit(),8000)'], { windowsHide: true });
   const owned = registry.launch(spawnWorker);
   const other = spawnWorker();
   const otherClosed = once(other, 'close');
@@ -31,7 +31,7 @@ it('stops only tracked workers, waits for close, and blocks new workers during s
 
 it.skipIf(process.platform === 'win32')('kills a detached installer process group on shutdown', async () => {
   const registry = new LocalProcessRegistry();
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); setTimeout(()=>process.exit(),8000)'], { detached: true, stdio: 'ignore' });
   registry.track(child, true);
   await once(child, 'spawn');
   const closed = once(child, 'close');
@@ -46,7 +46,7 @@ for (const reason of ['cancellation', 'timeout', 'shutdown'] as const) {
   it.skipIf(process.platform === 'win32')(`cleans descendants after the leader exits during ${reason}`, async () => {
     const registry = new LocalProcessRegistry();
     const script = `const { spawn } = require('node:child_process');
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 1, 2] });
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); setTimeout(()=>process.exit(),8000)'], { stdio: ['ignore', 1, 2] });
       child.once('spawn', () => { process.stdout.write(String(child.pid) + '\\n'); process.exit(0); });`;
     const parent = registry.launch(() => spawn(process.execPath, ['-e', script], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }), true);
     const closed = once(parent, 'close');
@@ -65,8 +65,9 @@ for (const reason of ['cancellation', 'timeout', 'shutdown'] as const) {
       expect(parent.stderr!.destroyed).toBe(true);
     } finally {
       clearTimeout(timer);
-      try { process.kill(-parent.pid!, 'SIGKILL'); } catch {}
-      if (descendant) { try { process.kill(descendant, 'SIGKILL'); } catch {} }
+      // The detached group is retained while these inherited pipes are open.
+      // Do not recover or kill a descendant by a potentially reused numeric PID.
+      if (!parent.stdout!.destroyed) { try { process.kill(-parent.pid!, 'SIGKILL'); } catch {} }
       await closed;
     }
   });

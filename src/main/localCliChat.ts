@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawnProcessTree } from './windowsProcessTree';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -84,7 +84,7 @@ export function localChatExecutable(runtime: LocalChatRuntime): string {
 export async function discoverClaudeCodeModels(): Promise<LocalChatModel[]> {
   const env = { ...process.env };
   delete env.CLAUDECODE;
-  const child = localProcesses.launch(() => spawn(localChatExecutable('claude-code'), [
+  const child = localProcesses.launch(() => spawnProcessTree(localChatExecutable('claude-code'), [
     ...CLAUDE_CHAT_ARGS, '--input-format', 'stream-json'
   ], { cwd: tmpdir(), env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] }), true);
   try {
@@ -187,7 +187,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
     } else if (model) args.push('--model', runtime === 'opencode' && effort ? `${model}#${effort}` : model);
     if (effort && (runtime === 'claude-code' || runtime === 'agy') && !['none', 'minimal', 'ultra'].includes(effort)) args.push('--effort', effort);
     signal.throwIfAborted();
-    const child = localProcesses.launch(() => spawn(localChatExecutable(runtime), args,
+    const child = localProcesses.launch(() => spawnProcessTree(localChatExecutable(runtime), args,
       { cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] }), true);
     const terminate = (): void => { void localProcesses.terminate(child); };
     signal.addEventListener('abort', terminate, { once: true });

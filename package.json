@@ -18,7 +18,13 @@
     "theme:generate": "node scripts/generate-theme-palettes.cjs",
     "theme:check": "node scripts/generate-theme-palettes.cjs --check",
     "theme:extract-orca": "node scripts/extract-orca-theme-tokens.cjs",
-    "verify:titlebar": "electron scripts/verify-titlebar-layout.cjs"
+    "verify:titlebar": "electron scripts/verify-titlebar-layout.cjs",
+    "build:windows-supervisor": "node scripts/build-windows-supervisor.cjs",
+    "predev": "npm run build:windows-supervisor",
+    "pretest": "npm run build:windows-supervisor",
+    "prebuild": "npm run build:windows-supervisor",
+    "verify:windows-package": "node scripts/verify-windows-package.cjs",
+    "postbuild": "npm run verify:windows-package"
   },
   "dependencies": {
     "@langchain/anthropic": "^1.5.2",

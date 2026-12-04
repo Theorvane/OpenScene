@@ -1,4 +1,5 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawnProcessTree } from './windowsProcessTree';
+import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
@@ -50,7 +51,7 @@ async function readAgyQuota(): Promise<ProviderQuotaWindow[]> {
 
 export async function requestCodexAppServer(method: 'account/rateLimits/read' | 'model/list', params?: Record<string, unknown>): Promise<unknown> {
   try {
-    const child = localProcesses.launch(() => spawn(localChatExecutable('codex'), ['app-server', '--listen', 'stdio://'], {
+    const child = localProcesses.launch(() => spawnProcessTree(localChatExecutable('codex'), ['app-server', '--listen', 'stdio://'], {
       cwd: tmpdir(), windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore']
     }), true);
     try {

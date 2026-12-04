@@ -1,3 +1,4 @@
+import { spawnProcessTree } from './windowsProcessTree';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -75,7 +76,7 @@ export class GoogleFlowChrome {
     const [profile] = await Promise.all([realpath(this.profile), mkdir(this.stateDirectory, { recursive: true })]);
     const debugFile = join(profile, 'DevToolsActivePort');
     const previous = await readFile(debugFile, 'utf8').catch(() => '');
-    const chrome = localProcesses.launch(() => spawn(executable, [
+    const chrome = localProcesses.launch(() => spawnProcessTree(executable, [
       `--user-data-dir=${profile}`, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
       '--no-first-run', '--no-default-browser-check', FLOW_HOME
     ], { stdio: 'ignore', detached: process.platform !== 'win32' }), true);
@@ -118,7 +119,7 @@ export class GoogleFlowChrome {
       const windows = process.platform === 'win32';
       const args = ['--yes', FLOW_PACKAGE];
       // Only fixed arguments go through cmd on Windows. All Flow inputs are sent over MCP.
-      const worker = localProcesses.launch(() => spawn(
+      const worker = localProcesses.launch(() => spawnProcessTree(
         windows ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') : 'npx',
         windows ? ['/d', '/c', 'npx', ...args] : args, {
           cwd: input.directory, windowsHide: true, detached: !windows, stdio: ['pipe', 'pipe', 'pipe'],

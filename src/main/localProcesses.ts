@@ -1,5 +1,5 @@
-import { execFile, type ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import { isWindowsSupervised } from './windowsProcessTree';
 
 type RunningProcess = { readonly child: ChildProcess; readonly closed: Promise<void>; readonly tree: boolean };
 
@@ -15,12 +15,15 @@ export class LocalProcessRegistry {
   }
 
   track<T extends ChildProcess>(child: T, tree = false): T {
+    if (tree && process.platform === 'win32' && !isWindowsSupervised(child)) {
+      throw new Error('Windows process trees must be launched through the owned process supervisor.');
+    }
     let resolveClosed!: () => void;
     const closed = new Promise<void>(resolve => { resolveClosed = resolve; });
-    const process = { child, closed, tree };
-    this.running.add(process);
+    const tracked = { child, closed, tree };
+    this.running.add(tracked);
     child.once('close', () => {
-      this.running.delete(process);
+      this.running.delete(tracked);
       resolveClosed();
     });
     return child;
@@ -42,16 +45,9 @@ export class LocalProcessRegistry {
       if (pid === undefined) return entry.closed;
       // An exited leader may leave descendants holding its pipes open. Its
       // detached POSIX group still belongs to this tracked launch.
-      // Windows has no retained tree handle here. Never taskkill an exited
-      // PID: it can be reused by an unrelated process. A job supervisor is needed.
+      // Windows supervisor exit closes the job, including orphaned descendants.
       if ((!tree || process.platform === 'win32') && (child.exitCode !== null || child.signalCode !== null)) return entry.closed;
-      if (tree && process.platform === 'win32') {
-        const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
-        await new Promise<void>(resolve => {
-          execFile(join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'],
-            { windowsHide: true, timeout: 5000 }, () => resolve());
-        });
-      } else if (tree) {
+      if (tree && process.platform !== 'win32') {
         // POSIX tree workers launch detached in their own process group.
         try { process.kill(-pid, 'SIGKILL'); } catch { /* The process group may already have exited. */ }
       }
