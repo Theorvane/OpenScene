@@ -10,7 +10,19 @@ import { registerAgentExtensions } from '../src/main/agentExtensions';
 import { registerInactiveGeneration } from '../src/main/inactiveGeneration';
 import { IPC_CHANNELS } from '../src/shared/ipc';
 import { GoogleFlowChrome } from '../src/main/googleFlowChrome';
+import { AIMessage } from '@langchain/core/messages';
+import { buildAgentChatGraph } from '../src/main/agentChatGraph';
+import { AgentChatSessionManager } from '../src/main/agentChatSession';
 vi.mock('electron', () => ({ dialog: {} }));
+
+it('composes an editing-only model prompt without retired Flow or Settings directions', async () => {
+  let prompt = '';
+  const manager = new AgentChatSessionManager(buildAgentChatGraph({ tools: [], mutatingToolNames: new Set(),
+    createModel: () => ({ invoke: async messages => { prompt = messages.map(message => String(message.content)).join('\n'); return new AIMessage('Edit imported footage.'); } }) }));
+  await manager.sendMessage({ conversationId: 'scope-prompt', modelId: 'fixture', text: 'Edit my imported video' });
+  expect(prompt).not.toMatch(/Flow credits|Chrome login|Flow window|generateGoogleFlowVideo/);
+  expect(prompt).toContain('Source-video generation');
+});
 
 it('omits generation from both registered catalogs and rejects a persisted tool call', async () => {
   const server = new OpenVideoMcpServer();

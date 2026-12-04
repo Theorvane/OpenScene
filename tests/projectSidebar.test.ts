@@ -76,7 +76,17 @@ it('offers one create/open action and confirms external removal without claiming
     expect(remove).toHaveBeenCalledWith('a');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('삭제하지 못했습니다');
-    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="프로젝트 작업 닫기"]')!.click(); await new Promise(resolve => setTimeout(resolve, 10)); });
-    expect(document.activeElement).toBe(host.querySelector('summary'));
+    // FocusScope restores focus asynchronously. Await that semantic event,
+    // within the existing test deadline, instead of racing a fixed 10 ms sleep.
+    let focused!: (event: FocusEvent) => void;
+    const restored = new Promise<void>(resolve => {
+      focused = event => { if (event.target === host.querySelector('summary')) resolve(); };
+      document.addEventListener('focusin', focused);
+    });
+    try {
+      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="프로젝트 작업 닫기"]')!.click());
+      await restored;
+      expect(document.activeElement).toBe(host.querySelector('summary'));
+    } finally { document.removeEventListener('focusin', focused); }
   } finally { act(() => root.unmount()); host.remove(); }
 });
