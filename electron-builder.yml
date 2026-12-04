@@ -53,10 +53,9 @@ mac:
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # A Developer ID signature alone still trips Gatekeeper with "Apple cannot
-  # check it for malicious software"; only notarization clears it. Driven by
-  # APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID in the release job.
-  notarize: true
+  # Owner-selected direct DMG distribution: signed and hardened, not notarized.
+  # Gatekeeper may block opening; release notes disclose the per-app decision.
+  notarize: false
 win:
   extraResources:
     - from: .native/windows-supervisor
