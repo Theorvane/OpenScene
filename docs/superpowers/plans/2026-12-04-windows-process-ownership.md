@@ -24,5 +24,10 @@ Official references:
 - https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject
 - https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
 - https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute
+- https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess
 
 Sources establish that children inherit their parent's job chain unless breakaway is allowed, and that an already job-assigned process can join a new empty nested job where the host permits nesting. No containment claim is made for privileged services/WMI creating processes on behalf of a tool, or for malicious arbitrary native code; CLI tools remain independently restricted by existing isolation gates.
+
+The owner-control watcher uses TerminateProcess on its own pseudo-handle rather than asynchronously calling ExitProcess while main may hold CRT/DLL locks. Microsoft documents the DLL-detach deadlock risk when another thread's state is unknown. Normal target completion still forwards the leader exit status.
+
+Native CI at 01677c3 compiled x64/ARM64 and passed all eight Windows ownership fixtures (job 144844370929), but the full Windows suite failed an existing assetLibraryConcurrency fixture after its 1,000 asynchronous writes exceeded five seconds; build/packaging were consequently skipped and the hold remains. That fixture now mutates a real file immediately after a completed copy read, while retaining actual copying/hashing/persistence, eliminating disk-speed scheduling as the test oracle. No asset-import production behavior changed. Final-head checks and independent review remain mandatory.

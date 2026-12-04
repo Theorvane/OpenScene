@@ -31,7 +31,10 @@ static DWORD WINAPI watchOwner(void* control) {
   while (ReadFile(static_cast<HANDLE>(control), buffer, sizeof(buffer), &read, nullptr) && read) {}
   // EOF means the app no longer owns this supervisor. OS handle teardown closes
   // the sole job handle and kills its members, including descendants with pipes.
-  ExitProcess(125);
+  // Main may be in CRT allocation or CreateProcess. Avoid DLL detach deadlocks
+  // when its state is unknown (Microsoft's ExitProcess guidance).
+  if (!TerminateProcess(GetCurrentProcess(), 125)) ExitProcess(125);
+  return 0;
 }
 
 int wmain(int argc, wchar_t** argv) {
