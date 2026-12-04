@@ -37,7 +37,10 @@ it('starts provider installation and sign-in and refreshes when the user returns
   }
 });
 
-it('explains the OpenCode isolation gate without probing or changing its login', async () => {
+it.each([
+  { runtime: 'opencode' as const, name: 'OpenCode CLI', reason: 'text-only isolation cannot be enforced' },
+  { runtime: 'agy' as const, name: 'Antigravity CLI', reason: 'global and plugin hooks' }
+])('explains the $runtime isolation gate without probing or changing its login', async ({ runtime, name, reason }) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   setLanguage('en');
   const request = vi.fn();
@@ -45,8 +48,8 @@ it('explains the OpenCode isolation gate without probing or changing its login',
   const host = document.createElement('div');
   const root = createRoot(host);
   try {
-    await act(async () => root.render(createElement(LocalChatRuntimeSettings, { runtime: 'opencode', name: 'OpenCode CLI', visible: true })));
-    expect(host.textContent).toContain('text-only isolation cannot be enforced');
+    await act(async () => root.render(createElement(LocalChatRuntimeSettings, { runtime, name, visible: true })));
+    expect(host.textContent).toContain(reason);
     expect([...host.querySelectorAll('button')].every(button => button.disabled)).toBe(true);
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(request).not.toHaveBeenCalled();

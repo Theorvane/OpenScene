@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { buildCliEditorRequest, parseCliEditorResponse } from './localCliEditorProtocol';
 import { AIMessage, type BaseMessage } from '@langchain/core/messages';
-import { OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
 import { localProcesses } from './localProcesses';
 import { localCliTokenTotal, providerRequestUsage } from './providerUsage';
 
@@ -126,6 +126,9 @@ export async function discoverClaudeCodeModels(): Promise<LocalChatModel[]> {
 }
 
 function assertChatAvailable(runtime: LocalChatRuntime): void {
+  // Native tool denies do not suppress ambient lifecycle hooks or plugins.
+  // Never send context until upstream customization isolation is established.
+  if (runtime === 'agy') throw new Error(AGY_CHAT_UNAVAILABLE);
   if (runtime === 'opencode') throw new Error(OPENCODE_CHAT_UNAVAILABLE);
 }
 

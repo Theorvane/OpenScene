@@ -123,16 +123,6 @@ describe('Local CLI chat runtimes', () => {
     await expect(invokeLocalChat('claude-code', [new HumanMessage('Shorten this')])).rejects.toThrow('claude auth login');
   });
 
-  it('sends Antigravity a JSON prompt and streams only final-answer deltas', async () => {
-    fixture.mode = 'agy';
-    const onText = vi.fn();
-    const response = await invokeLocalChat('agy', [new HumanMessage('Shorten this')], { onText }, 'gemini-4-carbon', 'low');
-    expect(response.content).toBe('Try a tighter cut.');
-    expect(onText.mock.calls).toEqual([['Try '], ['Try a tighter cut.']]);
-    const settings = JSON.parse(fixture.args[fixture.args.indexOf('--settings') + 1]!);
-    expect(settings.permissions.deny).toEqual(expect.arrayContaining(['read_file(*)', 'command(*)', 'mcp(*)']));
-    expect(fixture.args.slice(-4)).toEqual(['--model', 'gemini-4-carbon', '--effort', 'low']);
-  });
 
   it('shows Codex agent messages and waits for turn completion', async () => {
     fixture.mode = 'codex';
