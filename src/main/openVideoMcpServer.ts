@@ -1,3 +1,4 @@
+import { INACTIVE_MEDIA_GENERATION } from '../shared/productScope';
 import { planAutoClipEdit } from '../shared/autoClipPlan';
 import { getMcpServerDefinition, McpResource, McpServer, McpTool } from '@theorvane/type-mcp';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ import { connectVideoClips } from '../shared/videoCanvas';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
-import { GOOGLE_FLOW_VIDEO_TOOL, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
+import { googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
@@ -76,14 +77,10 @@ async function defaultWatchFrameExtractor(input: {
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
-  private googleFlowVideo: GoogleFlowVideo | undefined;
-
-  setGoogleFlowVideo(service: GoogleFlowVideo): void { this.googleFlowVideo = service; }
-
-  @McpTool({ name: GOOGLE_FLOW_VIDEO_TOOL, input: googleFlowVideoInput,
-    description: 'Use Google Gemini Omni to generate a video from a prompt, an optional imported image, or the end of the active timeline. Saves the MP4 into the project and appends continuations in a child edit when possible. Requires explicit approval for each potentially billable request and any image sent to Google.' })
-  async generateGoogleFlowVideo(params: z.input<typeof googleFlowVideoInput>, signal?: AbortSignal) {
-    return this.googleFlowVideo?.generate(params, signal) ?? { success: false, error: 'Google video generation is unavailable.' };
+  // Keep legacy source calls harmless; generation is deliberately unregistered.
+  setGoogleFlowVideo(_service: GoogleFlowVideo): void {}
+  async generateGoogleFlowVideo(_params: z.input<typeof googleFlowVideoInput>, _signal?: AbortSignal) {
+    return { success: false, error: INACTIVE_MEDIA_GENERATION };
   }
   async exportProjectVideoForChat(params: Parameters<OpenVideoMcpServer['exportProjectVideo']>[0], signal?: AbortSignal, onProgress?: (percent: number) => void) {
     signal?.throwIfAborted();

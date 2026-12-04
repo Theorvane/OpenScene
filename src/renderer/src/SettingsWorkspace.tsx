@@ -107,20 +107,6 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
   const [whisper, setWhisper] = useState<WhisperCppRuntimeStatus | null>(null);
   const [whisperError, setWhisperError] = useState('');
   const [installingRuntime, setInstallingRuntime] = useState<'ffmpeg' | 'whisper' | null>(null);
-  const [openingFlow, setOpeningFlow] = useState(false);
-  const [flowStatus, setFlowStatus] = useState('');
-  const openFlow = async (): Promise<void> => {
-    setOpeningFlow(true);
-    setFlowStatus('');
-    try {
-      const response = await window.videoTool.openGoogleFlowChrome();
-      setFlowStatus(response.ok ? 'Sign in to Google in the Flow Chrome window.' : response.error.message);
-    } catch {
-      setFlowStatus('Google Flow Chrome could not be opened.');
-    } finally {
-      setOpeningFlow(false);
-    }
-  };
   const [installError, setInstallError] = useState('');
   const recheckRuntimes = (): void => {
     setFfmpegState({ status: 'loading' });
@@ -341,13 +327,6 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
           <>
             <p className="settings-account-intro">{t('Installing tools may download files. Linux system packages may require administrator authorization.')}</p>
             <div className="settings-list">
-              <div className="settings-list__row">
-                <div className="settings-list__main settings-list__main--stacked">
-                  <span className="settings-list__name">Google Flow</span>
-                  <span className="settings-list__note" role="status">{t(flowStatus || 'Sign in with Chrome to generate videos using Flow credits.')}</span>
-                </div>
-                <Button disabled={openingFlow} onClick={() => void openFlow()}>{t('Open Google Flow in Chrome')}</Button>
-              </div>
               <div className="settings-list__row">
                 <div className="settings-list__main settings-list__main--stacked">
                   <span className="settings-list__name">FFmpeg</span>

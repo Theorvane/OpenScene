@@ -21,6 +21,7 @@ import { getLlmModel } from '../shared/llmModels';
 import { discoveredOllamaModel } from './ollamaDiscovery';
 
 export const EXISTING_FOOTAGE_EDIT_POLICY =
+  'Source-video generation, production boards and voice synthesis are inactive. Edit supplied media with the supported project tools. ' +
   'Existing-footage montages are local timeline edits. When a project already has imported video assets and the user asks for a montage, frag movie, highlight reel, or cut, work with those assets. ' +
   'Inspect relevant source clips with watchProjectVideo when their content is unclear, and use project/timeline tools to place and trim existing asset IDs. ' +
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
@@ -31,8 +32,6 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'clips, adjust clip effects, start FFmpeg export. ' +
   'Help users edit imported footage and build connected clip sequences. ' +
   'For requested animated intros, chapter titles, and end cards, use renderHyperframesTitle on the active project. It imports the approved rendered clip into the media library. ' +
-  'When the user requests Google Flow or generated footage from text, an imported image, or the current edit ending, use generateGoogleFlowVideo after approval. Use continueTimeline for continuation, report the saved asset and any child edit returned, and report a placement warning if present. ' +
-  'For Flow credits or Chrome login, use backend=chrome and the Flow project link provided by the user. If the link is missing, ask them to copy it from the Flow window opened in Settings → Local Tools. Do not fall back to an API-key request. ' +
   'For a requested edit, apply it with createProjectEdit as one approved batch on the active project, yielding a saved editable child. Do not leave a plan or a canvas draft instead of applying the requested edit. ' +
   'For a shorter highlight cut such as a five-minute version, use createProjectEdit with ordered non-overlapping retained timeline ranges. Cut near complete phrases using transcript evidence; this tool keeps video, separate audio, and timed captions synchronized. Use the current edit timeline clock, converting original asset times through clip placement, speed and trims. Use AutoClip only when the user asks for shorts or explicitly invokes that skill. ' +
   'For shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results. ' +
