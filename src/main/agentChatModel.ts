@@ -238,7 +238,8 @@ export function createAgentChatModel(
       if (modelNameParts.length && (modelNameParts.length !== (runtime === 'opencode' ? 2 : 1) || modelNameParts.some(part => !LOCAL_CHAT_MODEL_NAME.test(part)))) {
         throw new AgentChatModelConfigurationError('Invalid local CLI model selection.');
       }
-      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort) };
+      const editorTools = toolsForAgentInteractionMode(tools, interactionMode).filter(tool => runtime !== 'agy' || tool.name !== 'watchProjectVideo');
+      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort, editorTools) };
     }
     const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);

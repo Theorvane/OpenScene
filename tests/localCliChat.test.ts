@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { discoverClaudeCodeModels, invokeLocalChat } from '../src/main/localCliChat';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import { IPC_CHANNELS } from '../src/shared/ipc';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { tool } from '@langchain/core/tools';
+import { z } from 'zod';
 import { readLocalChatRuntimeStatus, registerLocalChatRuntimeSetup, parseAgyModels } from '../src/main/localChatRuntimeSetup';
 
-const fixture = vi.hoisted(() => ({ mode: 'success', args: [] as string[] }));
+const fixture = vi.hoisted(() => ({ mode: 'success', args: [] as string[], images: [] as { path: string; bytes: string; mode: number }[], onSpawn: undefined as (() => void) | undefined }));
 
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -13,12 +16,14 @@ vi.mock('node:child_process', async importOriginal => {
     ...actual,
     spawn: (_file: string, args: string[], options: Parameters<typeof actual.spawn>[2]) => {
       fixture.args = args;
+      fixture.images = args.flatMap((arg, index) => arg === '--image' ? [{ path: args[index + 1]!, bytes: readFileSync(args[index + 1]!, 'utf8'), mode: statSync(args[index + 1]!).mode & 0o777 }] : []);
     const script = String.raw`
         let prompt = '';
         process.stdin.setEncoding('utf8');
         const respond = () => {
-          if (prompt.includes('PROJECT_INTERNALS') || !prompt.includes('Shorten this')) process.exit(2);
+          if (!prompt.includes('Shorten this') || (process.argv[1] === 'context' && !prompt.includes('PROJECT_INTERNALS'))) process.exit(2);
           const emit = event => console.log(JSON.stringify(event));
+          if (process.argv[1] === 'wait') { setInterval(()=>{},1000); return; }
           if (process.argv[1] === 'opencode') {
             const config = JSON.parse(require('node:fs').readFileSync('opencode.json', 'utf8'));
             if (!config.policies.some(rule => rule.action === 'tool.use' && rule.effect === 'deny')) process.exit(4);
@@ -26,6 +31,11 @@ vi.mock('node:child_process', async importOriginal => {
             emit({type: 'text', part: {type: 'text', text: 'Try a tighter cut.'}});
             emit({type: 'step_finish', part: {type: 'step-finish'}});
             return;
+          }
+          if (process.argv[1] === 'codex-tools') {
+            emit({type:'item.completed',item:{type:'agent_message',text:'Inspecting the selected video.'}});
+            emit({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({type:'tool_calls',calls:[{name:'getProjectTimeline',args:{projectId:'project-1'}}]})}});
+            emit({type:'turn.completed'}); return;
           }
           if (process.argv[1] === 'codex') {
             emit({type: 'item.completed', item: {type: 'reasoning', text: 'Hidden'}});
@@ -73,7 +83,9 @@ vi.mock('node:child_process', async importOriginal => {
           process.stdin.on('data', chunk => { prompt += chunk; });
           process.stdin.on('end', respond);
         }`;
-      return actual.spawn(process.execPath, ['-e', script, fixture.mode], options);
+      const child = actual.spawn(process.execPath, ['-e', script, fixture.mode], options);
+      child.once('spawn', () => fixture.onSpawn?.());
+      return child;
     }
   };
 });
@@ -96,8 +108,8 @@ describe('Local CLI chat runtimes', () => {
     ]);
     expect(fixture.args).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--safe-mode']));
   });
-  it('streams cumulative text and sends only the chat transcript to the CLI', async () => {
-    fixture.mode = 'success';
+  it('streams cumulative text and preserves the supplied system context', async () => {
+    fixture.mode = 'context';
     const onText = vi.fn();
     const response = await invokeLocalChat('claude-code', [new SystemMessage('PROJECT_INTERNALS'), new HumanMessage('Shorten this')], { onText });
     expect(response.content).toBe('Try a tighter cut.');
@@ -137,6 +149,35 @@ describe('Local CLI chat runtimes', () => {
     await expect(invokeLocalChat('opencode', [new HumanMessage('Shorten this')]))
       .rejects.toThrow('text-only isolation cannot be enforced');
     expect(fixture.args).toEqual([]);
+  });
+
+  it('parses the final Codex tool response separately from progress and cleans explicit image attachments', async () => {
+    fixture.mode = 'codex-tools';
+    const tools = [tool(async () => 'timeline', { name: 'getProjectTimeline', description: 'Read timeline', schema: z.object({ projectId: z.string() }) })];
+    const onText = vi.fn();
+    const response = await invokeLocalChat('codex', [new HumanMessage({ content: [
+      { type: 'text', text: 'Shorten this. Source timestamp: 1000ms' },
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,aGVsbG8=' } }
+    ] })], { onText }, 'gpt-6.2-sol', undefined, tools);
+    expect(response.tool_calls?.[0]).toMatchObject({ name: 'getProjectTimeline', args: { projectId: 'project-1' } });
+    expect(fixture.images).toHaveLength(1);
+    expect(fixture.images[0]?.bytes).toBe('hello');
+    if (process.platform !== 'win32') expect(fixture.images[0]?.mode).toBe(0o600);
+    expect(existsSync(fixture.images[0]!.path)).toBe(false);
+    expect(onText).not.toHaveBeenCalled();
+  });
+
+  it('cancels a running CLI and removes frame attachments before returning', async () => {
+    fixture.mode = 'wait';
+    const controller = new AbortController();
+    fixture.onSpawn = () => controller.abort();
+    try {
+      await expect(invokeLocalChat('codex', [new HumanMessage({ content: [
+        { type: 'text', text: 'Shorten this' }, { type: 'image_url', image_url: 'data:image/jpeg;base64,aGVsbG8=' }
+      ] })], { signal: controller.signal })).rejects.toThrow(/cancel|abort/i);
+      expect(fixture.images).toHaveLength(1);
+      expect(existsSync(fixture.images[0]!.path)).toBe(false);
+    } finally { fixture.onSpawn = undefined; }
   });
 });
 

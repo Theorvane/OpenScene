@@ -26,9 +26,9 @@ const POPOVER_WIDTH_PX = 380;
 const DISCOVERABLE_RUNTIMES = ['claude-code', 'agy', 'codex'] as const;
 const LOCAL_CONNECTIONS = {
   opencode: { providerId: 'opencode', providerLabel: 'OpenCode', label: 'OpenCode CLI', hint: OPENCODE_CHAT_UNAVAILABLE },
-  codex: { providerId: 'openai', providerLabel: 'OpenAI', label: 'Codex CLI', hint: 'Run codex login in a terminal. This mode supports text chat.' },
-  'claude-code': { providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude Code', hint: 'Install the official CLI and run claude auth login in a terminal. This mode supports text chat.' },
-  agy: { providerId: 'google_gemini', providerLabel: 'Google', label: 'Antigravity CLI', hint: 'Run agy in a terminal to sign in. This mode supports text chat.' }
+  codex: { providerId: 'openai', providerLabel: 'OpenAI', label: 'Codex CLI', hint: 'Run codex login in a terminal. OpenScene project tools use the existing approval flow.' },
+  'claude-code': { providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude Code', hint: 'Install the official CLI and run claude auth login in a terminal. OpenScene project tools use the existing approval flow.' },
+  agy: { providerId: 'google_gemini', providerLabel: 'Google', label: 'Antigravity CLI', hint: 'Run agy in a terminal to sign in. OpenScene project tools use the existing approval flow.' }
 } as const;
 const EFFORT_LABELS: Readonly<Record<string, string>> = {
   none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High',
