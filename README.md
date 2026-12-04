@@ -30,6 +30,12 @@
 
 ### Describe the edit
 
+<p align="center">
+  <img src="docs/assets/screenshots/chat.jpg" alt="OpenScene editing assistant showing an illustrative offline review plan beside demo interview footage and the media library" width="1440" />
+</p>
+
+*Actual app UI with an illustrative offline conversation fixture. No model was called and no edits were applied.*
+
 Ask the editing assistant to trim a sequence, adjust the picture, add captions, or make shorts from your footage. Review proposed changes and approve the work. The agent uses the editor's shared project tools; rejected edit batches do not save partial changes.
 
 Connect a supported model provider, configure a local Ollama model, or use a supported installed CLI runtime. Available tools depend on the chosen connection. [Agent capabilities →](docs/hybrid-ai-editor-direction.md)
