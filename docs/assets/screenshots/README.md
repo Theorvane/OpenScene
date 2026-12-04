@@ -6,6 +6,7 @@ using an isolated temporary userData profile and a demo project named
 
 - `editor.jpg`: Edit view with four source clips and a styled caption.
 - `canvas.jpg`: Nodes view of the same edit.
+- `chat.jpg`: actual Chat view with the Program Monitor and media library; 1600×1000 JPEG, 134917 bytes. The displayed conversation is an illustrative offline fixture, not a live model response or an applied edit.
 - `appearance-dark.jpg` and `appearance-light.jpg`: actual Appearance settings.
 
 The imported demo files are `ai_talk_en.mp4` and `ai_talk.mp4` from the pinned
@@ -20,3 +21,5 @@ empty account-usage snapshot instead of reading the host user's CLI quotas.
 Product layout, media, timeline and settings render through the real app.
 
 Screenshots document a development build; published release builds can differ.
+
+The chat screenshot was captured from the built app at source c1d4a4b, using the same isolated demo profile. Its saved conversation contains only an example editing request and a proposed review plan, explicitly labeled illustrative in the image and README caption. No approvals, tool results, completed exports or AutoClip successes were fabricated. Chat mode shows the actual supported Program Monitor/chat/media layout; the Timeline is available in Edit mode, not invented beside Chat. Capture-only handlers returned empty usage/model discovery and not-installed CLI status, and blocked send/approve/model actions, so no host accounts, quotas or CLI/auth/model requests were read or used. The UI shows that a model still needs to be selected. No screenshot HTML mockup or composite was used.
