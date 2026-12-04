@@ -2,7 +2,31 @@ import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const copyBoundary = vi.hoisted(() => ({ sourcePath: '', afterRead: undefined as (() => Promise<void>) | undefined }));
+// Keep real handles, copying, hashing and project persistence. Synchronize one
+// mutation with a completed source read rather than racing 1,000 disk writes
+// against an arbitrarily sized import on a loaded native runner.
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, open: async (...args: Parameters<typeof actual.open>) => {
+    const file = await actual.open(...args);
+    if (args[0] !== copyBoundary.sourcePath || !copyBoundary.afterRead) return file;
+    return new Proxy(file, { get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (key === 'read') return async (...readArgs: unknown[]) => {
+        const result = await Reflect.apply(value, target, readArgs);
+        const mutate = copyBoundary.afterRead;
+        copyBoundary.afterRead = undefined;
+        await mutate?.();
+        return result;
+      };
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  } };
+});
+afterEach(() => { copyBoundary.sourcePath = ''; copyBoundary.afterRead = undefined; });
 
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { ProjectStore } from '../src/main/projectStore';
@@ -80,11 +104,16 @@ describe('asset library concurrency', () => {
       // Given
       const root = join(directory, 'projects');
       const sourcePath = join(directory, 'changing.webm');
-      await writeFile(sourcePath, Buffer.alloc(32 * 1_024 * 1_024));
+      await writeFile(sourcePath, Buffer.alloc(128 * 1_024));
       const projects = new ProjectStore(root);
       const project = await projects.create({ name: 'Changing source' });
       const assets = new AssetLibraryStore(root, projects);
-      const source = await open(sourcePath, 'r+');
+      copyBoundary.sourcePath = sourcePath;
+      copyBoundary.afterRead = async () => {
+        const source = await open(sourcePath, 'r+');
+        try { await source.write(Buffer.from([1]), 0, 1, 0); await source.sync(); }
+        finally { await source.close(); }
+      };
 
       // When
       const importPromise = assets.import({
@@ -94,19 +123,8 @@ describe('asset library concurrency', () => {
         kind: 'video',
         mimeType: 'video/webm'
       });
-      const mutationPromise = (async (): Promise<void> => {
-        const byte = Buffer.alloc(1);
-        for (let index = 0; index < 1_000; index += 1) {
-          byte[0] = index % 255;
-          await source.write(byte, 0, 1, index % 1_024);
-          await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
-        }
-      })();
-
       // Then
       await expect(importPromise).rejects.toThrow('Asset source or destination changed while it was being copied.');
-      await mutationPromise;
-      await source.close();
       expect((await projects.open(project.id))?.assets).toEqual([]);
       await expect(stat(join(root, project.id, 'assets'))).rejects.toThrow();
     });

@@ -21,7 +21,8 @@ describe('Edit Agent workspace wiring', () => {
     expect(context).toContain('activeProject');
     expect(context).toContain('sendMessage');
     expect(panel).not.toContain('agent-chat-panel__title');
-    expect(panel).toContain('<AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings} />');
+    expect(panel).toContain('<AgentModelPicker reasoningEffort={reasoningEffort}');
+    expect(panel).toContain('onLocalChatRuntimeChange={setLocalChatRuntime}');
     expect(panel).not.toContain('AgentChatSessionPicker');
     expect(sidebar).toContain('videoChatTabs={editTree(project, props.projects.filter(child => child.editVersion?.rootProjectId === project.id))}');
     expect(sidebar).toContain('onOpenVideoChat={props.onOpenVideoChat}');
@@ -35,9 +36,10 @@ describe('Edit Agent workspace wiring', () => {
     expect(panel).toContain("if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message} />");
     expect(panel).toContain('row.messages.map(message => <li key={message.id}><AgentChatMessageView message={message} /></li>)');
     expect(panel).toContain('agent-chat-approval');
-    expect(panel).toContain('Reset conversation');
+    expect(panel).not.toContain('Reset conversation');
     expect(panel).toContain('Tell OpenScene what to do…');
-    expect(panel).toContain('Respond to the approval above first...');
+    expect(panel).toContain('Write a follow-up…');
+    expect(panel).toContain('Queued messages ({count})');
     expect(panel).toContain('agent-chat-panel__form');
     expect(panel).not.toContain('EditAgentWorkspace');
     expect(panel).not.toContain('AgentChatToggle');

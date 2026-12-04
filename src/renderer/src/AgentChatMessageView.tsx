@@ -1,13 +1,13 @@
 import { useI18n } from './i18n';
-import { createContext, useContext, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, type ReactElement } from 'react';
+
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
-import {
-  describeAgentChatToolResult,
-  parseAgentChatMarkdown,
-  type AgentChatInline
-} from './agentChatTranscript';
+import { describeAgentChatToolResult } from './agentChatTranscript';
 import { extractRequestedShortsCards } from './editor/requestedShortsCard';
+import { readSentChatSkills } from './agentChatDraft';
 
 const ROLE_LABELS: Readonly<Record<'user' | 'assistant', string>> = {
   user: 'You',
@@ -20,49 +20,16 @@ const TOOL_STATUS_ICONS: Readonly<Record<string, string>> = {
   unknown: '·'
 };
 
-function renderInline(spans: readonly AgentChatInline[]): ReactNode {
-  return spans.map((span, index) => {
-    if (span.kind === 'strong') return <strong key={index}>{span.value}</strong>;
-    if (span.kind === 'code') {
-      return (
-        <code key={index} className="agent-chat-message__code">
-          {span.value}
-        </code>
-      );
-    }
-    return <span key={index}>{span.value}</span>;
-  });
-}
-
 function AgentChatMarkdown({ text }: { readonly text: string }): ReactElement {
   return (
     <div className="agent-chat-message__body">
-      {parseAgentChatMarkdown(text).map((block, index) => {
-        if (block.kind === 'code') {
-          return (
-            <pre key={index} className="agent-chat-message__pre">
-              <code>{block.value}</code>
-            </pre>
-          );
-        }
-        if (block.kind === 'bullets' || block.kind === 'ordered') {
-          const items = block.items.map((spans, itemIndex) => <li key={itemIndex}>{renderInline(spans)}</li>);
-          return block.kind === 'bullets' ? (
-            <ul key={index} className="agent-chat-message__list">
-              {items}
-            </ul>
-          ) : (
-            <ol key={index} className="agent-chat-message__list">
-              {items}
-            </ol>
-          );
-        }
-        return (
-          <p key={index} className="agent-chat-message__text">
-            {renderInline(block.spans)}
-          </p>
-        );
-      })}
+      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+        p: ({ children }) => <p className="agent-chat-message__text">{children}</p>,
+        ul: ({ children, className }) => <ul className={['agent-chat-message__list', className].filter(Boolean).join(' ')}>{children}</ul>,
+        ol: ({ children, start }) => <ol className="agent-chat-message__list" start={start}>{children}</ol>,
+        pre: ({ children }) => <pre className="agent-chat-message__pre">{children}</pre>,
+        table: ({ children }) => <div className="agent-chat-message__table-scroll"><table>{children}</table></div>
+      }}>{text}</Markdown>
     </div>
   );
 }
@@ -158,10 +125,14 @@ export function AgentChatMessageView({
   }
 
   const role = message.role;
+  const { labels, text } = role === 'user' ? readSentChatSkills(message.text) : { labels: [], text: message.text };
   return (
     <div className={`agent-chat-message agent-chat-message--${role}`}>
       <span className={role === 'user' ? 'visually-hidden' : 'agent-chat-message__role'}>{t(ROLE_LABELS[role])}</span>
-      <AgentChatMarkdown text={message.text} />
+      {labels.length > 0 && <div className="agent-chat-draft-tags agent-chat-draft-tags--sent">
+        {labels.map((label, index) => <span key={`${index}-${label}`} className="agent-chat-draft-tag"><span>{label}</span></span>)}
+      </div>}
+      {text && <AgentChatMarkdown text={text} />}
     </div>
   );
 }

@@ -1,76 +1,112 @@
-# OpenScene
+<h1 align="center">
+  <img src="resources/icon-128.png" alt="" width="56" valign="middle" /> OpenScene
+</h1>
 
-OpenScene is a natural-language video editor. Describe what you want, review the result, and refine it with timeline and node-based editing.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6366f1?style=flat" alt="MIT license" /></a>
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-6366f1?style=flat" alt="Desktop: macOS, Windows and Linux" />
+</p>
 
-자연어로 영상을 만들고 다듬는 영상 편집 도구.
+<h2 align="center">Your footage. Your words. One edit.</h2>
 
-Start with your own local video files. One core workflow turns an imported video into multiple reviewable shorts: choose a configured model, review the proposed source ranges and captions, approve editable result projects, then refine and batch export the saved results. Candidate selection depends on transcript evidence and can return fewer clips or none. This edits supplied footage; it does not generate source video from a prompt.
+<p align="center">
+  An open-source video editor with an editing assistant, a precise timeline, and a connected node canvas.<br />
+  Start with your own media. Describe the change, review it, and keep refining the same project.
+</p>
 
-## One project, three ways to edit
+<p align="center">내 영상으로 시작해, 말로 편집하고 타임라인과 노드로 다듬으세요.</p>
 
-| Step | Use it for |
-| --- | --- |
-| **1. Describe in natural language** | Tell Assistant the edit you want; inspect its proposal and approve changes using the shared editing operations. |
-| **2. Refine on Timeline** | Review the result, trim and split clips, arrange tracks, adjust effects, and style titles and captions. |
-| **3. Shape a node workflow** | Connect Canvas blocks or use quick-start recipes, adjust their parameters, and apply the result to Timeline. |
+<p align="center">
+  <a href="https://github.com/Theorvane/OpenScene/releases"><strong>Download</strong></a> ·
+  <a href="#run-from-source"><strong>Run from source</strong></a> ·
+  <a href="docs/README.md"><strong>Documentation →</strong></a>
+</p>
 
-Timeline is the sequence used for playback and export. Canvas already supports saved node graphs, four quick starts and 12 processing blocks; **Apply workflow** materializes a branch into timeline tracks. Changing a node does not start a render. Quick-start recipes are fixed starting configurations, not automatic semantic highlight detection or a general recipe marketplace.
+<p align="center">
+  <img src="docs/assets/screenshots/editor.jpg" alt="OpenScene editing an interview with a Program Monitor, multi-clip timeline, project tree and media library" width="1440" />
+</p>
 
-Request shorts or highlights in Natural chat when needed. The video list shows requested jobs and results; Precision and Nodes provide manual detail controls without a side chat. Results use portrait framing with contain fit; automatic subject tracking is not implemented. Model quality requires separate validation. Active development targets the desktop app; mobile support is deferred. See [current shorts scope](docs/local-shorts-backend.md) and [recorded verification limits](docs/shorts-media-validation.md).
+## One project, three ways to work
 
-The left sidebar owns project creation, folder opening, rename and removal, with Settings at the bottom. Editing requests use registered project tools and explicit approvals. App-window computer-use automation has been removed. Broader reusable recipe workflows remain a product direction.
+### Describe the edit
 
-## Start editing
+Ask the editing assistant to trim a sequence, adjust the picture, add captions, or make shorts from your footage. Review proposed changes and approve the work. The agent uses the editor's shared project tools; rejected edit batches do not save partial changes.
 
-1. Create or open a project and import video, audio or images.
-2. Arrange clips in **Timeline**, or switch to **Canvas** and choose a quick start.
-3. Adjust inputs and settings. Use input dropdowns or select an output followed by a matching input.
-4. Choose the final output and click **Apply workflow**. Use **Review timeline** to check the cut.
-5. Save, then **Export** an MP4. Check the completed export's verification result.
+Connect a supported model provider, configure a local Ollama model, or use a supported installed CLI runtime. Available tools depend on the chosen connection. [Agent capabilities →](docs/hybrid-ai-editor-direction.md)
 
-### Canvas workflows
+<table>
+<tr>
+<td width="38%" valign="middle">
 
-Quick starts include **Quick highlight**, **Video with music**, **Picture in picture**, and **Voice and music mix**. Select source cards to choose inputs; an empty selection uses matching sources in timeline order.
+### Refine on the timeline
 
-There are 12 block types: join videos, join audio, mix audio, combine video and audio, trim a range, change speed, delay a branch, apply a colour look, set volume, transform the picture, picture in picture, and mute embedded video sound.
+Trim, split and arrange clips. Adjust speed, colour, picture transforms and audio. Style titles and captions, then review the cut in the Program Monitor.
 
-**Auto arrange** places inputs before dependent blocks. **Arrange nodes** also offers a grid, left/top alignment and horizontal/vertical spacing for selected nodes or the whole graph. Positions and connections are saved with the project and can be undone. **Fit** frames the workflow.
+Save the project and export an MP4 with FFmpeg. Original media stays intact.
 
-Processing preserves original input ranges so repeated application does not compound trimming or speed changes. **Refresh inputs** deliberately replaces those inputs with the current timeline. Original media files are preserved. See [canvas workflows](docs/canvas-workflows.md) for parameters and connection rules.
+[Editing guide →](docs/editor-menu-layout.md)
 
-### Timeline controls
+</td>
+<td width="62%">
+  <img src="docs/assets/screenshots/editor.jpg" alt="Timeline editing in OpenScene with source clips and a caption track" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="38%" valign="middle">
 
-Use the media library, Program Monitor, timeline and Inspector to refine the result. Controls include clip speed and colour, position/scale/rotation/opacity, audio volume and track mixing, transitions, keyframes, and titles/captions with font, outline, background and shadow settings.
+### Connect the workflow
 
-Windows uses app-styled **File / Edit / Clip / View / Timeline / Workspace / Help** menus. Project settings, panel visibility and appearance have separate controls. Open Assistant when needed. See [menus and layout](docs/editor-menu-layout.md).
+See your sequence as connected sources and processing blocks. Join clips, mix audio, trim, change speed, transform the picture, or build picture in picture.
 
-### Editing agent
+Apply a workflow to materialize its output on the timeline. The graph and the saved edit belong to the same project.
 
-The agent can discover 34 batch editing operations covering blocks, connections, templates, node layout, clips, tracks, effects, keyframes, typography, captions and transitions. It uses the editor's shared rules. A rejected batch saves no partial changes. Project edits and jobs follow the app's approval gates.
+[Canvas workflows →](docs/canvas-workflows.md)
 
-Desktop source inspection supplies timestamped JPEG images to vision-capable models and local speech transcription through FFmpeg and whisper.cpp. For a visual request, silent audio or an empty transcript still requires frame inspection. Detailed review samples one image per second over a window of up to 20 seconds.
+</td>
+<td width="62%">
+  <img src="docs/assets/screenshots/canvas.jpg" alt="OpenScene Canvas showing the demo interview and cutaway sequence as connected nodes" width="100%" />
+</td>
+</tr>
+</table>
 
-Connect a supported chat provider in Settings or configure a local Ollama model. Selected context, images and transcripts may be sent to the chosen model; provider charges belong to your account. A started job is not proof of a finished or verified export. See [agent capabilities and boundaries](docs/hybrid-ai-editor-direction.md).
+### Turn a long video into shorts
+
+Request shorts from the current edit. AutoClip uses the timeline and its audio mix, transcribes the source, selects candidate ranges, and can create editable child edits and export MP4s. Review and refine the results in the same workspace.
+
+Selection depends on transcript evidence and the configured model; it can return fewer clips or none. Portrait framing uses contain fit, without automatic subject tracking. [Current shorts scope →](docs/local-shorts-backend.md)
+
+### Make the workspace yours
+
+Switch between light, dark and system appearance, choose a theme preset, adjust panels and shortcuts, and connect your preferred editing model in Settings.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/screenshots/appearance-dark.jpg" alt="OpenScene Appearance settings in dark mode" width="100%" /></td>
+<td width="50%"><img src="docs/assets/screenshots/appearance-light.jpg" alt="OpenScene Appearance settings in light mode" width="100%" /></td>
+</tr>
+</table>
+
+Also included:
+
+- **Project and edit tree** — organize projects, switch edit versions, and keep each edit's conversation with its work.
+- **Local transcription** — whisper.cpp and FFmpeg turn source speech into editable captions.
+- **Connected model choices** — use your own provider account or a configured local model. Provider availability and charges depend on your connection.
+- **Skills and MCP** — discover registered editing capabilities and apply validated, atomic project edits. [Tool boundaries →](docs/hybrid-ai-editor-direction.md)
 
 ## Run from source
 
-Use Node.js 22 or newer and initialize the pinned skill submodules (`external/ffmpeg-skill` and `external/autoclip`).
+Use Node.js 22 or newer. Initialize the pinned skill submodules before installing dependencies:
 
 ```sh
-git -c core.autocrlf=false submodule update --init --recursive
+git -c core.autocrlf=false clone --recurse-submodules https://github.com/Theorvane/OpenScene.git
+cd OpenScene
 npm ci
 npm run dev
 ```
 
-FFmpeg is required for desktop export and source analysis. The Windows setup executable installs it through WinGet when no existing copy is found. Other packages and source builds use `ffmpeg` on `PATH` or an absolute `VIDEO_TOOL_FFMPEG_PATH`.
+For an existing checkout, initialize submodules with `git -c core.autocrlf=false submodule update --init --recursive`. Preserving line endings matters for the pinned source checksums on Windows.
 
-Keep the pinned skill submodule's original line endings when initializing on Windows; its manifest verifies exact bytes. The command above initializes the pinned submodules without CRLF conversion.
-
-For local transcription, explicitly run `npm run setup:transcription`. This downloads pinned whisper.cpp binaries and a model into ignored local storage and verifies checksums. See [.env.example](.env.example) for runtime settings.
-
-`npm run build` creates application output; `npm run package` creates desktop packages. See [contributing](CONTRIBUTING.md) for branch conventions.
-
-## Verify
+Open **Settings → Local Tools** to check or install FFmpeg and whisper.cpp. macOS installation uses an existing Homebrew installation; Linux system packages may require desktop administrator authorization. Title and caption export requires an FFmpeg build with `drawtext`; OpenScene prefers Homebrew's `ffmpeg-full` on macOS. [Runtime setup and platform requirements →](docs/desktop-runtime-installation.md)
 
 ```sh
 npm run typecheck
@@ -78,22 +114,20 @@ npm test
 npm run build
 ```
 
-Media tests need executable FFmpeg and FFprobe. The [Linux verification environment](docs/media-analysis-environment.md) runs the full suite and desktop type checks using a committed Git snapshot and separate dependencies. With Docker Desktop running, use `npm run verify:media-analysis`; add `-- -AnalyzeEditor` for optional current-build analysis.
+`npm run build` creates app output in `out/`; `npm run package` creates desktop packages. See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull-request conventions.
 
-[Latest recorded workflow verification](docs/canvas-export-verification.md): actual Windows canvas editing and agent-tool export, Linux FFprobe verification, and 1,191 Linux tests passing with no failures or skips at commit `1d68304`. This is that revision's result; run checks for subsequent changes.
+## Your media stays yours
 
-## Platform scope
+Projects, imported media, transcripts and exports are stored locally. Connected model requests may send authorized project context, sampled frames and transcripts to your chosen provider. A local project does not make every model request local.
 
-OpenScene currently focuses on desktop: macOS, Windows and Linux. Mobile implementation and mobile release automation are suspended; mobile support may be reconsidered later. See [desktop-first scope](docs/desktop-focus.md).
+OpenScene edits supplied footage. Source-video generation, production boards, voice synthesis and mobile apps are outside the active product scope. Program Monitor is a best-effort preview; the saved FFmpeg MP4 is the supported final output.
 
-## Local storage and compatibility
+## Documentation & contributing
 
-Projects, imported media and desktop exports remain on the device. Model requests are explicit network operations.
+[Documentation index](docs/README.md) · [Architecture](docs/architecture/editor-project.md) · [Canvas workflows](docs/canvas-workflows.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/Theorvane/OpenScene/issues)
 
-Earlier projects retain their assets, timelines and legacy metadata. The current product edits supplied media; video generation, production boards and voice synthesis are not active workflows. Compatibility identifiers remain stable.
+Screenshots show the development build using an isolated demo project, not private user projects. The sample clips are AI-generated footage supplied by the [FFmpeg skill demo](https://github.com/kajisho5/ffmpeg-skill/blob/3145261a1c19f399b9520fad7fdac741871e1426/demos/footage/README.md); they demonstrate editing imported media, not video generation. See [screenshot notes](docs/assets/screenshots/README.md).
 
-## Documentation
+## License
 
-Start with the [documentation index](docs/README.md), [editor design](DESIGN.md), [shared project architecture](docs/architecture/editor-project.md), [OpenScene-owned editor surface ADR](docs/adr/0002-openscene-owned-editor-surface.md), and [FFmpeg integration](docs/ffmpeg-skill-integration.md).
-
-OpenScene uses the MIT License. See [third-party notices](THIRD_PARTY_NOTICES.md).
+OpenScene is open source under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

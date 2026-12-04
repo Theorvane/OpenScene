@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AIMessage } from '@langchain/core/messages';
 
 import { TranscriptionService } from '../src/main/transcriptionService';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
@@ -49,7 +50,7 @@ describe('TranscriptionService', () => {
     }));
   });
 
-  it('writes locally transcribed cues to the current project folder', async () => {
+  it.each([true, false])('writes SRT with unchanged timing when AI review succeeds=%s', async reviewed => {
     const { directory, filePath } = await sourceFixture();
     const projectFolder = join(directory, 'project');
     const service = new TranscriptionService({
@@ -65,15 +66,22 @@ describe('TranscriptionService', () => {
     let destination: string | undefined;
     const selectFile = vi.fn(async () => destination);
     const registerFile = registerProjectSubtitleFiles(ipc, join(directory, 'subtitle-library'), async () => projectFolder, async () => true, vi.fn(), notify, selectFile);
-    const save = createSubtitleExportTool(service, registerFile);
+    const reviewedText = reviewed ? 'Caption.' : 'Caption';
+    const model = { invoke: vi.fn(async () => new AIMessage(reviewed
+      ? '{"corrections":[{"index":0,"text":"Caption."}]}'
+      : '{"corrections":[{"index":9,"text":"Outside this batch."}]}')) };
+    const save = createSubtitleExportTool(service, registerFile, () => model);
     const progress = vi.fn();
     const result = await save.invoke({ projectId: 'project-1', assetId: asset.id, language: 'auto' }, {
       configurable: {
         editProjectContext: JSON.stringify({ projectId: 'project-1', name: 'Test', assetCount: 1, trackCount: 1 }),
+        modelId: 'fixture',
         reportAgentToolProgress: progress
       }
     });
-    expect(result).toMatchObject({ success: true, addedToProject: true, cueCount: 1 });
+    expect(result).toMatchObject({ success: true, addedToProject: true, cueCount: 1,
+      reviewStatus: reviewed ? 'completed' : 'unavailable', correctedCueCount: reviewed ? 1 : 0 });
+    expect(model.invoke).toHaveBeenCalledOnce();
     expect(selectFile).not.toHaveBeenCalled();
     expect(progress).toHaveBeenCalledWith({ stage: 'queued' });
     expect(progress).toHaveBeenLastCalledWith({ stage: 'saving' });
@@ -85,10 +93,10 @@ describe('TranscriptionService', () => {
     const extracted = await list();
     expect(extracted).toMatchObject({ ok: true, value: [{ name: 'subtitles.srt' }] });
     expect(await handlers.get(IPC_CHANNELS.projectSubtitleRead)!(event, 'project-1', extracted.value[0]?.id))
-      .toMatchObject({ ok: true, value: [{ text: 'Caption', startMs: 100, endMs: 1250 }] });
+      .toMatchObject({ ok: true, value: [{ text: reviewedText, startMs: 100, endMs: 1250 }] });
     destination = join(projectFolder, 'subtitles', extracted.value[0]!.id);
     expect(result).toMatchObject({ fileName: extracted.value[0]!.id });
-    expect(await readFile(destination, 'utf8')).toBe('1\r\n00:00:00,100 --> 00:00:01,250\r\nCaption\r\n');
+    expect(await readFile(destination, 'utf8')).toBe(`1\r\n00:00:00,100 --> 00:00:01,250\r\n${reviewedText}\r\n`);
     expect(await handlers.get(IPC_CHANNELS.projectSubtitleImport)!(event, 'project-1')).toEqual({ ok: true, value: true });
     const imported = (await list()).value.find(file => file.id !== extracted.value[0]?.id);
     expect(imported?.name).toBe(extracted.value[0]!.id);

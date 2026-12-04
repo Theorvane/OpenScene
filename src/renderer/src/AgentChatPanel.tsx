@@ -1,7 +1,7 @@
 import { useI18n } from './i18n';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactElement } from 'react';
 
-import { contextPressure, contextUsagePercent, formatContextUsage } from '../../shared/agentChatUsage';
+import { contextPressure } from '../../shared/agentChatUsage';
 import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentModelPicker } from './AgentModelPicker';
@@ -11,7 +11,7 @@ import type { MediaAsset } from '../../shared/timelineTypes';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
 import { projectAssetReference, readDraggedAssetId, TIMELINE_MEDIA_DRAG_TYPE } from './editor/mediaAssetDrag';
 import { AgentChatSlashMenu, matchSlashCommand, SLASH_MENU_ID, slashOptionId, type SlashItem, type SlashMatch } from './AgentChatSlashMenu';
-import { chatDraftMessage, readChatDraft, writeChatDraft } from './agentChatDraft';
+import { chatDraftMessage, chatSkillLabel, readChatDraft, writeChatDraft } from './agentChatDraft';
 
 const EDITING_COMMANDS = [
   { id: 'transcribe', description: 'Transcribe speech from an imported video.', prompt: 'Transcribe the speech in the imported video. ' },
@@ -26,6 +26,8 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
   exportSpeechSubtitles: 'Export SRT subtitles',
+  renderHyperframesTitle: 'Render a HyperFrames motion title',
+  generateGoogleFlowVideo: 'Generate a Google Flow video',
   listMcpServerTools: 'Read MCP tool list',
   callMcpServerTool: 'Run MCP tool'
 };
@@ -36,12 +38,12 @@ const ACTIVITY_LABELS = {
   transcribing: 'Transcribing audio…',
   saving: 'Saving the SRT file…',
   rendering: 'Rendering video…',
-  'copying-media': 'Copying media…'
+  'copying-media': 'Copying media…',
+  'reviewing-subtitles': 'Reviewing subtitle text…'
 } as const;
 
 type AgentChatPanelProps = {
   readonly width?: number;
-  readonly onCollapse?: () => void;
   readonly inline?: boolean;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly onDropAsset?: (assetId: string) => void;
@@ -53,13 +55,16 @@ type AgentChatPanelStyle = CSSProperties & {
   readonly '--agent-chat-panel-width': string;
 };
 
-export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpenSettings, onOpenShortsReview, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
+export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
   const { t } = useI18n();
   const {
     approvalMode,
     setApprovalMode,
     activity,
     modelReady,
+    localChatRuntime,
+    localChatModel,
+    setLocalChatRuntime,
     input,
     setInput,
     messages,
@@ -72,8 +77,12 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
     activeProject,
     contextUsage,
     sendMessage,
+    queuedMessages = [],
+    isCancelling,
+    sendMessageNow,
+    prioritizeQueuedMessage,
+    removeQueuedMessage,
     respondToApproval,
-    resetConversation,
     compactConversation,
     cancelConversation
   } = useAgentChat();
@@ -86,13 +95,15 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
   const [slashMatch, setSlashMatch] = useState<SlashMatch | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [extensions, setExtensions] = useState<readonly AgentExtensionSummary[]>([]);
-  const menuOpen = slashMatch !== null && !isBusy && pendingApproval === null;
+  const menuOpen = slashMatch !== null;
+  const queueing = isBusy || isCancelling || pendingApproval !== null || queuedMessages.length > 0;
+  const canSend = modelReady && messageToSend.trim().length > 0;
   const isMention = slashMatch?.trigger === '@';
   const commandMenuOpen = menuOpen && !isMention;
   const commands: SlashItem[] = commandMenuOpen ? [
     ...extensions.filter(entry => entry.kind === 'skill').map(entry => ({
       id: entry.id, group: t('Skills'),
-      label: '/' + (entry.builtIn ? entry.id : entry.name.toLocaleLowerCase().replace(/\s+/g, '-')),
+      label: chatSkillLabel(entry.builtIn ? entry.id : entry.name),
       description: entry.description ? t(entry.description) : entry.name,
       prompt: t('Use the {name} skill.', { name: entry.name }) + ' '
     })),
@@ -152,8 +163,6 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
     textareaRef.current?.focus();
   };
   const [denialFeedback, setDenialFeedback] = useState('');
-  const usageLabel = formatContextUsage(contextUsage);
-  const usagePercent = contextUsagePercent(contextUsage);
   const pressure = contextPressure(contextUsage);
 
   useEffect(() => {
@@ -191,52 +200,6 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
       style={panelStyle}
     >
       <div className="agent-chat-panel">
-        <div className="agent-chat-panel__header">
-          <div className="agent-chat-project-scope">
-            {activeProject === null ? (
-              <span className="agent-chat-project-scope__empty">{t("Open a project to give the agent project scope.")}</span>
-            ) : (
-              <>
-                <span className="agent-chat-project-scope__eyebrow">{t("Project scope")}</span>
-                <span className="agent-chat-project-scope__name">{activeProject.name}</span>
-                <span className="agent-chat-project-scope__meta">
-                  {activeProject.assetCount} assets · {activeProject.trackCount} tracks
-                </span>
-                {usageLabel !== null && (
-                  <span
-                    className={`agent-chat-context-meter agent-chat-context-meter--${pressure}`}
-                    title={usagePercent === null ? `${usageLabel} used` : `${usageLabel} of the context window used (${usagePercent}%)`}
-                  >
-                    <span className="agent-chat-context-meter__track" aria-hidden="true">
-                      <span className="agent-chat-context-meter__fill" style={{ width: `${usagePercent ?? 0}%` }} />
-                    </span>
-                    <span className="agent-chat-context-meter__label">
-                      {usageLabel}{usagePercent === null ? '' : ` · ${usagePercent}%`}
-                    </span>
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-          <div className="agent-chat-panel__actions">
-            <Button variant="ghost" size="icon" onClick={resetConversation} disabled={isBusy} title={t("Reset conversation")} aria-label={t("Reset conversation")}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-                <path d="M4 6v5h5M4.5 11a7.5 7.5 0 1 1 1 7" />
-              </svg>
-            </Button>
-            {onCollapse && <Button
-              variant="ghost"
-              onClick={onCollapse}
-              title={t("Collapse agent chat")}
-              aria-label="Collapse agent chat sidebar"
-              aria-controls="app-shell-agent-chat"
-              aria-expanded={true}
-            >
-              ⇥
-            </Button>}
-          </div>
-        </div>
-
         <div className="agent-chat-log" aria-live="polite">
           <div className="agent-chat-log__column">
             <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
@@ -278,6 +241,17 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
                 {pendingApproval.toolName === 'transcribeProjectVideoRange' && (
                   <p className="agent-chat-approval__description">{t('OpenScene will transcribe the selected audio or video range locally and send the timestamped text to the selected chat model.')}</p>
                 )}
+                {pendingApproval.toolName === 'exportSpeechSubtitles' && (
+                  <p className="agent-chat-approval__description">{t('OpenScene transcribes speech locally and sends the subtitle text to the selected model for proofreading before saving the SRT.')}</p>
+                )}
+                {pendingApproval.toolName === 'renderHyperframesTitle' && (
+                  <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and adds it to the media library. First use may download the CLI and its browser runtime.')}</p>
+                )}
+                {pendingApproval.toolName === 'generateGoogleFlowVideo' && (
+                  <p className="agent-chat-approval__description">{t(pendingApproval.args.backend === 'chrome'
+                    ? 'The signed-in Chrome session sends your prompt and any reference frame to Google Flow and may spend Flow credits.'
+                    : 'Google receives your prompt and any selected image or final video frame. Generation uses the connected Gemini API account and may incur charges.')}</p>
+                )}
                 {pendingApproval.toolName === 'createAutoClipShorts' && (
                   <p className="agent-chat-approval__description">{t("AutoClip uses the current timeline and its audio. It sends transcribed text to the selected model, adds child edits, and saves MP4s in the project folder.")}</p>
                 )}
@@ -303,7 +277,7 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
                     disabled={isBusy}
                     onClick={() => { const feedback = denialFeedback; setDenialFeedback(''); void respondToApproval('deny', feedback); }}
                   >{t("거절")}</Button>
-                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
+                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
                     variant="ghost"
                     disabled={isBusy}
                     title={`Stop asking about ${pendingApproval.toolName} in this conversation`}
@@ -335,13 +309,25 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
         )}
 
         <form className="agent-chat-panel__form" onSubmit={submitMessage}>
+          {queuedMessages.length > 0 && <details className="agent-chat-queue" open>
+            <summary>{t('Queued messages ({count})', { count: queuedMessages.length })}</summary>
+            <ol>
+              {queuedMessages.map(item => <li key={item.id}>
+                <span title={item.text}>{item.text}</span>
+                <Button type="button" size="sm" variant="ghost" disabled={isCancelling || !modelReady}
+                  onClick={() => prioritizeQueuedMessage(item.id)}>{t('Send now')}</Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={t('Remove queued message')}
+                  onClick={() => removeQueuedMessage(item.id)}>×</Button>
+              </li>)}
+            </ol>
+          </details>}
           <div className="agent-chat-prompt-card" onDragOver={(event) => {
-            if (!isBusy && pendingApproval === null && onDropAsset && event.dataTransfer.types.includes(TIMELINE_MEDIA_DRAG_TYPE)) {
+            if (onDropAsset && event.dataTransfer.types.includes(TIMELINE_MEDIA_DRAG_TYPE)) {
               event.preventDefault();
               event.dataTransfer.dropEffect = 'copy';
             }
           }} onDrop={(event) => {
-            if (isBusy || pendingApproval !== null || !onDropAsset) return;
+            if (!onDropAsset) return;
             const assetId = readDraggedAssetId(event.dataTransfer);
             if (assetId !== undefined) {
               event.preventDefault();
@@ -351,7 +337,7 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
             {draft.tags.length > 0 && <div className="agent-chat-draft-tags" role="group" aria-label={t('Draft tags')}>
               {draft.tags.map(tag => (
                 <Button key={tag.id} type="button" variant="ghost" size="sm" className="agent-chat-draft-tag"
-                  aria-label={t('Remove tag {tag}', { tag: tag.label })} title={tag.label} disabled={isBusy || pendingApproval !== null}
+                  aria-label={t('Remove tag {tag}', { tag: tag.label })} title={tag.label}
                   onClick={() => {
                     setInput(writeChatDraft({ ...draft, tags: draft.tags.filter(item => item.id !== tag.id) }));
                     textareaRef.current?.focus();
@@ -371,6 +357,11 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
               onBlur={() => setSlashMatch(null)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key === 'Process') return;
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && queueing) {
+                  event.preventDefault();
+                  if (canSend && !isCancelling) sendMessageNow(messageToSend);
+                  return;
+                }
                 if (menuOpen) {
                   if (event.key === 'Escape') {
                     event.preventDefault();
@@ -394,23 +385,22 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
                 }
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
-                  if (!isBusy && modelReady && pendingApproval === null && messageToSend.trim().length > 0) {
+                  if (canSend) {
                     void sendMessage(messageToSend);
                   }
                 }
               }}
-              placeholder={pendingApproval ? t("Respond to the approval above first...") : t("Tell OpenScene what to do…")}
+              placeholder={queueing ? t('Write a follow-up…') : t("Tell OpenScene what to do…")}
               aria-label="Edit Agent prompt"
               aria-controls={menuOpen ? SLASH_MENU_ID : undefined}
               aria-activedescendant={selectedItem ? slashOptionId(selectedItem) : undefined}
-              disabled={isBusy || pendingApproval !== null}
             />
             {menuOpen && <AgentChatSlashMenu anchor={textareaRef} items={menuItems}
               activeIndex={selectedIndex} label={t(isMention ? 'Project files' : 'Chat commands')}
               emptyLabel={t(isMention ? (projectAssets.length === 0 ? 'No files in this project.' : 'No matching project files.') : 'No matching commands.')}
               onActive={setActiveIndex} onChoose={chooseSlashItem} />}
             <div className="agent-chat-prompt-card__toolbar">
-              <DropdownMenu>
+              {!localChatRuntime && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger"
                     disabled={isBusy || pendingApproval !== null} aria-label={t('Agent permissions')}>
@@ -432,21 +422,26 @@ export function AgentChatPanel({ width = 360, onCollapse, inline = false, onOpen
                     <span>{t('Auto-approve edits')}<small>{t('Timeline and node edits in this project')}</small></span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
               <div className="agent-chat-prompt-card__meta">
-                <AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings} />
+                <AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings}
+                  localChatRuntime={localChatRuntime} localChatModel={localChatModel} onLocalChatRuntimeChange={setLocalChatRuntime} runtimeLocked={queueing} />
               </div>
-              {isBusy ? <Button type="button" variant="destructive" onClick={() => { void cancelConversation(); }}>{t("요청 중지")}</Button> : <Button
+              {queueing && canSend && !isCancelling && <Button type="button" size="sm" variant="ghost" onClick={() => sendMessageNow(messageToSend)}>{t('Send now')}</Button>}
+              {(isBusy || pendingApproval !== null || isCancelling) && <Button type="button" size="sm" variant="destructive" disabled={isCancelling}
+                onClick={() => { void cancelConversation(); }}>{t("요청 중지")}</Button>}
+              <Button
                 type="submit"
                 size="icon"
                 variant="primary"
-                disabled={isBusy || !modelReady || pendingApproval !== null || messageToSend.trim().length === 0}
-                aria-label="Send Edit Agent prompt"
+                disabled={!canSend}
+                aria-label={queueing ? t('Queue message') : 'Send Edit Agent prompt'}
+                title={queueing ? t('Queue message') : undefined}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M12 18V6m-5 5 5-5 5 5" />
                 </svg>
-              </Button>}
+              </Button>
             </div>
           </div>
         </form>

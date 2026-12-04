@@ -191,10 +191,11 @@ body {
 .desktop-shell :is(.settings-group__label, .agent-chat-panel__title) { font-size: var(--type-control); font-weight: var(--weight-semibold); color: var(--foreground); }
 .desktop-shell :is(.settings-list__note, .agent-chat-log__hint) { color: var(--muted-foreground); font-size: var(--type-caption); line-height: var(--leading-normal); }
 .desktop-shell .agent-chat-message--user { background: var(--chat-user-surface); border-color: var(--chat-user-border); }
-.desktop-shell :is(.agent-chat-message__text, .agent-chat-message__list) { color: var(--chat-foreground); font-size: var(--type-body); line-height: var(--leading-relaxed); }
-.desktop-shell .agent-chat-message__role { font-family: var(--font-body); font-size: var(--type-caption); font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; color: var(--muted-foreground); }
+.desktop-shell :is(.agent-chat-message__text, .agent-chat-message__list) { color: var(--chat-foreground); font-size: var(--type-control); font-weight: var(--weight-regular); line-height: var(--leading-normal); }
+.desktop-shell .agent-chat-message__body strong { font-weight: var(--weight-semibold); }
+.desktop-shell .agent-chat-message__role { font-family: var(--font-body); font-size: var(--type-micro); font-weight: var(--weight-regular); letter-spacing: var(--tracking-normal); text-transform: none; color: var(--muted-foreground); }
 .desktop-shell .agent-chat-message__pre { background: var(--chat-code-surface); border-color: var(--chat-code-border); color: var(--chat-code-foreground); }
-.desktop-shell .agent-chat-message__code { background: var(--chat-inline-code-surface); color: var(--chat-code-foreground); }
+.desktop-shell .agent-chat-message__body :not(pre) > code { background: var(--chat-inline-code-surface); color: var(--chat-code-foreground); }
 .desktop-shell .agent-chat-panel__form { background: var(--chat-canvas); }
 .desktop-shell .agent-chat-prompt-card { background: var(--chat-composer-surface); border-color: var(--chat-composer-border); }
 

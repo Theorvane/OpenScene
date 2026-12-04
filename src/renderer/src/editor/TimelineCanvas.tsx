@@ -1,4 +1,3 @@
-import { isSubtitleCaptionId } from '../../../shared/captionStyle';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
 import { Button } from '../../components/ui';
@@ -222,7 +221,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   const { t } = useI18n();
   const project = editor.project;
   const view = project === null ? null : buildTimelineView(project.timeline, project.assets);
-  const captions = project?.timeline.titles?.filter(title => isSubtitleCaptionId(title.id)) ?? [];
+  const titles = project?.timeline.titles ?? [];
   const scrubberDurationMs = project === null ? 0 : timelineDurationMs(project.timeline);
   const playheadPercent = view === null ? 0 : (editor.playheadMs / view.durationMs) * 100;
 
@@ -997,18 +996,22 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
               }}
             />
 
-            {captions.length > 0 && (
+            {titles.length > 0 && (
               <div className="timeline-track timeline-subtitle-track" style={{ gridTemplateColumns: TRACK_GRID_TEMPLATE }}>
-                <div className="timeline-track__label">{t('Subtitles')}</div>
+                <div className="timeline-track__label">{t('Text')}</div>
                 <div className="timeline-track__lane timeline-subtitle-track__lane">
-                  {captions.filter(caption => caption.timelineStartMs < view.durationMs).map(caption => (
-                    <button key={caption.id} type="button" className="timeline-subtitle-cue" title={caption.text}
-                      onClick={() => editor.setPlayheadMs(caption.timelineStartMs)}
+                  {titles.filter(title => title.timelineStartMs < view.durationMs).map(title => {
+                    const widthPercent = (Math.min(title.timelineEndMs, view.durationMs) - title.timelineStartMs) / view.durationMs * 100;
+                    return (
+                    <button key={title.id} type="button" className="timeline-subtitle-cue"
+                      title={`${formatDuration(title.timelineStartMs)} – ${formatDuration(title.timelineEndMs)} · ${title.text}`}
+                      onClick={() => editor.setPlayheadMs(title.timelineStartMs)}
                       style={{
-                        insetInlineStart: `${caption.timelineStartMs / view.durationMs * 100}%`,
-                        inlineSize: `${(Math.min(caption.timelineEndMs, view.durationMs) - caption.timelineStartMs) / view.durationMs * 100}%`
-                      }}>{caption.text}</button>
-                  ))}
+                        insetInlineStart: `${title.timelineStartMs / view.durationMs * 100}%`,
+                        inlineSize: `max(${widthPercent / 2}%, calc(${widthPercent}% - 1px))`
+                      }}><span>{title.text}</span></button>
+                    );
+                  })}
                 </div>
               </div>
             )}

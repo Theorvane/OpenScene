@@ -63,7 +63,7 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
   {
     id: 'text',
     label: 'Subtitles',
-    icon: railIcon(<path d="M5 6V4h14v2M12 4v16m-3 0h6" />)
+    icon: railIcon(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 10.5a2 2 0 1 0 0 3m7-3a2 2 0 1 0 0 3" /></>)
   }
 ];
 

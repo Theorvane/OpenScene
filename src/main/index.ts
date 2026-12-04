@@ -1,4 +1,5 @@
 import { providerRequestUsage, readCodexQuota } from './providerUsage';
+import { readLocalCliQuotas } from './localCliUsage';
 import { getLlmProvider } from '../shared/llmProviders';
 import { discoverProviderModels } from './providerModelDiscovery';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
@@ -6,6 +7,9 @@ import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
+import { createHyperframesTool } from './hyperframesTool';
+import { GoogleFlowVideo, GOOGLE_FLOW_VIDEO_TOOL } from './googleFlowVideo';
+import { GoogleFlowChrome } from './googleFlowChrome';
 import { createSubtitleExportTool } from './subtitleExportTool';
 import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
 import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
@@ -56,6 +60,7 @@ import { promptForUpdate, promptForUpdateState } from './updaterPrompt';
 import { buildAgentChatGraph } from './agentChatGraph';
 import { AgentChatHistoryStore } from './agentChatHistoryStore';
 import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
+import { registerLocalChatRuntimeSetup } from './localChatRuntimeSetup';
 import { createAgentChatModel } from './agentChatModel';
 import { AgentChatSessionManager } from './agentChatSession';
 import { localProcesses } from './localProcesses';
@@ -422,12 +427,14 @@ async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.shortsCancel, (_event, payload: unknown) => shortsService.cancel(payload));
   ipcMain.handle(IPC_CHANNELS.shortsMaterialize, (_event, payload: unknown) => shortsService.materialize(payload));
   ipcMain.handle(IPC_CHANNELS.shortsExport, (_event, payload: unknown) => shortsService.export(payload));
-  ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (_event, payload: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (event, payload: unknown) => {
+    if (reaAnalysisWindow === null || reaAnalysisWindow.isDestroyed() || event.sender !== reaAnalysisWindow.webContents ||
+      event.senderFrame !== reaAnalysisWindow.webContents.mainFrame) return fail('INVALID_INPUT', 'Untrusted usage request.');
     if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
     try {
       const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
-      const codex = connected ? await readCodexQuota(chatGptOAuthService) : null;
-      return ok({ codex, recentRequests: providerRequestUsage.snapshot() });
+      const [codex, cliQuotas] = await Promise.all([connected ? readCodexQuota(chatGptOAuthService) : null, readLocalCliQuotas()]);
+      return ok({ codex, cliQuotas, recentRequests: providerRequestUsage.snapshot() });
     } catch { return fail('UNKNOWN_ERROR', 'Provider usage is unavailable.'); }
   });
   registerChatGptOAuthIpcHandlers({
@@ -518,6 +525,18 @@ async function installIpcHandlers(): Promise<void> {
 
   const mcpServerInstance = new OpenVideoMcpServer();
   mcpServerInstance.setServices(projectStore, exportIpcService);
+  const flowChrome = new GoogleFlowChrome(join(app.getPath('userData'), 'flow-chrome'), join(app.getPath('userData'), 'flow-mcp'));
+  mcpServerInstance.setGoogleFlowVideo(new GoogleFlowVideo(projectStore, assetLibraryStore,
+    () => credentialStore.getCredentialValue('google_gemini'), notifyProjectTimelineChanged, flowChrome));
+  ipcMain.handle(IPC_CHANNELS.openGoogleFlowChrome, async (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) return fail('INVALID_INPUT', 'Untrusted Google Flow request.');
+    try {
+      await flowChrome.open();
+      return ok(true);
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error && !('code' in error) ? error.message : 'Google Flow Chrome could not be opened.');
+    }
+  });
   mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
@@ -551,19 +570,23 @@ async function installIpcHandlers(): Promise<void> {
       const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
       return result.canceled ? undefined : result.filePaths[0];
     });
-  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle);
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport];
+  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
+    createAgentChatModel([], credentialStore, chatGptOAuthService));
+  const hyperframes = createHyperframesTool(assetLibraryStore, notifyProjectTimelineChanged);
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name]),
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, GOOGLE_FLOW_VIDEO_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);
   activeAgentChatSessions = agentChatSessions;
+  registerLocalChatRuntimeSetup(ipcMain, event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
+    && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame);
   registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore), {
     cancelChannel: IPC_CHANNELS.agentChatCancel,
     isTrustedSender: event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()

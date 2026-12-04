@@ -6,6 +6,8 @@ import { toolProgressReporter } from './agentToolProgress';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { TranscriptionService } from './transcriptionService';
 import { TRANSCRIPTION_AUDIO_READY_PERCENT } from './whisperCppAdapter';
+import { proofreadSubtitleCues } from './subtitleProofreader';
+import type { AgentChatModelFactory } from './agentChatGraph';
 
 function srtTimestamp(ms: number): string {
   const hours = Math.floor(ms / 3_600_000);
@@ -23,7 +25,8 @@ export function serializeSubRip(cues: readonly SubtitleCue[]): string {
 
 export function createSubtitleExportTool(
   transcription: TranscriptionService,
-  registerProjectFile: (projectId: string, name: string, content: string) => Promise<string>
+  registerProjectFile: (projectId: string, name: string, content: string) => Promise<string>,
+  createReviewModel?: AgentChatModelFactory
 ) {
   return tool(async (input, config) => {
     const projectContext = config?.configurable?.editProjectContext;
@@ -56,10 +59,25 @@ export function createSubtitleExportTool(
         return { success: false, error: job?.error ?? 'Subtitle transcription did not complete.' };
       }
       signal?.throwIfAborted();
+      let review: Awaited<ReturnType<typeof proofreadSubtitleCues>> | undefined;
+      const selected = config?.configurable as Partial<Parameters<AgentChatModelFactory>[0]> | undefined;
+      if (createReviewModel && selected?.modelId) {
+        report?.({ stage: 'reviewing-subtitles' });
+        try {
+          review = await proofreadSubtitleCues(job.draft.cues, createReviewModel({
+            modelId: selected.modelId, openAiAuthMode: selected.openAiAuthMode,
+            ollamaBaseUrl: selected.ollamaBaseUrl, reasoningEffort: selected.reasoningEffort
+          }), signal, report);
+        } catch {
+          signal?.throwIfAborted();
+        }
+      }
+      signal?.throwIfAborted();
       report?.({ stage: 'saving' });
       try {
-        const fileName = await registerProjectFile(input.projectId, 'subtitles.srt', serializeSubRip(job.draft.cues));
-        return { success: true, addedToProject: true, fileName, cueCount: job.draft.cues.length };
+        const fileName = await registerProjectFile(input.projectId, 'subtitles.srt', serializeSubRip(review?.cues ?? job.draft.cues));
+        return { success: true, addedToProject: true, fileName, cueCount: job.draft.cues.length,
+          reviewStatus: review?.status ?? 'unavailable', correctedCueCount: review?.corrected ?? 0 };
       } catch {
         return { success: false, error: 'Could not add subtitles to the project.' };
       }
@@ -71,7 +89,7 @@ export function createSubtitleExportTool(
     }
   }, {
     name: 'exportSpeechSubtitles',
-    description: 'Use local Whisper.cpp to transcribe an imported audio or video file and save its timed captions as an SRT file in the current project folder. Use the current project and a real asset ID. Use auto language detection unless the user specifies the spoken language. Requires approval.',
+    description: 'Transcribe a project audio or video file with local Whisper.cpp, proofread the SRT text with the selected model, and save it in the project folder with the original timecodes. Requires approval for sending transcript text to the selected model. Use auto language detection unless specified.',
     schema: z.object({ projectId: z.string().min(1), assetId: z.string().min(1), language: z.string().default('auto') }).strict()
   });
 }

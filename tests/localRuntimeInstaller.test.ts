@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ execute: vi.fn(), spawn: vi.fn(), access: vi.fn(), discover: vi.fn(), track: vi.fn(), captions: vi.fn() }));
@@ -8,6 +9,7 @@ vi.mock('node:fs/promises', () => ({ access: mocks.access }));
 vi.mock('../src/main/ffmpegCaptionReadiness', () => ({ FFMPEG_CONFIGURED_CAPTION_UNAVAILABLE: 'Update VIDEO_TOOL_FFMPEG_PATH.', FFMPEG_CAPTION_UNAVAILABLE: 'Caption rendering is unavailable.', supportsCaptionRendering: mocks.captions }));
 vi.mock('../src/main/ffmpegDiscovery', () => ({ discoverFfmpeg: mocks.discover }));
 vi.mock('../src/main/localProcesses', () => ({ localProcesses: { assertAvailable: vi.fn(), track: mocks.track } }));
+vi.mock('../src/main/windowsProcessTree', () => ({ spawnProcessTree: mocks.spawn }));
 import { registerLocalRuntimeInstaller } from '../src/main/localRuntimeInstaller';
 import type { IpcMain } from 'electron';
 afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -17,7 +19,7 @@ function setup() {
   mocks.access.mockResolvedValue(undefined);
   mocks.captions.mockResolvedValue(true);
   mocks.execute.mockImplementation(() => Object.assign(Promise.resolve({}), { child: {} }));
-  mocks.spawn.mockImplementation(() => { const child = new EventEmitter(); queueMicrotask(() => child.emit('close', 0)); return child; });
+  mocks.spawn.mockImplementation(() => { const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() }); queueMicrotask(() => child.emit('close', 0)); return child; });
   const handle = vi.fn();
   const status = vi.fn().mockResolvedValueOnce({ ready: false }).mockResolvedValue({ ready: true });
   registerLocalRuntimeInstaller({ handle } as unknown as IpcMain, '/resources', '/userdata', status);
@@ -85,8 +87,8 @@ it.each(['ffmpeg', 'whisper'] as const)('preserves the Windows %s installation r
   vi.stubEnv('SystemRoot', tmpdir());
   mocks.discover.mockResolvedValueOnce({ kind: 'unavailable' }).mockResolvedValue({ kind: 'system' });
   expect(await invoke(runtime)).toMatchObject({ ok: true });
-  expect(mocks.execute).toHaveBeenCalledTimes(1);
-  expect(mocks.spawn).not.toHaveBeenCalled();
+  expect(mocks.execute).not.toHaveBeenCalled();
+  expect(mocks.spawn).toHaveBeenCalledWith(expect.stringMatching(runtime === 'ffmpeg' ? /winget.exe$/ : /powershell.exe$/), expect.any(Array), expect.objectContaining({ stdio: ['pipe', 'pipe', 'pipe'] }));
 });
 
 it('returns a timeout even if a privileged installer does not close', async () => {

@@ -78,7 +78,7 @@ describe('Settings workspace source contract', () => {
     const source = await readFile(SETTINGS_SOURCE_URL, 'utf8');
 
     expect(source).toContain('activeSectionId');
-    expect(source).toContain('setActiveSectionId');
+    expect(source).toContain('onSectionChange(section.id)');
     expect(source).toContain('aria-pressed={section.id === activeSectionId}');
     expect(source).toContain('aria-controls="settings-active-section"');
     expect(source).toContain('id="settings-active-section"');

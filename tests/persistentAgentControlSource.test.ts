@@ -53,8 +53,8 @@ describe('persistent agent control surface', () => {
     expect(appShell).toContain('readonly activeProjectContext: EditAgentProjectContext | null;');
     expect(appShell).toContain('activeProject={props.activeProjectContext}');
     expect(panel).toContain('readonly width?: number;');
-    expect(panel).toContain('agent-chat-project-scope');
-    expect(panel).toContain('Open a project to give the agent project scope.');
+    expect(panel).not.toContain('agent-chat-panel__header');
+    expect(panel).not.toContain('resetConversation');
     expect(panel).not.toContain('Active selection');
     expect(context).toContain('activeProject: activeProject ?? undefined');
   });

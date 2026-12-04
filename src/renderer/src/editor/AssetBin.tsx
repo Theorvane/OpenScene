@@ -56,6 +56,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     selectedAssetId={editor.selectedAssetId}
     onFiltersChange={onFiltersChange}
     onImport={() => { void editor.importAssets([kind]); }}
+    {...(filter === undefined ? { onImportReference: () => { void editor.importAssets(['image']); } } : {})}
     onSelect={(assetId) => {
       editor.setSelectedAssetId(assetId);
       editor.setSelectedClipId('');

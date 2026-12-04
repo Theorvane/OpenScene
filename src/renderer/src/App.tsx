@@ -12,7 +12,7 @@ import { Button } from '../components/ui';
 import type { RequestedShortsContext } from './editor/RequestedShortsReview';
 import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
-import { SettingsWorkspace } from './SettingsWorkspace';
+import { SettingsWorkspace, type SettingsSectionId } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
 import type { AppPageId } from './appPages';
 import { APP_PAGE_BY_ID, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from './appPages';
@@ -86,6 +86,7 @@ export function App(): ReactElement {
   }, [closedEditTabs]);
   const projectPickerPending = useRef(false);
   const [activePageId, setActivePageId] = useState<AppPageId>(() => getDefaultAppPageId());
+  const [settingsSectionId, setSettingsSectionId] = useState<SettingsSectionId>('providers');
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<AppWorkspaceId>(() => getDefaultAppWorkspaceId());
   const [showFirstRunOnboarding, setShowFirstRunOnboarding] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -396,6 +397,10 @@ export function App(): ReactElement {
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
+        onOpenSettingsSection={sectionId => {
+          setSettingsSectionId(sectionId);
+          setActivePage('settings');
+        }}
         activeProjectContext={activeProjectContext}
         hasUnsavedTimeline={editor.hasUnsavedTimeline}
         contentRevision={editor.contentRevision}
@@ -429,6 +434,7 @@ export function App(): ReactElement {
             tabIndex={-1}
           >
             <SettingsWorkspace onReplayFirstRunOnboarding={replayFirstRunOnboarding}
+              activeSectionId={settingsSectionId} onSectionChange={setSettingsSectionId} visible={activePageId === 'settings'}
               onBack={() => pageHistory.length > 0 ? navigateBack() : setActivePage('edit')} />
           </section>
       </div>

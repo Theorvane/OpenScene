@@ -1,4 +1,5 @@
 import type { CodexQuota, ProviderQuotaWindow, ProviderRecentRequest } from '../shared/providerUsage';
+import type { LocalChatRuntime } from '../shared/agentChat';
 
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -46,3 +47,15 @@ export class ProviderRequestUsage {
   snapshot(): Readonly<Record<string, ProviderRecentRequest>> { return Object.fromEntries(this.latest); }
 }
 export const providerRequestUsage = new ProviderRequestUsage();
+
+export function localCliTokenTotal(runtime: LocalChatRuntime, value: unknown): number | undefined {
+  const usage = object(value);
+  const count = (token: unknown): number => typeof token === 'number' && Number.isSafeInteger(token) && token >= 0 ? token : 0;
+  if (runtime === 'opencode') {
+    const cache = object(usage.cache);
+    return count(usage.total) || (count(usage.input) + count(usage.output) + count(usage.reasoning) + count(cache.read) + count(cache.write)) || undefined;
+  }
+  const total = count(usage.total_tokens) || count(usage.input_tokens) + count(usage.output_tokens) +
+    (runtime === 'claude-code' ? count(usage.cache_read_input_tokens) + count(usage.cache_creation_input_tokens) : 0);
+  return total || undefined;
+}

@@ -3,12 +3,14 @@ import { Button } from '../../components/ui';
 import { useI18n } from '../i18n';
 import { SUBTITLE_FILE_DRAG_TYPE } from './mediaAssetDrag';
 import { useProjectSubtitleFiles } from './useProjectSubtitleFiles';
+import type { LibraryViewMode } from './workbench/LibraryViewToggle';
 
-export function ProjectSubtitleFiles({ projectId, onPlace, editorBusy, inCanvas }: {
+export function ProjectSubtitleFiles({ projectId, onPlace, editorBusy, inCanvas, viewMode }: {
   readonly projectId: string;
   readonly onPlace: (fileId: string) => Promise<boolean>;
   readonly editorBusy: boolean;
   readonly inCanvas: boolean;
+  readonly viewMode: LibraryViewMode;
 }): ReactElement {
   const { t } = useI18n();
   const { files, loadError } = useProjectSubtitleFiles(projectId);
@@ -47,14 +49,26 @@ export function ProjectSubtitleFiles({ projectId, onPlace, editorBusy, inCanvas 
       }}>{t('Remove from project')}</Button>
     </div>
     {files.length === 0 && <p className="empty-slate">{t('No subtitle files yet.')}</p>}
-    {files.map(file => (
-      <Button key={file.id} type="button" variant="navigation" size="sm" className="title-tool-panel__item"
-        draggable={inCanvas && !busy && !editorBusy} onDragStart={event => {
-          event.dataTransfer.setData(SUBTITLE_FILE_DRAG_TYPE, file.id);
-          event.dataTransfer.effectAllowed = 'copy';
-        }}
-        aria-pressed={selectedId === file.id} title={file.name} onClick={() => setSelectedId(file.id)}>{file.name}</Button>
-    ))}
+    {files.length > 0 && <div role="list" className={`asset-grid asset-grid--${viewMode === 'grid' ? 'tiles' : 'list'}`}>
+      {files.map(file => {
+        const selected = selectedId === file.id;
+        const cardClass = viewMode === 'grid' ? 'asset-tile' : 'asset-row';
+        return <div key={file.id} role="listitem" className="asset-tile-entry">
+          <button type="button" className={`${cardClass}${selected ? ` ${cardClass}--selected` : ''}`}
+            draggable={inCanvas && !busy && !editorBusy} onDragStart={event => {
+              event.dataTransfer.setData(SUBTITLE_FILE_DRAG_TYPE, file.id);
+              event.dataTransfer.effectAllowed = 'copy';
+            }}
+            aria-pressed={selected} title={file.name} onClick={() => setSelectedId(file.id)}>
+            {viewMode === 'grid' ? <span className="asset-tile__preview" aria-hidden="true">
+              <span className="asset-tile__kind badge">SRT</span>
+              <span className="asset-tile__glyph">CC</span>
+            </span> : <span className="badge">SRT</span>}
+            <span className="asset-tile__name">{file.name}</span>
+          </button>
+        </div>;
+      })}
+    </div>}
     {(error || loadError) && <p role="alert">{t(error || loadError)}</p>}
   </div>;
 }

@@ -5,6 +5,7 @@ import { Button, Input } from '../../components/ui';
 import { formatDuration } from '../format';
 import { ProjectSubtitleFiles } from './ProjectSubtitleFiles';
 import type { TimelineEditorController } from './useTimelineEditor';
+import { LibraryViewToggle, type LibraryViewMode } from './workbench/LibraryViewToggle';
 
 type TitleToolPanelProps = {
   readonly editor: TimelineEditorController;
@@ -14,17 +15,19 @@ type TitleToolPanelProps = {
 export function TitleToolPanel({ editor, destination = 'timeline' }: TitleToolPanelProps): ReactElement {
   const { t } = useI18n();
   const [selectedTitleId, setSelectedTitleId] = useState('');
+  const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
   const showTimelineTitles = destination === 'timeline';
   const titles = [...(editor.project?.timeline.titles ?? [])].sort((a, b) => a.timelineStartMs - b.timelineStartMs);
   const title = titles.find(item => item.id === selectedTitleId) ?? editor.titleAtPlayhead;
 
   return (
     <section className="title-tool-panel" aria-labelledby="title-tool-heading">
-      <div className="title-tool-panel__heading">
-        <h2 id="title-tool-heading">{t('Subtitles')}</h2>
+      <div className="panel-heading asset-bin__header">
+        <h2 className="asset-bin__title" id="title-tool-heading">{t('Subtitles')}</h2>
+        {editor.project && <LibraryViewToggle mode={viewMode} onChange={setViewMode} />}
       </div>
       {editor.project && <ProjectSubtitleFiles key={editor.project.id} projectId={editor.project.id}
-        onPlace={editor.placeSubtitleFile} editorBusy={editor.isBusy} inCanvas={destination === 'canvas'} />}
+        onPlace={editor.placeSubtitleFile} editorBusy={editor.isBusy} inCanvas={destination === 'canvas'} viewMode={viewMode} />}
       {editor.project === null ? (
         <div className="empty-slate">{t("Open a project to manage subtitles.")}</div>
       ) : showTimelineTitles && (

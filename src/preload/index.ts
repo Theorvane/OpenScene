@@ -10,6 +10,11 @@ import type {
   AgentChatHistoryGetInput,
   AgentChatResetInput,
   AgentChatSendInput,
+  LocalChatRuntime,
+  LocalChatRuntimeAction,
+  LocalChatRuntimeStatus,
+  LocalChatModel,
+  LocalChatModelRuntime,
   AgentChatStoredConversation,
   AgentChatProgress,
   AgentChatTurnState
@@ -122,6 +127,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   saveTimeline(input: SaveTimelineInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   saveAiProjectDocument(input: SaveAiProjectDocumentInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   installLocalRuntime(runtime: 'ffmpeg' | 'whisper'): Promise<ApiResponse<true>>;
+  openGoogleFlowChrome(): Promise<ApiResponse<true>>;
   getFfmpegRuntimeStatus(): Promise<ApiResponse<LocalFfmpegRuntimeStatus>>;
   startExportJob(input: StartExportJobInput): Promise<ApiResponse<LocalExportJob>>;
   getExportJob(input: ExportJobActionInput): Promise<ApiResponse<LocalExportJob>>;
@@ -154,6 +160,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   agentExtensions(action: AgentExtensionAction): Promise<ApiResponse<readonly AgentExtensionSummary[]>>;
   onAgentChatProgress(listener: (progress: AgentChatProgress) => void): () => void;
   agentChatSend(input: AgentChatSendInput): Promise<ApiResponse<AgentChatTurnState>>;
+  localChatRuntime(runtime: LocalChatRuntime, action: LocalChatRuntimeAction): Promise<ApiResponse<LocalChatRuntimeStatus>>;
+  localChatModels(runtime: LocalChatModelRuntime): Promise<ApiResponse<readonly LocalChatModel[]>>;
   agentChatCancel(input: AgentChatCancelInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatApprove(input: AgentChatApprovalInput): Promise<ApiResponse<AgentChatTurnState>>;
   agentChatReset(input: AgentChatResetInput): Promise<ApiResponse<AgentChatTurnState>>;
@@ -276,6 +284,7 @@ const videoTool: VideoToolApi = {
   saveAiProjectDocument: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAiDocumentSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   installLocalRuntime: runtime => ipcRenderer.invoke(IPC_CHANNELS.installLocalRuntime, runtime) as Promise<ApiResponse<true>>,
+  openGoogleFlowChrome: () => ipcRenderer.invoke(IPC_CHANNELS.openGoogleFlowChrome) as Promise<ApiResponse<true>>,
   getFfmpegRuntimeStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getFfmpegRuntimeStatus) as Promise<ApiResponse<LocalFfmpegRuntimeStatus>>,
   startExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.startExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
   getExportJob: (input) => ipcRenderer.invoke(IPC_CHANNELS.getExportJob, input) as Promise<ApiResponse<LocalExportJob>>,
@@ -320,6 +329,8 @@ const videoTool: VideoToolApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentChatProgress, subscription);
   },
   agentChatSend: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatSend, input) as Promise<ApiResponse<AgentChatTurnState>>,
+  localChatRuntime: (runtime, action) => ipcRenderer.invoke(IPC_CHANNELS.localChatRuntime, runtime, action) as Promise<ApiResponse<LocalChatRuntimeStatus>>,
+  localChatModels: (runtime) => ipcRenderer.invoke(IPC_CHANNELS.localChatModels, runtime) as Promise<ApiResponse<readonly LocalChatModel[]>>,
   agentChatCancel: input => ipcRenderer.invoke(IPC_CHANNELS.agentChatCancel, input) as Promise<ApiResponse<AgentChatTurnState>>,
   agentChatApprove: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.agentChatApprove, input) as Promise<ApiResponse<AgentChatTurnState>>,

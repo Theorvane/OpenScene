@@ -20,6 +20,7 @@ import { MetadataList, StatusCard } from './ui';
 import { classNames } from './ui/classNames';
 import { UpdatesSettings } from './UpdatesSettings';
 import { EditorLayoutSettings } from './EditorLayoutSettings';
+import { LocalChatRuntimeSettings, PROVIDER_LOCAL_RUNTIMES } from './LocalChatRuntimeSettings';
 const SETTINGS_GROUPS = ['Workspace', 'AI', 'System'] as const;
 
 const SETTINGS_SECTIONS = [
@@ -36,7 +37,7 @@ const SETTINGS_SECTIONS = [
 ] as const;
 
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
-type SettingsSectionId = SettingsSection['id'];
+export type SettingsSectionId = SettingsSection['id'];
 
 type ModelTestState =
   | { readonly status: 'idle' }
@@ -52,6 +53,9 @@ type FfmpegStatusState =
 type SettingsWorkspaceProps = {
   readonly onReplayFirstRunOnboarding: () => void;
   readonly onBack: () => void;
+  readonly activeSectionId: SettingsSectionId;
+  readonly onSectionChange: (sectionId: SettingsSectionId) => void;
+  readonly visible?: boolean;
 };
 
 // Cloud LLM provider rows derive from the shared provider
@@ -82,7 +86,7 @@ function ffmpegStatusText(state: FfmpegStatusState): { readonly tone: 'neutral' 
   }
 }
 
-export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: SettingsWorkspaceProps): ReactElement {
+export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSectionId, onSectionChange, visible = true }: SettingsWorkspaceProps): ReactElement {
   const { t, language, setLanguage } = useI18n();
   const { mode, preference, preset, setPreset, setPreference } = useTheme();
   const { credentialStatus, providerConfig, accountRevision, refreshCredentialStatus } = useLlmModel();
@@ -90,7 +94,6 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
   const selectedModel = selectedAgentModel('edit-agent');
   const selectedModelId = selectedModel.id;
   const setSelectedModelId = (id: string) => setAgentModel('edit-agent', id);
-  const [activeSectionId, setActiveSectionId] = useState<SettingsSectionId>('providers');
   const [connectTarget, setConnectTarget] = useState<LlmProviderInfo | null>(null);
   const chatGptAuth = useChatGptAuth();
   const [showAllProviders, setShowAllProviders] = useState(false);
@@ -104,6 +107,20 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
   const [whisper, setWhisper] = useState<WhisperCppRuntimeStatus | null>(null);
   const [whisperError, setWhisperError] = useState('');
   const [installingRuntime, setInstallingRuntime] = useState<'ffmpeg' | 'whisper' | null>(null);
+  const [openingFlow, setOpeningFlow] = useState(false);
+  const [flowStatus, setFlowStatus] = useState('');
+  const openFlow = async (): Promise<void> => {
+    setOpeningFlow(true);
+    setFlowStatus('');
+    try {
+      const response = await window.videoTool.openGoogleFlowChrome();
+      setFlowStatus(response.ok ? 'Sign in to Google in the Flow Chrome window.' : response.error.message);
+    } catch {
+      setFlowStatus('Google Flow Chrome could not be opened.');
+    } finally {
+      setOpeningFlow(false);
+    }
+  };
   const [installError, setInstallError] = useState('');
   const recheckRuntimes = (): void => {
     setFfmpegState({ status: 'loading' });
@@ -231,12 +248,13 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
     const apiAccounts = accounts[provider.id] ?? [];
     const oauthAccounts = provider.id === 'openai' ? accounts.chatgpt ?? [] : [];
     const linked = isProviderLinked(provider);
+    const runtime = PROVIDER_LOCAL_RUNTIMES[provider.id];
 
     return (
       <div key={provider.id} className="settings-provider-account">
         <div className="settings-provider-account__heading">
           <h4>{provider.label}</h4>
-          <span className="settings-tag" data-active={linked}>{linked ? t("Active") : t("Not connected")}</span>
+          {(!runtime || linked) && <span className="settings-tag" data-active={linked}>{linked ? t("Active") : t("Not connected")}</span>}
         </div>
         <div className="settings-list">
           <div className="settings-list__row">
@@ -262,6 +280,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
               </div>
             </div>
           ))}
+          {runtime && <LocalChatRuntimeSettings runtime={runtime.id} name={runtime.name} visible={visible} />}
         </div>
         {[provider.id, ...(provider.id === 'openai' ? ['chatgpt'] : [])].filter(source => modelLoadErrors?.[source]).map(source => (
           <StatusCard key={source} tone="warning">{t('Could not load {provider} models. {error}', { provider: source === 'chatgpt' ? 'ChatGPT' : provider.label, error: modelLoadErrors[source]! })}</StatusCard>
@@ -324,6 +343,13 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
             <div className="settings-list">
               <div className="settings-list__row">
                 <div className="settings-list__main settings-list__main--stacked">
+                  <span className="settings-list__name">Google Flow</span>
+                  <span className="settings-list__note" role="status">{t(flowStatus || 'Sign in with Chrome to generate videos using Flow credits.')}</span>
+                </div>
+                <Button disabled={openingFlow} onClick={() => void openFlow()}>{t('Open Google Flow in Chrome')}</Button>
+              </div>
+              <div className="settings-list__row">
+                <div className="settings-list__main settings-list__main--stacked">
                   <span className="settings-list__name">FFmpeg</span>
                   <span className="settings-list__note" role="status">{t(ffmpegView.text)}</span>
                 </div>
@@ -380,6 +406,12 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
                 {popularProviders.map(renderProviderAccount)}
               </div>
             )}
+            <div className="settings-group">
+              <h3 className="settings-subheading">OpenCode</h3>
+              <div className="settings-list">
+                <LocalChatRuntimeSettings runtime="opencode" name="OpenCode CLI" visible={visible} />
+              </div>
+            </div>
             <OllamaProviderSettings />
 
             {!showAllProviders ? (
@@ -477,7 +509,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack }: Settin
               <span aria-hidden="true">{t(group)}</span>
               {sections.map((section) => (
                 <Button key={section.id} variant="ghost" aria-controls="settings-active-section" aria-pressed={section.id === activeSectionId}
-                  onClick={() => setActiveSectionId(section.id)}>
+                  onClick={() => onSectionChange(section.id)}>
                   {t(section.title)}
                 </Button>
               ))}

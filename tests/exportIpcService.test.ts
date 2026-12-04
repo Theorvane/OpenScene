@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, open, readFile, readdir, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ExportIpcService } from '../src/main/exportIpcService';
 import { ExportJobStore } from '../src/main/exportJobStore';
@@ -11,6 +11,12 @@ import { DEFAULT_CLIP_EFFECTS, PROJECT_SCHEMA_VERSION, TIMELINE_SCHEMA_VERSION }
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 import { createEmptyAiProjectDocument } from '../src/shared/aiProjectDomain';
 import { PERSONAL_CONTAINER_METADATA_FIELDS } from '../src/shared/metadataPrivacy';
+
+// These service fixtures write placeholder media and provide a fake encoder.
+// Keep output inspection offline too: probing a missing sibling ffprobe on
+// Windows can otherwise start the installed Docker fallback and exceed the test
+// deadline. Real probe/measurement behavior has its own integration coverage.
+vi.mock('../src/main/ffprobeRunner', () => ({ runFfprobe: vi.fn(async () => null) }));
 
 const SNAPSHOT: LocalProjectSnapshot = {
   schemaVersion: PROJECT_SCHEMA_VERSION,
