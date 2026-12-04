@@ -18,6 +18,25 @@ const i18nPath = '../src/renderer/src/i18n';
 const { setLanguage } = await import(i18nPath);
 import { THEME_PRESETS } from '../src/renderer/src/theme';
 afterEach(() => { localStorage.clear(); document.body.innerHTML = ''; });
+it('keeps local editing runtimes available without a generation or Chrome sign-in entry', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const open = vi.fn();
+  Object.assign(window, { videoTool: { openGoogleFlowChrome: open,
+    getFfmpegRuntimeStatus: async () => ({ ok: true, value: { kind: 'unavailable' } }) } });
+  setLanguage('en');
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsWorkspace, {
+      activeSectionId: 'local-tools', onSectionChange: vi.fn(), onBack: vi.fn(), onReplayFirstRunOnboarding: vi.fn()
+    }))));
+    expect(host.textContent).toContain('FFmpeg');
+    expect(host.textContent).toContain('Whisper.cpp');
+    expect(host.textContent).not.toContain('Google Flow');
+    expect(host.textContent).not.toContain('Open Google Flow in Chrome');
+    expect(open).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
 it('applies settings navigation, theme modes and each preset through the shared controls', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Object.assign(window, { videoTool: { getFfmpegRuntimeStatus: async () => ({ ok: true, value: { kind: 'unavailable' } }) } });

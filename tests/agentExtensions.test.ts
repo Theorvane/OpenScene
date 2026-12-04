@@ -56,13 +56,12 @@ it('imports a skill and connects to a registered editing MCP server', async () =
       { id: 'autoclip', name: 'AutoClip', builtIn: true },
       { id: 'ffmpeg-skill', name: 'FFmpeg Skill', builtIn: true },
       { id: 'subtitles', name: 'Subtitles', builtIn: true },
-      { id: 'hyperframes', name: 'HyperFrames', builtIn: true },
-      { id: 'google-flow', name: 'Google Flow', builtIn: true }
+      { id: 'hyperframes', name: 'HyperFrames', builtIn: true }
     ] });
     expect(await readSkill.invoke({ skillId: 'autoclip' })).toContain('createAutoClipShorts');
     expect(await readSkill.invoke({ skillId: 'ffmpeg-skill' })).toContain('FFmpeg');
     expect(await readSkill.invoke({ skillId: 'hyperframes' })).toContain('renderHyperframesTitle');
-    expect(await readSkill.invoke({ skillId: 'google-flow' })).toContain('generateGoogleFlowVideo');
+    await expect(readSkill.invoke({ skillId: 'google-flow' })).rejects.toThrow();
     const skillPath = join(directory, 'SKILL.md');
     await writeFile(skillPath, '---\nname: title-style\n---\nKeep titles concise.');
     picker.mockResolvedValue({ canceled: false, filePaths: [skillPath] });
