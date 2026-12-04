@@ -50,6 +50,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
+  const [providerId, setProviderId] = useState<string | null>(null);
   const [localModels, setLocalModels] = useState<Partial<Record<LocalChatModelRuntime, readonly LocalChatModel[]>>>({});
   const [localRevision, setLocalRevision] = useState(0);
   const [localLoading, setLocalLoading] = useState(false);
@@ -76,7 +77,9 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
   const matches = (value: string): boolean => value.toLocaleLowerCase().includes(term);
   const modelsForRuntime = (runtime: LocalChatRuntime): readonly LocalChatModel[] =>
     localModels[runtime] ?? [];
-  const visibleGroups = groups.map(group => {
+  // A disconnected provider disappears immediately; fall back to All without selecting a model.
+  const selectedProviderId = groups.some(group => group.providerId === providerId) ? providerId : null;
+  const visibleGroups = groups.filter(group => selectedProviderId === null || group.providerId === selectedProviderId).map(group => {
     const providerMatches = matches(group.providerLabel);
     return {
       ...group,
@@ -161,6 +164,18 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
       aria-label={t('Model selection')}
       style={anchorStyle}
     >
+      <div className="agent-model-picker__providers" role="group" aria-label={t('Filter by provider')}>
+        {[{ providerId: null, providerLabel: t('All') }, ...groups].map(provider => (
+          <Button key={provider.providerId ?? 'all'} variant="navigation" size="sm"
+            aria-pressed={selectedProviderId === provider.providerId}
+            onClick={event => {
+              setProviderId(provider.providerId);
+              event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest', container: 'nearest' } as ScrollIntoViewOptions & { container: 'nearest' });
+            }}>
+            {provider.providerLabel}
+          </Button>
+        ))}
+      </div>
       {(hasConnectedProvider || onLocalChatRuntimeChange) && (
         <div className="agent-model-picker__refresh">
           {Object.keys(modelLoadErrors).length > 0 && <span role="status">{t('Could not refresh some model lists.')}</span>}
@@ -242,7 +257,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
         aria-expanded={isOpen}
         aria-controls="agent-model-picker-popover"
         title={t('Model selection')}
-        onClick={() => { setQuery(''); setIsOpen(!isOpen); }}
+        onClick={() => { setQuery(''); setProviderId(null); setIsOpen(!isOpen); }}
       >
         <span className="agent-model-picker__trigger-label">{localChatModel?.label ?? activeLocalConnection?.label ?? activeModel.label}</span>
         <span className="agent-model-picker__trigger-provider">{activeLocalConnection?.providerLabel ?? activeModel.providerLabel}</span>
