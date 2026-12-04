@@ -325,7 +325,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
     let unsubscribe: (() => void) | undefined;
     try {
-      if (localModelId === null && activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
+      if (activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
         throw new Error('Save the open timeline before asking the agent to edit it.');
       }
       if (!isCurrent()) return;

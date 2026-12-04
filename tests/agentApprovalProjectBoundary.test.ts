@@ -8,6 +8,26 @@ vi.mock("../src/renderer/src/AiDomainModelContext", () => ({ useAiDomainModel: (
 const providerPath = "../src/renderer/src/AgentChatContext";
 const { AgentChatProvider, useAgentChat } = await import(providerPath);
 
+it('prepares the saved project before a CLI request and does not send when saving fails', async () => {
+ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+ const prepare = vi.fn(async () => false);
+ const send = vi.fn(async (_input: unknown) => ({ ok: true, value: { messages: [], pendingApproval: null, status: 'idle' } }));
+ Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send } });
+ let controller!: ReturnType<typeof useAgentChat>;
+ function Probe() { controller = useAgentChat(); return null; }
+ const root = createRoot(document.createElement('div'));
+ try {
+  await act(async () => root.render(createElement(AgentChatProvider, { activeProject: { projectId: 'cli-save', name: 'CLI save', assetCount: 1, trackCount: 1 }, prepareProject: prepare }, createElement(Probe))));
+  await act(async () => controller.setLocalChatRuntime('claude-code'));
+  await act(async () => controller.sendMessage('Inspect the selected video'));
+  expect(prepare).toHaveBeenCalledOnce(); expect(send).not.toHaveBeenCalled();
+  prepare.mockResolvedValueOnce(true);
+  await act(async () => controller.sendMessage('Inspect it after saving'));
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ modelId: 'local-cli:claude-code', activeProject: { projectId: 'cli-save' } });
+ } finally { await act(async () => root.unmount()); }
+});
+
 it('drains the conversation queue in order and lets a follow-up interrupt an active turn', async () => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  type Response = { ok: true; value: { messages: { id: string; role: 'user'; text: string }[]; pendingApproval: null; status: 'idle' } };

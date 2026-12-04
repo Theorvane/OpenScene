@@ -4,13 +4,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { DynamicStructuredTool } from '@langchain/core/tools';
+import { buildCliEditorRequest, parseCliEditorResponse } from './localCliEditorProtocol';
 import { AIMessage, type BaseMessage } from '@langchain/core/messages';
-import { OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
 import { localProcesses } from './localProcesses';
 import { localCliTokenTotal, providerRequestUsage } from './providerUsage';
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
-const MAX_PROMPT = 384 * 1024;
 const CLAUDE_CHAT_ARGS = [
   '--print', '--verbose', '--output-format', 'stream-json', '--no-session-persistence', '--safe-mode', '--no-chrome',
   '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disallowedTools', 'mcp__*',
@@ -50,20 +51,6 @@ export function openCodeWindowsInstallPath(): string {
   return join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'OpenScene', 'cli', 'opencode.exe');
 }
 
-function chatPrompt(messages: readonly BaseMessage[]): string {
-  const transcript: { role: string; text: string }[] = [];
-  let remaining = MAX_PROMPT;
-  for (let index = messages.length - 1; index >= 0 && remaining > 0; index--) {
-    const message = messages[index]!;
-    const role = message.getType();
-    if (role !== 'human' && role !== 'ai') continue;
-    const text = (typeof message.content === 'string' ? message.content : message.content
-      .flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n')).slice(0, remaining);
-    remaining -= text.length;
-    if (text.trim()) transcript.unshift({ role: role === 'human' ? 'user' : 'assistant', text });
-  }
-  return 'You are answering inside OpenScene video editing chat. You can discuss and plan edits from the transcript, but cannot inspect files, invoke editor tools, or make edits in this mode. Answer the latest user message. The prior messages are context.\n\n' + JSON.stringify(transcript);
-}
 
 export function localChatExecutable(runtime: LocalChatRuntime): string {
   const windows = process.platform === 'win32';
@@ -139,15 +126,22 @@ export async function discoverClaudeCodeModels(): Promise<LocalChatModel[]> {
 }
 
 function assertChatAvailable(runtime: LocalChatRuntime): void {
+  // Native tool denies do not suppress ambient lifecycle hooks or plugins.
+  // Never send context until upstream customization isolation is established.
+  if (runtime === 'agy') throw new Error(AGY_CHAT_UNAVAILABLE);
   if (runtime === 'opencode') throw new Error(OPENCODE_CHAT_UNAVAILABLE);
 }
 
 export async function invokeLocalChat(runtime: LocalChatRuntime,
-  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void }, model?: string, reasoningEffort?: string
+  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void }, model?: string, reasoningEffort?: string, editorTools: readonly DynamicStructuredTool[] = []
 ): Promise<AIMessage> {
   // V1 ignores V2 policies; V2 global/system policies can override project denies.
   // Fail before launching any subprocess until an enforceable profile exists.
   assertChatAvailable(runtime);
+  const request = buildCliEditorRequest(messages, editorTools);
+  if (request.images.length && runtime !== 'codex' && runtime !== 'claude-code') {
+    throw new Error('This CLI transport cannot receive video frame images. Use speech/timeline evidence or select a vision-capable Claude Code or Codex CLI connection.');
+  }
   const timeout = AbortSignal.timeout(5 * 60 * 1000);
   const usageEpoch = providerRequestUsage.epoch();
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -176,12 +170,23 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
         'read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'
       ] } })
     ] : [...CLAUDE_CHAT_ARGS, '--include-partial-messages'];
+    if (request.images.length && runtime === 'claude-code') args.push('--input-format', 'stream-json');
+    if (runtime === 'codex') {
+      for (const [index, image] of request.images.entries()) {
+        const extension = image.mediaType === 'image/jpeg' ? 'jpg' : image.mediaType.split('/')[1]!;
+        const file = join(cwd, `frame-${index + 1}.${extension}`);
+        await writeFile(file, Buffer.from(image.data, 'base64'), { flag: 'wx', mode: 0o600 });
+        args.splice(-1, 0, '--image', file);
+      }
+    }
+    const reportText = (text: string): void => { if (!editorTools.length) options?.onText?.(text); };
     const effort = localReasoningLevels([reasoningEffort])[0];
     if (runtime === 'codex') {
       if (model) args.splice(-1, 0, '--model', model);
       if (effort) args.splice(-1, 0, '--config', `model_reasoning_effort=${JSON.stringify(effort)}`);
     } else if (model) args.push('--model', runtime === 'opencode' && effort ? `${model}#${effort}` : model);
     if (effort && (runtime === 'claude-code' || runtime === 'agy') && !['none', 'minimal', 'ultra'].includes(effort)) args.push('--effort', effort);
+    signal.throwIfAborted();
     const child = localProcesses.launch(() => spawn(localChatExecutable(runtime), args,
       { cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] }), true);
     const terminate = (): void => { void localProcesses.terminate(child); };
@@ -192,6 +197,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
         const lines = createInterface({ input: child.stdout });
         let bytes = 0;
         let streamed = '';
+        let lastCodexMessage: string | undefined;
         let totalTokens = 0;
         let result: { success: boolean; text?: string | undefined; error?: string | undefined } | undefined;
         let diagnostic = '';
@@ -222,9 +228,10 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
             if (event?.type === 'item.completed' && event.item?.type === 'agent_message') {
               if (streamed) streamed += '\n\n';
               text = event.item.text;
+              if (typeof text === 'string') lastCodexMessage = text;
             }
             if (event?.type === 'turn.completed') {
-              result = { success: true };
+              result = { success: true, ...(editorTools.length ? { text: lastCodexMessage } : {}) };
               totalTokens = localCliTokenTotal(runtime, event.usage) ?? 0;
             }
             if (event?.type === 'turn.failed' || event?.type === 'error') {
@@ -248,7 +255,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
           }
           if (typeof text === 'string') {
             streamed += text;
-            options?.onText?.(streamed);
+            reportText(streamed);
           }
         });
         let missing = false;
@@ -269,11 +276,20 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
           }
           const text = typeof result?.text === 'string' ? result.text.trim() : streamed.trim();
           providerRequestUsage.record(LOCAL_CHAT_MODEL_IDS[runtime], { total_tokens: totalTokens }, usageEpoch);
-          if (text) resolve(new AIMessage(text));
+          if (text) {
+            try {
+              const response = parseCliEditorResponse(text, editorTools);
+              if (editorTools.length && typeof response.content === 'string' && response.content) options?.onText?.(response.content);
+              resolve(response);
+            } catch (error) { reject(error); }
+          }
           else reject(new Error(`${label} returned an empty response.`));
         });
-        const prompt = chatPrompt(messages);
+        const prompt = request.text;
         if (runtime === 'agy') child.stdin.write(`${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`, 'utf8');
+        else if (runtime === 'claude-code' && request.images.length) child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [
+          { type: 'text', text: prompt }, ...request.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } }))
+        ] }, parent_tool_use_id: null, session_id: '' })}\n`, 'utf8');
         else child.stdin.end(prompt, 'utf8');
       });
     } finally {

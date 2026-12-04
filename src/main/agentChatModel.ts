@@ -3,7 +3,7 @@ import { ollamaNativeModelId } from '../shared/ollamaModels';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
-import { LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, toolsForAgentInteractionMode, type LocalChatRuntime } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, toolsForAgentInteractionMode, type LocalChatRuntime } from '../shared/agentChat';
 import { invokeLocalChat } from './localCliChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { DynamicStructuredTool } from '@langchain/core/tools';
@@ -235,10 +235,12 @@ export function createAgentChatModel(
     const [baseModelId, ...modelNameParts] = modelId.split('/');
     const runtime = (Object.keys(LOCAL_CHAT_MODEL_IDS) as LocalChatRuntime[]).find(id => LOCAL_CHAT_MODEL_IDS[id] === baseModelId);
     if (runtime) {
+      if (runtime === 'agy') throw new AgentChatModelConfigurationError(AGY_CHAT_UNAVAILABLE);
       if (modelNameParts.length && (modelNameParts.length !== (runtime === 'opencode' ? 2 : 1) || modelNameParts.some(part => !LOCAL_CHAT_MODEL_NAME.test(part)))) {
         throw new AgentChatModelConfigurationError('Invalid local CLI model selection.');
       }
-      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort) };
+      const editorTools = toolsForAgentInteractionMode(tools, interactionMode);
+      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort, editorTools) };
     }
     const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);

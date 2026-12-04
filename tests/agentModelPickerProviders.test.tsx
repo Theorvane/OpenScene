@@ -35,6 +35,20 @@ function provider(name: string): HTMLButtonElement {
 }
 function list(): string { return document.querySelector('.agent-model-picker__models')?.textContent ?? ''; }
 
+it('explains and disables Antigravity without discovering its models', async () => {
+  const discover = vi.fn(async () => ({ ok: true, value: [] }));
+  vi.stubGlobal('videoTool', { localChatModels: discover });
+  try {
+    await mount();
+    const option = Array.from(document.querySelectorAll<HTMLButtonElement>('.agent-model-picker__option')).find(button => button.textContent?.includes('Antigravity CLI'))!;
+    expect(option.disabled).toBe(true);
+    expect(option.textContent).toContain('global and plugin hooks');
+    await act(async () => option.click());
+    expect(state.runtime).not.toHaveBeenCalled();
+    expect(discover.mock.calls).not.toContainEqual(['agy']);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('starts with All first and filters API and CLI options without changing the chosen model', async () => {
   const host = await mount();
   expect(document.querySelector('.agent-model-picker__providers button')?.textContent).toBe('All');

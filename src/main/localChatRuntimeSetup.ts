@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
-import { OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime, type LocalChatRuntimeStatus } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime, type LocalChatRuntimeStatus } from '../shared/agentChat';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { fail, ok } from './ipcResponses';
 import { discoverClaudeCodeModels, localChatExecutable, openCodeWindowsInstallPath } from './localCliChat';
@@ -70,6 +70,7 @@ async function discoverOpenCodeDefault(): Promise<LocalChatModel[]> {
 }
 
 export async function readLocalChatRuntimeStatus(runtime: LocalChatRuntime): Promise<LocalChatRuntimeStatus> {
+  if (runtime === 'agy') throw new Error(AGY_CHAT_UNAVAILABLE);
   if (runtime === 'opencode') throw new Error(OPENCODE_CHAT_UNAVAILABLE);
   const bin = localChatExecutable(runtime);
   const options = { cwd: tmpdir(), windowsHide: true, timeout: 12_000, maxBuffer: 256 * 1024 };
@@ -157,6 +158,7 @@ export function registerLocalChatRuntimeSetup(ipcMain: IpcMain, isTrustedSender:
   const installing = new Set<LocalChatRuntime>();
   ipcMain.handle(IPC_CHANNELS.localChatModels, async (event, runtime: unknown) => {
     if (!isTrustedSender(event) || (runtime !== 'agy' && runtime !== 'claude-code' && runtime !== 'codex' && runtime !== 'opencode')) return fail('INVALID_INPUT', 'Invalid local model request.');
+    if (runtime === 'agy') return fail('INVALID_INPUT', AGY_CHAT_UNAVAILABLE);
     if (runtime === 'opencode') return fail('INVALID_INPUT', OPENCODE_CHAT_UNAVAILABLE);
     try {
       if (runtime === 'claude-code') {
@@ -173,6 +175,7 @@ export function registerLocalChatRuntimeSetup(ipcMain: IpcMain, isTrustedSender:
   ipcMain.handle(IPC_CHANNELS.localChatRuntime, async (event, runtime: unknown, action: unknown) => {
     if (!isTrustedSender(event) || (runtime !== 'codex' && runtime !== 'claude-code' && runtime !== 'agy' && runtime !== 'opencode') ||
       (action !== 'status' && action !== 'install' && action !== 'connect')) return fail('INVALID_INPUT', 'Invalid local CLI request.');
+    if (runtime === 'agy') return fail('INVALID_INPUT', AGY_CHAT_UNAVAILABLE);
     if (runtime === 'opencode') return fail('INVALID_INPUT', OPENCODE_CHAT_UNAVAILABLE);
     try {
       if (action === 'install') {

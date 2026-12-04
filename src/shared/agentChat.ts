@@ -10,6 +10,7 @@ export const LOCAL_CHAT_MODEL_IDS: Readonly<Record<LocalChatRuntime, string>> = 
   'claude-code': CLAUDE_CODE_CHAT_MODEL_ID, agy: AGY_CHAT_MODEL_ID, codex: CODEX_CLI_CHAT_MODEL_ID, opencode: 'local-cli:opencode'
 };
 export const OPENCODE_CHAT_UNAVAILABLE = "OpenCode chat is unavailable because its text-only isolation cannot be enforced. Use another local CLI.";
+export const AGY_CHAT_UNAVAILABLE = "Antigravity CLI is unavailable because global and plugin hooks cannot be isolated from project context. Choose Claude Code, Codex CLI, or a connected model provider.";
 export type LocalChatRuntimeAction = 'status' | 'install' | 'connect';
 export type LocalChatRuntimeStatus = 'not-installed' | 'sign-in-required' | 'connected' | 'unknown';
 export type LocalChatModelRuntime = LocalChatRuntime;
