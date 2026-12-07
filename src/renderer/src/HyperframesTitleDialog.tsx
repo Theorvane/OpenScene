@@ -1,0 +1,59 @@
+import { useState, type ReactElement } from 'react';
+import { HYPERFRAMES_FORMATS, HYPERFRAMES_THEMES, type HyperframesTitle } from '../../shared/comfyShot';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Input } from '../components/ui';
+import { useI18n } from './i18n';
+
+export const FORMAT_LABELS = { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' } as const;
+const THEME_LABELS = { indigo: 'Indigo', amber: 'Amber', mono: 'Monochrome' } as const;
+
+export function HyperframesTitleDialog({ disabled, onRender }: {
+  readonly disabled: boolean;
+  readonly onRender: (title: HyperframesTitle) => Promise<string | null>;
+}): ReactElement {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [duration, setDuration] = useState('4');
+  const [format, setFormat] = useState<HyperframesTitle['format']>('landscape');
+  const [theme, setTheme] = useState<HyperframesTitle['theme']>('indigo');
+  return <Dialog open={open} onOpenChange={next => { if (!submitting) { setOpen(next); if (!next) setError(''); } }}>
+    <DialogTrigger asChild><Button size="sm" disabled={disabled}>HyperFrames</Button></DialogTrigger>
+    <DialogContent showCloseButton={!submitting}>
+      <DialogTitle>{t('HyperFrames motion title')}</DialogTitle>
+      <DialogDescription>{t('Create an animated title card as a new edit under this project. First use may download the local render runtime.')}</DialogDescription>
+      <form className="production-studio__form" onSubmit={async event => {
+        event.preventDefault();
+        if (disabled || submitting || !title.trim()) return;
+        setSubmitting(true);
+        setError('');
+        try {
+          const problem = await onRender({ title: title.trim(), subtitle: subtitle.trim(), durationSeconds: Number(duration), format, theme });
+          if (problem === null) setOpen(false);
+          else setError(problem);
+        } finally {
+          setSubmitting(false);
+        }
+      }}>
+        <fieldset className="inspector-fields production-studio__form" disabled={submitting}>
+          <label>{t('Video title')}<Input value={title} onChange={event => setTitle(event.target.value)} maxLength={100} required /></label>
+          <label>{t('Second line')}<Input value={subtitle} onChange={event => setSubtitle(event.target.value)} maxLength={140} /></label>
+          <label>{t('Duration in seconds')}<Input type="number" min={2} max={15} step={1} required
+            value={duration} onChange={event => setDuration(event.target.value)} /></label>
+          <label>{t('Frame')}<select className="os-ui-input" value={format}
+            onChange={event => setFormat(event.target.value as HyperframesTitle['format'])}>
+            {HYPERFRAMES_FORMATS.map(id => <option key={id} value={id}>{t(FORMAT_LABELS[id])}</option>)}
+          </select></label>
+          <label>{t('Title theme')}<select className="os-ui-input" value={theme}
+            onChange={event => setTheme(event.target.value as HyperframesTitle['theme'])}>
+            {HYPERFRAMES_THEMES.map(id => <option key={id} value={id}>{t(THEME_LABELS[id])}</option>)}
+          </select></label>
+          {error && <p role="alert">{t(error)}</p>}
+          <Button variant="primary" type="submit" disabled={!title.trim() || disabled}>{t('Render motion title')}</Button>
+        </fieldset>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}

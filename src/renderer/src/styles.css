@@ -6656,3 +6656,28 @@ button {
 .edit-point-navigation__button:hover:not(:disabled) { background: var(--surface-control-hover); }
 .edit-point-navigation__button:disabled { color: var(--text-weaker); cursor: not-allowed; opacity: .45; }
 .edit-point-navigation__button:focus-visible { outline: 2px solid var(--color-primary); }
+
+.effects-tool-panel {
+  overflow: auto;
+  padding: var(--space-3);
+}
+
+.effects-tool-panel__targets,
+.effects-tool-panel__targets label {
+  display: grid;
+  gap: var(--os-space-2);
+  min-inline-size: 0;
+}
+.effects-tool-panel__targets label { color: var(--os-ui-fg-muted); font-size: var(--type-control); }
+.effects-tool-panel__targets .os-ui-input { inline-size: 100%; min-inline-size: 0; }
+.effects-tool-panel__targets summary { margin-block-end: var(--os-space-2); cursor: pointer; }
+.effects-tool-panel__targets .os-ui-button { margin-block-start: var(--os-space-2); }
+
+.video-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--os-space-2);
+}
+.agent-chat-shorts-card__result + .agent-chat-shorts-card__result {
+  margin-block-start: var(--os-space-2);
+}

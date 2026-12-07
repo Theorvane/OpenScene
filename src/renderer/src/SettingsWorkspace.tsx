@@ -21,6 +21,8 @@ import { classNames } from './ui/classNames';
 import { UpdatesSettings } from './UpdatesSettings';
 import { EditorLayoutSettings } from './EditorLayoutSettings';
 import { LocalChatRuntimeSettings, PROVIDER_LOCAL_RUNTIMES } from './LocalChatRuntimeSettings';
+import { PublishingAccountsSettings } from './PublishingAccountsSettings';
+import { VideoGenerationSettings } from './VideoGenerationSettings';
 const SETTINGS_GROUPS = ['Workspace', 'AI', 'System'] as const;
 
 const SETTINGS_SECTIONS = [
@@ -28,7 +30,9 @@ const SETTINGS_SECTIONS = [
   { id: 'appearance', group: 'Workspace', title: 'Appearance', description: 'Theme mode and command desk presets.' },
   { id: 'editor-layout', group: 'Workspace', title: 'Editor Layout', description: 'Show editing tools and resize the timeline preview.' },
   { id: 'local-tools', group: 'System', title: 'Local Tools', description: 'Local runtime readiness for desktop capture, narration, and final export.' },
+  { id: 'publishing', group: 'Workspace', title: 'Publishing Accounts', description: 'Connect YouTube, TikTok, or Instagram to deliver exported videos.' },
   { id: 'providers', group: 'AI', title: 'AI Provider Accounts', description: 'Connect OpenAI, Anthropic, other AI providers, and Ollama.' },
+  { id: 'video-generation', group: 'AI', title: 'Video generation APIs', description: 'Connect Seedance, Runway, and Luma for the generation canvas.' },
   { id: 'agent-extensions', group: 'AI', title: 'Agent Extensions', description: 'Import editing skills and register MCP servers.' },
   { id: 'edit-agent', group: 'AI', title: 'Edit Agent', description: 'Model choice shared by every editing view.' },
   { id: 'shortcuts', group: 'Workspace', title: 'Shortcuts', description: 'Timeline editor keyboard shortcut remapping.' },
@@ -322,6 +326,10 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
         return <EditorLayoutSettings />;
       case 'agent-extensions':
         return <AgentExtensionSettings />;
+      case 'video-generation':
+        return <VideoGenerationSettings visible={visible} />;
+      case 'publishing':
+        return <PublishingAccountsSettings />;
       case 'local-tools':
         return (
           <>

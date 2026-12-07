@@ -5,8 +5,10 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
-import { describeAgentChatToolResult } from './agentChatTranscript';
+import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
+import { describeAgentChatToolResult, savedVideoEditForTool } from './agentChatTranscript';
 import { extractRequestedShortsCards } from './editor/requestedShortsCard';
+import { localizedVideoTabLabel } from './agentChatSessions';
 import { readSentChatSkills } from './agentChatDraft';
 
 const ROLE_LABELS: Readonly<Record<'user' | 'assistant', string>> = {
@@ -36,6 +38,8 @@ function AgentChatMarkdown({ text }: { readonly text: string }): ReactElement {
 
 export type AgentChatShortsReviewScope = {
   readonly activeProjectId: string | null;
+  readonly onOpenVideoResult?: OpenVideoResult | undefined;
+  readonly navigationDisabled?: boolean;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
@@ -67,6 +71,8 @@ export function AgentChatMessageView({
     const resolvedOpenShortsReview = onOpenShortsReview ?? shortsReviewScope.onOpenShortsReview;
     const result = describeAgentChatToolResult(message.text);
     const shortsCards = extractRequestedShortsCards(message, resolvedProjectId);
+    const savedEdit = savedVideoEditForTool(message, resolvedProjectId);
+    const { onOpenVideoResult, navigationDisabled } = shortsReviewScope;
     const details = (
       <details className={`agent-chat-tool agent-chat-tool--${result.status}`}>
         <summary className="agent-chat-tool__summary">
@@ -83,10 +89,15 @@ export function AgentChatMessageView({
         <pre className="agent-chat-tool__payload">{result.detail}</pre>
       </details>
     );
-    if (shortsCards.length === 0) return details;
+    const editActions = savedEdit && onOpenVideoResult ? <article className="status-card agent-chat-shorts-card">
+      <strong>{localizedVideoTabLabel(savedEdit.name, t)}</strong>
+      <VideoResultActions projectId={savedEdit.id} onOpen={onOpenVideoResult} disabled={navigationDisabled} />
+    </article> : null;
+    if (shortsCards.length === 0 && !editActions) return details;
     return (
       <>
         {details}
+        {editActions}
         {shortsCards.map((card) => (
           <article
             key={`${card.sourceProjectId}:${card.jobId}`}

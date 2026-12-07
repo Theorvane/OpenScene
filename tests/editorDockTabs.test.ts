@@ -52,8 +52,8 @@ describe('editor dock tabs', () => {
     const dockTabs = getDefaultEditorDockTabs(project);
 
     // Then
-    expect(dockTabs.left.map((tab) => tab.id)).toEqual(['project', 'media', 'audio', 'text']);
-    expect(dockTabs.left.map((tab) => tab.label)).toEqual(['Project', 'Media', 'Audio', 'Text']);
+    expect(dockTabs.left.map((tab) => tab.id)).toEqual(['project', 'media', 'audio', 'text', 'effects']);
+    expect(dockTabs.left.map((tab) => tab.label)).toEqual(['Project', 'Media', 'Audio', 'Text', 'Effects']);
     // Project settings live on the workspace tab line, not in the inspector.
     expect(dockTabs.inspector.map((tab) => tab.id)).toEqual(['selection', 'asset']);
     expect(dockTabs.inspector.map((tab) => tab.label)).toEqual(['Selection', 'Asset']);
@@ -73,11 +73,12 @@ describe('editor dock tabs', () => {
     expect(getNextEditorDockTabId({ currentTabId: 'project', key: 'ArrowRight', tabs })).toBe('media');
     expect(getNextEditorDockTabId({ currentTabId: 'media', key: 'ArrowRight', tabs })).toBe('audio');
     expect(getNextEditorDockTabId({ currentTabId: 'audio', key: 'ArrowRight', tabs })).toBe('text');
-    expect(getNextEditorDockTabId({ currentTabId: 'text', key: 'ArrowRight', tabs })).toBe('selection');
+    expect(getNextEditorDockTabId({ currentTabId: 'text', key: 'ArrowRight', tabs })).toBe('effects');
+    expect(getNextEditorDockTabId({ currentTabId: 'effects', key: 'ArrowRight', tabs })).toBe('selection');
     expect(getNextEditorDockTabId({ currentTabId: 'selection', key: 'ArrowRight', tabs })).toBe('project');
     expect(getNextEditorDockTabId({ currentTabId: 'media', key: 'Home', tabs })).toBe('project');
     expect(getNextEditorDockTabId({ currentTabId: 'media', key: 'End', tabs })).toBe('selection');
-    expect(getNextEditorDockTabId({ currentTabId: 'selection', key: 'ArrowLeft', tabs })).toBe('text');
+    expect(getNextEditorDockTabId({ currentTabId: 'selection', key: 'ArrowLeft', tabs })).toBe('effects');
     expect(getNextEditorDockTabId({ currentTabId: 'inspector', key: 'ArrowRight', tabs })).toBe('selection');
   });
 

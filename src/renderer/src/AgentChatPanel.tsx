@@ -6,6 +6,7 @@ import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
+import type { OpenVideoResult } from './VideoResultActions';
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
@@ -48,6 +49,7 @@ type AgentChatPanelProps = {
   readonly onOpenSettings?: (() => void) | undefined;
   readonly onDropAsset?: (assetId: string) => void;
   readonly projectAssets?: readonly Pick<MediaAsset, 'id' | 'displayName' | 'kind'>[];
+  readonly onOpenVideoResult?: OpenVideoResult;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
@@ -55,7 +57,7 @@ type AgentChatPanelStyle = CSSProperties & {
   readonly '--agent-chat-panel-width': string;
 };
 
-export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
+export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onOpenVideoResult, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
   const { t } = useI18n();
   const {
     approvalMode,
@@ -176,8 +178,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
   const panelStyle: AgentChatPanelStyle = { '--agent-chat-panel-width': `${width}px` };
   const shortsReviewScope = useMemo(
-    () => ({ activeProjectId: activeProject?.projectId ?? null, onOpenShortsReview }),
-    [activeProject?.projectId, onOpenShortsReview]
+    () => ({ activeProjectId: activeProject?.projectId ?? null, onOpenShortsReview, onOpenVideoResult,
+      navigationDisabled: isBusy || pendingApproval !== null }),
+    [activeProject?.projectId, onOpenShortsReview, onOpenVideoResult, isBusy, pendingApproval]
   );
   const rows: ({ kind: 'message'; message: AgentChatDisplayMessage } | { kind: 'work'; messages: AgentChatDisplayMessage[] })[] = [];
   for (const message of messages) {
@@ -245,7 +248,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   <p className="agent-chat-approval__description">{t('OpenScene transcribes speech locally and sends the subtitle text to the selected model for proofreading before saving the SRT.')}</p>
                 )}
                 {pendingApproval.toolName === 'renderHyperframesTitle' && (
-                  <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and adds it to the media library. First use may download the CLI and its browser runtime.')}</p>
+                  <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and saves it as an editable child video. First use may download the CLI and its browser runtime.')}</p>
                 )}
                 {pendingApproval.toolName === 'generateGoogleFlowVideo' && (
                   <p className="agent-chat-approval__description">{t(pendingApproval.args.backend === 'chrome'

@@ -56,10 +56,12 @@ it('imports a skill and connects to a registered editing MCP server', async () =
       { id: 'autoclip', name: 'AutoClip', builtIn: true },
       { id: 'ffmpeg-skill', name: 'FFmpeg Skill', builtIn: true },
       { id: 'subtitles', name: 'Subtitles', builtIn: true },
+      { id: 'cozyclay', name: 'CozyClay', builtIn: true },
       { id: 'hyperframes', name: 'HyperFrames', builtIn: true }
     ] });
     expect(await readSkill.invoke({ skillId: 'autoclip' })).toContain('createAutoClipShorts');
     expect(await readSkill.invoke({ skillId: 'ffmpeg-skill' })).toContain('FFmpeg');
+    expect(await readSkill.invoke({ skillId: 'cozyclay' })).toContain('openCozyClayStudio');
     expect(await readSkill.invoke({ skillId: 'hyperframes' })).toContain('renderHyperframesTitle');
     await expect(readSkill.invoke({ skillId: 'google-flow' })).rejects.toThrow();
     const skillPath = join(directory, 'SKILL.md');

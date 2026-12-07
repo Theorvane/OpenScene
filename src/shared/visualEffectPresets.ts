@@ -7,6 +7,8 @@ export const VISUAL_EFFECT_PRESETS = [
   { id: 'vivid', label: 'Vivid', description: 'Stronger colour and a little more contrast.', brightness: 0, contrast: 1.15, saturation: 1.35 },
   { id: 'soft', label: 'Soft', description: 'Gentler contrast with a lighter picture.', brightness: 0.06, contrast: 0.85, saturation: 0.9 },
   { id: 'dramatic', label: 'Dramatic', description: 'Deeper shadows and stronger contrast.', brightness: -0.04, contrast: 1.35, saturation: 0.85 },
+  { id: 'low-light', label: 'Low light', description: 'Darken the picture and soften colours.', brightness: -0.16, contrast: 1.1, saturation: 0.55 },
+  { id: 'high-key', label: 'High key', description: 'Brighten the picture while retaining contrast.', brightness: 0.18, contrast: 1.2, saturation: 0.95 },
   { id: 'faded', label: 'Faded', description: 'Lifted shadows and restrained colour.', brightness: 0.08, contrast: 0.75, saturation: 0.65 }
 ] as const;
 export type VisualEffectPresetId = (typeof VISUAL_EFFECT_PRESETS)[number]['id'];

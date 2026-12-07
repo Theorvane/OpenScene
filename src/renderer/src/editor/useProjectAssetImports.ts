@@ -62,7 +62,7 @@ export function useProjectAssetImports({ project, createProjectForImport, setIsB
       const importedAssetId = response.value.assets[0]?.id ?? null;
       mergeAssetsIntoProject(projectId, response.value.assets);
       presentProjectImport({ projectId, selectedAssetId: importedAssetId, statusMessage: { tone: 'success', text: response.value.assets.length === 0 ? 'Import canceled.' : `Imported ${response.value.assets.length} asset(s).` } });
-      return;
+      return response.value.assets;
     }
     presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: errorMessage(response.error) } });
   }, [createProjectForImport, mergeAssetsIntoProject, presentProjectImport, project, setIsBusy]);
@@ -93,5 +93,5 @@ export function useProjectAssetImports({ project, createProjectForImport, setIsB
     return message;
   }, [mergeAssetsIntoProject, presentProjectImport, project, setIsBusy]);
 
-  return { importAssets, importRecordingResult };
+  return { importAssets, importRecordingResult, mergeAssetsIntoProject };
 }

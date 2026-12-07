@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
+import { VIDEO_GENERATION_CHANNELS } from '../shared/videoGeneration';
+import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from './videoGenerationService';
 import { createHyperframesTool } from './hyperframesTool';
 import { registerInactiveGeneration } from './inactiveGeneration';
 import { createSubtitleExportTool } from './subtitleExportTool';
@@ -18,6 +20,11 @@ import { resolveWhisperCppRuntime } from './whisperCppAdapter';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { ReaVideoAnalysisService } from './reaVideoAnalysisService';
 import { registerReaAnalysisIpc } from './reaVideoAnalysisIpc';
+import { createCozyStudioTool, startCozyStudio } from './cozyStudio';
+import { PRODUCTION_ASSET_CHANNELS } from '../shared/productionAssets';
+import { createProductionAssetService } from './productionAssets';
+import { COMFY_SHOT_CHANNELS } from '../shared/comfyShot';
+import { ComfyShotService } from './comfyShotService';
 import { ReaGenerationJobStore } from './reaGenerationJobStore';
 import { ReaGenerationService } from './reaGenerationService';
 import { registerReaGenerationIpc } from './reaGenerationIpc';
@@ -42,6 +49,8 @@ import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
 import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
+import { PUBLISH_CHANNELS } from '../shared/publishing';
+import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
 import { fail, ok } from './ipcResponses';
 import { resolvePreloadScriptPath } from './preloadPath';
 import { ProjectLocationRegistry } from './projectLocations';
@@ -186,11 +195,28 @@ const exportIpcService = new ExportIpcService({
   revealPath: (path) => shell.showItemInFolder(path)
 });
 
+const publishingService = createPublishingService(credentialStore, exportIpcService, url => shell.openExternal(url), async name => {
+  const options = { defaultPath: name, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] };
+  const result = reaAnalysisWindow && !reaAnalysisWindow.isDestroyed()
+    ? await dialog.showSaveDialog(reaAnalysisWindow, options) : await dialog.showSaveDialog(options);
+  return result.canceled ? undefined : result.filePath;
+});
+
 function notifyProjectTimelineChanged(projectId: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
   }
 }
+
+const productionAssets = createProductionAssetService(projectStore, assetLibraryStore,
+  join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'),
+  () => credentialStore.getCredentialValue('geminiApiKey'));
+const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore);
+const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async () => {
+  const ffmpeg = await discoverFfmpeg();
+  if (ffmpeg.kind === 'unavailable') throw new Error('Install FFmpeg and FFprobe in Settings to import a generated shot.');
+  return ffmpeg.executablePath;
+}, notifyProjectTimelineChanged, undefined, undefined, videoGeneration);
 
 const shortsService = new ShortsService({
   projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
@@ -417,8 +443,39 @@ async function installIpcHandlers(): Promise<void> {
     listWindows: () => BrowserWindow.getAllWindows()
   });
   registerExportIpcHandlers(ipcMain, exportIpcService);
+  const isWorkspaceSender = (event: Electron.IpcMainInvokeEvent): boolean => reaAnalysisWindow !== null
+    && !reaAnalysisWindow.isDestroyed() && event.sender === reaAnalysisWindow.webContents && event.senderFrame === event.sender.mainFrame;
+  ipcMain.handle(PUBLISH_CHANNELS.accounts, event => isWorkspaceSender(event) ? publishingService.accounts() : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
+  for (const action of ['connect', 'disconnect', 'upload', 'saveFile'] as const) {
+    ipcMain.handle(PUBLISH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
+      ? publishingService[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
+  }
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
+  ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
+  ipcMain.handle(PRODUCTION_ASSET_CHANNELS.generateImage, (event, payload: unknown) => {
+    if (reaAnalysisWindow === null || reaAnalysisWindow.isDestroyed() ||
+      event.sender !== reaAnalysisWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+      return fail('INVALID_INPUT', 'Open the OpenScene workspace to generate a reference image.');
+    }
+    return productionAssets.generateImage(payload);
+  });
+  ipcMain.handle(VIDEO_GENERATION_CHANNELS.providers, event => isWorkspaceSender(event)
+    ? videoGeneration.connections() : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
+  ipcMain.handle(VIDEO_GENERATION_CHANNELS.configure, (event, payload: unknown) => isWorkspaceSender(event)
+    ? videoGeneration.configure(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
+  ipcMain.handle(COMFY_SHOT_CHANNELS.start, (event, payload: unknown) => isWorkspaceSender(event)
+    ? comfyShots.start(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
+  ipcMain.handle(COMFY_SHOT_CHANNELS.get, (_event, payload: unknown) => comfyShots.get(payload));
+  ipcMain.handle(COMFY_SHOT_CHANNELS.list, (_event, payload: unknown) => comfyShots.list(payload));
+  ipcMain.handle(COMFY_SHOT_CHANNELS.openCozyClay, async () => {
+    try {
+      return ok({ url: await startCozyStudio(join(app.getPath('userData'), 'cozy-studio')) });
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'CozyClay could not start.');
+    }
+  });
+  ipcMain.handle(COMFY_SHOT_CHANNELS.cancel, (_event, payload: unknown) => comfyShots.cancel(payload));
   ipcMain.handle(IPC_CHANNELS.shortsStart, (_event, payload: unknown) => shortsService.start(payload));
   ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
   ipcMain.handle(IPC_CHANNELS.shortsGet, (_event, payload: unknown) => shortsService.get(payload));
@@ -458,6 +515,9 @@ async function installIpcHandlers(): Promise<void> {
     try {
       const status = await credentialStore.getCredentialStatus();
       delete status[REA_VIDEO_CREDENTIAL_SLOT];
+      for (const key of Object.keys(status)) {
+        if (key.startsWith(PUBLISH_CREDENTIAL_PREFIX) || key.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) delete status[key];
+      }
       return ok(status);
     } catch (err) {
       return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to retrieve credential status');
@@ -466,6 +526,8 @@ async function installIpcHandlers(): Promise<void> {
 
   ipcMain.handle(IPC_CHANNELS.setProviderCredential, async (_event, provider: any, apiKey: string) => {
     if (typeof provider !== 'string') return fail('INVALID_INPUT', 'Invalid credential provider.');
+    if (provider.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use video generation connection operations.');
+    if (provider.startsWith(PUBLISH_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use publishing account operations.');
     if (provider.startsWith('@accounts/')) return fail('PERMISSION_DENIED', 'Use provider account operations.');
     if (provider === REA_VIDEO_CREDENTIAL_SLOT) return fail('PERMISSION_DENIED', 'Use the dedicated video credential operation.');
     if (provider === 'typesafe-jev') return fail('PERMISSION_DENIED', 'Use the dedicated Jev credential operation.');
@@ -560,8 +622,9 @@ async function installIpcHandlers(): Promise<void> {
     });
   const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
     createAgentChatModel([], credentialStore, chatGptOAuthService));
-  const hyperframes = createHyperframesTool(assetLibraryStore, notifyProjectTimelineChanged);
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes];
+  const hyperframes = createHyperframesTool(comfyShots, projectStore);
+  const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes, cozyStudio];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
@@ -636,12 +699,15 @@ app.on('window-all-closed', () => {
 let shutdownStarted = false;
 let shutdownComplete = false;
 app.on('before-quit', event => {
+  productionAssets.shutdown();
+  publishingService.shutdown();
   if (shutdownComplete) return;
   event.preventDefault();
   if (shutdownStarted) return;
   shutdownStarted = true;
   const cleanup = Promise.allSettled([
     activeAgentChatSessions?.shutdown(),
+    comfyShots.shutdown(),
     shortsService.shutdown(),
     exportIpcService.shutdown(),
     transcriptionService.shutdown(),

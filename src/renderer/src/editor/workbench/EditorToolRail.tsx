@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui';
 import { useI18n } from '../../i18n';
 import { useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 
@@ -64,6 +65,11 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
     id: 'text',
     label: 'Subtitles',
     icon: railIcon(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 10.5a2 2 0 1 0 0 3m7-3a2 2 0 1 0 0 3" /></>)
+  },
+  {
+    id: 'effects',
+    label: 'Effects',
+    icon: railIcon(<path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z" />)
   }
 ];
 
@@ -89,6 +95,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
   };
 
   return (
+    <>
     <div className={`editor-tool-rail${iconOnly ? " editor-tool-rail--icons" : ""}`} role="tablist" aria-label={t("Editor tools")}>
       {visibleTabs.map((tab) => {
         const isActive = tab.id === activeTabId;
@@ -114,5 +121,20 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
         );
       })}
     </div>
+    {iconOnly && <div className="editor-tool-overflow">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className="editor-tool-overflow__trigger" aria-label={t('More editor tools')} title={t('More editor tools')}>
+            {railIcon(<path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />)}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {visibleTabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => onActiveTabChange(tab.id)}>
+            {tab.icon}<span>{t(tab.label)}</span>{tab.id === activeTabId && <span aria-hidden="true">?</span>}
+          </DropdownMenuItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>}
+    </>
   );
 }

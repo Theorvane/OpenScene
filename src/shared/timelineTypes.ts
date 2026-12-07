@@ -29,6 +29,8 @@ export const CLIP_EFFECT_RANGES = {
   // saturation is black and white, which is a filter rather than a mistake.
   contrast: { min: 0, max: 2 },
   saturation: { min: 0, max: 2 },
+  blur: { min: 0, max: 24 },
+  hue: { min: -180, max: 180 },
   volumeDb: { min: -40, max: 0 }
 } as const;
 
@@ -68,6 +70,8 @@ export type ClipEffects = {
   readonly brightness?: number;
   readonly contrast?: number;
   readonly saturation?: number;
+  readonly hue?: number;
+  readonly blur?: number;
 };
 
 export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({
@@ -119,7 +123,7 @@ export type BrowserAssetMetadata = {
   readonly height?: number;
 };
 
-export const RESULT_ASSET_ORIGIN_KINDS = ['recording', 'ai-generation'] as const;
+export const RESULT_ASSET_ORIGIN_KINDS = ['recording', 'ai-generation', 'shot-reference'] as const;
 
 /** Path-free identity of a completed app result imported into the project. */
 export type ResultAssetOrigin = {
@@ -240,6 +244,7 @@ export type TimelineDocument = {
 
 export type ProjectEditVersion = {
   readonly kind?: 'shorts';
+  readonly shotNotes?: import('./productionAssets').ShotNotes;
   readonly autoClipRunId?: string;
   readonly rootProjectId: string;
   readonly parentProjectId?: string;

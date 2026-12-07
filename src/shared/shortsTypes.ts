@@ -6,6 +6,8 @@ import type { ShortsCandidate, ShortsSelectionResult } from './shortsCandidateSe
 export type ShortsStartInput = {
   readonly outputMode?: 'edit-tabs';
   readonly sourceMode?: 'timeline';
+  readonly referenceNotes?: string;
+  readonly referenceAssetId?: string;
   readonly projectId: string;
   readonly assetId: string;
   readonly modelId: string;

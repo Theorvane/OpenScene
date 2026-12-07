@@ -1,45 +1,52 @@
 import { spawnProcessTree } from './windowsProcessTree';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
+import { HYPERFRAMES_FORMATS, HYPERFRAMES_THEMES, type HyperframesTitle } from '../shared/comfyShot';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
-import { discoverFfmpeg } from './ffmpegDiscovery';
-import { measureExportedFile } from './exportMeasurement';
-import type { AssetLibraryStore } from './assetLibraryStore';
+import type { ComfyShotService } from './comfyShotService';
+import type { ProjectStore } from './projectStore';
+import { setTimeout as delay } from 'node:timers/promises';
+import { timelineDurationMs } from '../shared/timelineLogic';
 import { localProcesses } from './localProcesses';
 import { toolProgressReporter } from './agentToolProgress';
 
 const HYPERFRAMES_PACKAGE = 'hyperframes@0.10.10';
-const inputSchema = z.object({
-  projectId: z.string().min(1).max(128),
+export const hyperframesTitleSchema = z.strictObject({
   title: z.string().trim().min(1).max(100),
   subtitle: z.string().trim().max(140).optional(),
   durationSeconds: z.number().int().min(2).max(15).default(4),
-  format: z.enum(['landscape', 'portrait', 'square']).default('landscape'),
-  theme: z.enum(['indigo', 'amber', 'mono']).default('indigo')
-}).strict();
+  format: z.enum(HYPERFRAMES_FORMATS).default('landscape'),
+  theme: z.enum(HYPERFRAMES_THEMES).default('indigo')
+});
+const inputSchema = hyperframesTitleSchema.extend({ projectId: z.string().min(1).max(128) });
 
 const frames = { landscape: [1920, 1080], portrait: [1080, 1920], square: [1080, 1080] } as const;
 const palettes = { indigo: ['#15132d', '#a89aff'], amber: ['#271811', '#ffc16e'], mono: ['#16191e', '#e5eaf0'] } as const;
 const escapeText = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-export function motionTitleComposition(input: z.output<typeof inputSchema>): string {
+type WebsiteTitle = { readonly hostname: string; readonly coverFile?: 'cover.jpg' | 'cover.png' | 'cover.webp' };
+export function motionTitleComposition<T extends HyperframesTitle>(input: T, website?: WebsiteTitle): string {
   const [width, height] = frames[input.format];
   const [background, accent] = palettes[input.theme];
   const duration = input.durationSeconds;
+  const cover = website?.coverFile ? `<img class="cover" src="${website.coverFile}" alt="">` : '';
+  const domain = website ? `<small>${escapeText(website.hostname)}</small>` : '';
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>OpenScene Motion Title</title>
 <style>
 body{margin:0} #stage{width:${width}px;height:${height}px;overflow:hidden;box-sizing:border-box;display:grid;align-content:center;padding:10%;font-family:system-ui,sans-serif;color:#fff;background:radial-gradient(ellipse at 100% 0%,${background},#090a0e 75%)}
-#copy{width:100%;overflow-wrap:anywhere} .accent{display:block;width:12%;height:7px;background:${accent};margin-bottom:4%}
+#copy{width:100%;overflow-wrap:anywhere} #stage[data-cover]{padding:6% 9%}
+.cover{width:100%;height:${input.format === 'landscape' ? 360 : input.format === 'square' ? 370 : 670}px;object-fit:contain;object-position:left center;display:block;margin:0 0 4%}
+small{display:block;color:${accent};font-size:${input.format === 'portrait' ? 32 : 36}px;margin:3% 0 0}
+#stage[data-cover] h1{font-size:${input.format === 'landscape' ? 82 : 68}px} .accent{display:block;width:12%;height:7px;background:${accent};margin-bottom:4%}
 h1{margin:0;font-size:${input.format === 'landscape' ? 114 : 80}px;letter-spacing:-.045em;line-height:1.07}
 p{margin:3% 0 0;color:${accent};font-size:${input.format === 'landscape' ? 46 : 38}px;line-height:1.25}
 </style></head><body>
-<main id="stage" data-composition-id="openscene-title" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}">
-  <div id="copy" class="clip" data-start="0" data-duration="${duration}" data-track-index="0"><i class="accent"></i><h1>${escapeText(input.title)}</h1>${input.subtitle ? `<p>${escapeText(input.subtitle)}</p>` : ''}</div>
+<main id="stage"${cover ? ' data-cover' : ''} data-composition-id="openscene-title" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}">
+  <div id="copy" class="clip" data-start="0" data-duration="${duration}" data-track-index="0">${cover}<i class="accent"></i><h1>${escapeText(input.title)}</h1>${input.subtitle ? `<p>${escapeText(input.subtitle)}</p>` : ''}${domain}</div>
 </main>
 <script>
 const copy = document.querySelector('#copy');
@@ -58,20 +65,34 @@ applyFrame(0);
 </script></body></html>`;
 }
 
-async function renderTitle(directory: string, ffmpegPath: string, signal: AbortSignal, onProgress: (percent: number) => void): Promise<void> {
+export async function renderHyperframesTitle(
+  directory: string, input: HyperframesTitle, ffmpegPath: string, signal: AbortSignal, onProgress: (percent: number) => void,
+  website?: WebsiteTitle
+): Promise<string> {
+  signal.throwIfAborted();
+  await writeFile(join(directory, 'index.html'), motionTitleComposition(input, website), 'utf8');
   signal.throwIfAborted();
   // Fixed argv only. The Windows shell is needed for npm.cmd on standard Node installs.
   const command = ['--yes', HYPERFRAMES_PACKAGE, 'render', '.', '--output', 'motion-title.mp4', '--quality', 'looks', '--workers', '1'];
   const windows = process.platform === 'win32';
-  const child = localProcesses.launch(() => spawnProcessTree(
-    windows ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') : 'npx',
-    windows ? ['/d', '/c', 'npx', ...command] : command,
-    {
-      cwd: directory, windowsHide: true, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, PATH: dirname(ffmpegPath) + delimiter + (process.env.PATH ?? ''),
-        HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_NO_UPDATE_CHECK: '1' }
+  const child = (() => {
+    try {
+      return localProcesses.launch(() => spawnProcessTree(
+        windows ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe') : 'npx',
+        windows ? ['/d', '/c', 'npx', ...command] : command,
+        {
+          cwd: directory, windowsHide: true, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, PATH: dirname(ffmpegPath) + delimiter + (process.env.PATH ?? ''),
+            HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_NO_UPDATE_CHECK: '1' }
+        }
+      ), true);
+    } catch (error) {
+      if (windows && ['UNKNOWN', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw new Error('Windows could not run the OpenScene process supervisor. Check Application Control or use an approved OpenScene installation.');
+      }
+      throw new Error('HyperFrames needs Node.js 22.19+ with npm available on PATH.');
     }
-  ), true);
+  })();
   const stop = () => { void localProcesses.terminate(child).catch(() => undefined); };
   try {
     await new Promise<void>((resolve, reject) => {
@@ -100,40 +121,52 @@ async function renderTitle(directory: string, ffmpegPath: string, signal: AbortS
   } finally {
     signal.removeEventListener('abort', stop);
   }
+  signal.throwIfAborted();
+  return join(directory, 'motion-title.mp4');
 }
 
-export function createHyperframesTool(assets: AssetLibraryStore, notify: (projectId: string) => void) {
+export function createHyperframesTool(
+  shots: Pick<ComfyShotService, 'start' | 'get' | 'cancel'>, projects: Pick<ProjectStore, 'open'>
+) {
   return tool(async (input, config) => {
     const context = config?.configurable?.editProjectContext;
     const project = typeof context === 'string' ? parseEditAgentProjectContext(JSON.parse(context)) : null;
     if (project?.projectId !== input.projectId) return { success: false, error: 'Open the project that will receive the motion title.' };
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60_000), ...(config?.signal ? [config.signal] : [])]);
     const report = toolProgressReporter(config);
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') return { success: false, error: ffmpeg.reason };
     signal.throwIfAborted();
-    const directory = await mkdtemp(join(tmpdir(), 'openscene-hyperframes-'));
+    const { projectId, ...title } = input;
+    const started = shots.start({ projectId, shotName: title.title, hyperframesTitle: title, prompt: '', narration: '' });
+    if (!started.ok) return { success: false, error: started.error.message };
+    const job = { projectId, jobId: started.value.jobId };
+    let lastPercent: number | undefined;
     try {
-      await writeFile(join(directory, 'index.html'), motionTitleComposition(input), 'utf8');
-      await renderTitle(directory, ffmpeg.executablePath, signal, percent => report?.({ stage: 'rendering', percent }));
-      signal.throwIfAborted();
-      const filePath = join(directory, 'motion-title.mp4');
-      const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath });
-      if (!measured || measured.durationMs <= 0) throw new Error('The rendered MP4 could not be verified.');
-      signal.throwIfAborted();
-      const asset = await assets.import({ projectId: input.projectId, sourcePath: filePath, displayName: `${input.title}.mp4`, kind: 'video', mimeType: 'video/mp4' });
-      await assets.updateMetadata({ projectId: input.projectId, assetId: asset.id, durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx });
-      notify(input.projectId);
-      return { success: true, assetId: asset.id, name: asset.displayName, durationMs: measured.durationMs };
+      for (;;) {
+        signal.throwIfAborted();
+        const result = shots.get(job);
+        if (!result.ok) return { success: false, error: result.error.message };
+        const { status, error, progressPercent, resultProjectId } = result.value;
+        if (status === 'completed' && resultProjectId) {
+          const saved = await projects.open(resultProjectId);
+          if (saved) return { success: true, projectId: saved.id, parentProjectId: projectId, name: saved.name, durationMs: timelineDurationMs(saved.timeline) };
+          return { success: false, error: 'The motion title could not be opened.' };
+        }
+        if (status === 'failed' || status === 'canceled') return { success: false, error: error ?? 'The motion title could not be saved.' };
+        if (progressPercent !== undefined && progressPercent !== lastPercent) {
+          report?.({ stage: 'rendering', percent: progressPercent });
+          lastPercent = progressPercent;
+        }
+        await delay(250, undefined, { signal });
+      }
     } catch (error) {
       config?.signal?.throwIfAborted();
-      return { success: false, error: signal.aborted ? 'HyperFrames rendering timed out.' : error instanceof Error && !('code' in error) ? error.message : 'The motion title could not be saved.' };
+      return { success: false, error: signal.aborted ? 'HyperFrames rendering timed out.' : 'The motion title could not be saved.' };
     } finally {
-      await rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+      if (signal.aborted) shots.cancel(job);
     }
   }, {
     name: 'renderHyperframesTitle',
-    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and import the MP4 into the active project media library. First use may download the pinned CLI and its browser runtime. Requires approval. Use plain title and subtitle text only.',
+    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the active project. First use may download the pinned CLI and its browser runtime. Requires approval. Use plain title and subtitle text only.',
     schema: inputSchema
   });
 }

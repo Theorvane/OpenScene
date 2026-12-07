@@ -2,7 +2,9 @@ import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import type { ShortsStartInput } from './shortsTypes';
 export const isShortsId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);
 export function parseShortsStart(value: unknown): ShortsStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode']) ||
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode', 'referenceNotes', 'referenceAssetId']) ||
+    (value.referenceAssetId !== undefined && !isShortsId(value.referenceAssetId)) ||
+    (value.referenceNotes !== undefined && (typeof value.referenceNotes !== 'string' || value.referenceNotes.length > 4000)) ||
     (value.sourceMode !== undefined && (value.sourceMode !== 'timeline' || value.outputMode !== 'edit-tabs')) ||
     (value.outputMode !== undefined && value.outputMode !== 'edit-tabs') ||
     !isShortsId(value.projectId) || !isShortsId(value.assetId) || typeof value.modelId !== 'string' || !value.modelId.trim() || value.modelId.length > 200 ||

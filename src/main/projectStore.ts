@@ -332,7 +332,8 @@ export class ProjectStore {
     return this.createInFolder({ name, parentDirectory });
   }
 
-  async saveShortsEdit(projectId: string, sourceProjectId: string, timeline: TimelineDocument, beforePublish: () => void, autoClipRunId?: string): Promise<LocalProjectSnapshot> {
+  async saveShortsEdit(projectId: string, sourceProjectId: string, timeline: TimelineDocument, beforePublish: () => void, autoClipRunId?: string,
+    preserveName = false): Promise<LocalProjectSnapshot> {
     const source = await this.requireProject(sourceProjectId);
     const rootProjectId = source.editVersion?.rootProjectId ?? source.id;
     if (rootProjectId === projectId) throw new ProjectStoreError('A shorts edit must use a separate project.');
@@ -341,6 +342,20 @@ export class ProjectStore {
       return this.saveTimeline(projectId, timeline, new Date(), beforePublish, {
         name: `쇼츠 ${number - 1}`,
         editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(autoClipRunId ? { autoClipRunId } : {}) }
+      });
+    });
+  }
+
+  async saveGeneratedShotEdit(projectId: string, sourceProjectId: string, timeline: TimelineDocument, signal: AbortSignal,
+    shotNotes?: import('../shared/productionAssets').ShotNotes): Promise<LocalProjectSnapshot> {
+    const source = await this.requireProject(sourceProjectId);
+    const rootProjectId = source.editVersion?.rootProjectId ?? source.id;
+    if (rootProjectId === projectId || sourceProjectId === projectId) throw new ProjectStoreError('A generated shot must use a separate project.');
+    return this.mutateProject(rootProjectId, async () => {
+      const [number, generated] = await Promise.all([this.nextEditVersionNumber(rootProjectId), this.requireProject(projectId)]);
+      return this.saveTimeline(projectId, timeline, new Date(), () => signal.throwIfAborted(), {
+        name: generated.name,
+        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, ...(shotNotes ? { shotNotes } : {}) }
       });
     });
   }
