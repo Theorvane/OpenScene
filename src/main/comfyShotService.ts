@@ -12,7 +12,7 @@ import { createInitialTimeline, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID, 
 import { DEFAULT_CLIP_EFFECTS } from '../shared/timelineTypes';
 import type { AssetLibraryStore } from './assetLibraryStore';
 import { supportedAssetFormatForExtension } from './assetLibrarySupport';
-import { ffprobePathFor } from './exportMeasurement';
+import { displayedVideoDimensions, ffprobePathFor } from './exportMeasurement';
 import { hyperframesTitleSchema, renderHyperframesTitle } from './hyperframesTool';
 import { fail, ok } from './ipcResponses';
 import type { ProjectStore } from './projectStore';
@@ -64,7 +64,11 @@ const outputSchema = z.object({
 const dimensions = z.number().int().positive().max(8192);
 const probeSchema = z.object({
   format: z.object({ duration: z.coerce.number().positive().max(3600) }),
-  streams: z.array(z.object({ codec_type: z.string(), width: dimensions.optional(), height: dimensions.optional() })).max(32)
+  streams: z.array(z.object({
+    codec_type: z.string(), width: dimensions.optional(), height: dimensions.optional(),
+    side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
+    tags: z.object({ rotate: z.string().optional() }).optional()
+  })).max(32)
 });
 
 type Output = z.output<typeof outputSchema>;
@@ -455,9 +459,11 @@ export class ComfyShotService {
         const remote = outputs[index];
         if (remote) remaining -= await downloadOutput(remote, path, remaining, jobSignal);
         const probe = await runReaProcess(ffprobePathFor(ffmpeg), ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist',
-          'mov,matroska,webm,wav,mp3,ogg,flac', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', path], jobSignal, 20_000);
+          'mov,matroska,webm,wav,mp3,ogg,flac', '-show_entries',
+          'format=duration:stream=codec_type,width,height:stream_side_data=rotation:stream_tags=rotate', '-of', 'json', path], jobSignal, 20_000);
         const measured = probeSchema.parse(JSON.parse(probe.stdout));
         const picture = measured.streams.find(stream => stream.codec_type === 'video');
+        const displayed = picture ? displayedVideoDimensions(picture) : null;
         const kind = picture ? 'video' : 'audio';
         let format = supportedAssetFormatForExtension(extension, kind);
         if (extension === '.flac' && kind === 'audio') {
@@ -466,10 +472,11 @@ export class ComfyShotService {
           path = wave;
           format = supportedAssetFormatForExtension('.wav', kind);
         }
-        if (!format || measured.format.duration < 0.001 || !measured.streams.some(stream => stream.codec_type === kind) || (picture && (!picture.width || !picture.height))) {
+        if (!format || measured.format.duration < 0.001 || !measured.streams.some(stream => stream.codec_type === kind) ||
+            (picture && (!displayed?.widthPx || !displayed.heightPx))) {
           throw new ShotError('A generated file has an unsupported media format.');
         }
-        media.push({ path, format, durationMs: Math.round(measured.format.duration * 1000), width: picture?.width, height: picture?.height });
+        media.push({ path, format, durationMs: Math.round(measured.format.duration * 1000), width: displayed?.widthPx, height: displayed?.heightPx });
       }
       jobSignal.throwIfAborted();
       if (!media.some(item => item.format.kind === 'video')) throw new ShotError('The result needs at least one video clip.');

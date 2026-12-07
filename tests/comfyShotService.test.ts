@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { ComfyShotService } from '../src/main/comfyShotService';
 import { ProjectStore } from '../src/main/projectStore';
+import { outputFrameFor } from '../src/shared/outputFrame';
 
 describe('ComfyUI shot generation', () => {
   it('renders a standalone HyperFrames clip with progress and saves it as a child edit', async () => {
@@ -102,6 +103,52 @@ describe('ComfyUI shot generation', () => {
       expect(render.mock.calls.map(call => call[1].title)).toEqual(['Opening', 'Example product']);
       expect(website).toHaveBeenCalledWith('https://example.com/', expect.any(AbortSignal));
       expect((await projects.open(parent.id))?.assets).toEqual([]);
+    } finally {
+      await service.shutdown();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves a phone clip’s displayed dimensions for Source export from a sequence', async ({ skip }) => {
+    try {
+      execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true });
+      execFileSync('ffprobe', ['-version'], { stdio: 'ignore', windowsHide: true });
+    } catch {
+      skip();
+      return;
+    }
+    const directory = await mkdtemp(join(tmpdir(), 'openscene-rotated-sequence-'));
+    const projects = new ProjectStore(join(directory, 'projects'));
+    const assets = new AssetLibraryStore(join(directory, 'projects'), projects);
+    const service = new ComfyShotService(projects, assets, async () => 'ffmpeg', vi.fn());
+    try {
+      const coded = join(directory, 'coded.mp4');
+      const rotated = join(directory, 'phone.mp4');
+      execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=96x64:d=1', '-c:v', 'libx264', coded], { windowsHide: true });
+      const supportsDisplayRotation = execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], {
+        encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true
+      })
+        .includes('-display_rotation');
+      const rotateArgs = supportsDisplayRotation
+        ? ['-display_rotation:v:0', '90', '-i', coded, '-c', 'copy']
+        : ['-i', coded, '-c', 'copy', '-metadata:s:v:0', 'rotate=90'];
+      execFileSync('ffmpeg', ['-loglevel', 'error', ...rotateArgs, rotated], { windowsHide: true });
+      const parent = await projects.create({ name: 'Phone footage' });
+      const asset = await assets.import({ projectId: parent.id, sourcePath: rotated, displayName: 'Phone.mp4', kind: 'video', mimeType: 'video/mp4' });
+      const started = service.start({
+        projectId: parent.id, shotName: 'Portrait sequence', prompt: '', narration: '',
+        sequence: { format: 'portrait', scenes: [{ kind: 'media', assetId: asset.id }] }
+      });
+      if (!started.ok) throw new Error(started.error.message);
+      const request = { projectId: parent.id, jobId: started.value.jobId };
+      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed' } }), { timeout: 6000 });
+      const job = service.get(request);
+      if (!job.ok || !job.value.resultProjectId) throw new Error('Sequence was not saved');
+      const child = await projects.open(job.value.resultProjectId);
+      if (!child) throw new Error('Could not reopen the sequence');
+      expect(child.assets[0]?.metadata).toMatchObject({ width: 64, height: 96 });
+      expect(outputFrameFor({ timeline: child.timeline, assets: child.assets, preference: 'source' }))
+        .toMatchObject({ width: 64, height: 96 });
     } finally {
       await service.shutdown();
       await rm(directory, { recursive: true, force: true });
