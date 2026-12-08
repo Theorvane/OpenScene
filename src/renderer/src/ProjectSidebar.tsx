@@ -16,6 +16,8 @@ type Props = {
   readonly onOpen: () => void;
   readonly onOpenChat: () => void;
   readonly editTabPending?: boolean;
+  readonly onOpenVideo?: (projectId: string, view: 'shorts' | 'timeline' | 'canvas') => void;
+  readonly onExportVideo?: (projectId: string) => void;
   readonly onOpenVideoChat?: (tab: VideoChatTab) => void;
   readonly onRename: (id: string, name: string) => Promise<boolean>;
   readonly onCloseProject: (id: string) => void;
@@ -76,10 +78,22 @@ export function ProjectSidebar(props: Props): ReactElement {
     } catch { setError('프로젝트 작업을 완료하지 못했습니다. 다시 시도하세요.'); }
     finally { setPending(false); }
   };
-  const renderProjectMenu = (project: Project): ReactElement => <details className="desktop-project-row__menu"><summary aria-label={t('{project} 프로젝트 메뉴', { project: project.name })} title={t('프로젝트 메뉴')}>⋯</summary><div>
+  const renderProjectMenu = (project: Project, videoOnly = false): ReactElement => <details className="desktop-project-row__menu"><summary aria-label={t('{project} 프로젝트 메뉴', { project: project.name })} title={t('프로젝트 메뉴')}>⋯</summary><div>
+            {props.onOpenVideo && ([
+              ['timeline', 'Open in editor'], ['canvas', 'Open in nodes'], ['shorts', 'Open video chat']
+            ] as const).map(([view, label]) => <button key={view} type="button" disabled={busy || props.editTabPending} onClick={event => {
+              event.currentTarget.closest('details')!.open = false;
+              props.onOpenVideo?.(project.id, view);
+            }}>{t(label)}</button>)}
+            {props.onExportVideo && <button type="button" disabled={busy || props.editTabPending} onClick={event => {
+              event.currentTarget.closest('details')!.open = false;
+              props.onExportVideo?.(project.id);
+            }}>{t('Export video')}</button>}
+            {!videoOnly && <>
             <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; openAction({ kind: 'rename', project }, event.currentTarget); }}>{t("이름 변경")}</button>
             <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; props.onCloseProject(project.id); }}>{t("닫기")}</button>
             <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; openAction({ kind: 'delete', project }, event.currentTarget); }}>{t("삭제")}</button>
+          </>}
           </div></details>;
   const external = action?.kind === 'delete' && action.project.storage === 'external';
   return <section className="desktop-projects" aria-label={t("프로젝트 목록")}>
@@ -96,7 +110,7 @@ export function ProjectSidebar(props: Props): ReactElement {
           videoChatTabs={editTree(project, props.projects.filter(child => child.editVersion?.rootProjectId === project.id))}
           onOpenVideoChat={props.onOpenVideoChat} renderVideoActions={projectId => {
             const version = projectIndex.get(projectId);
-            return version && version.id !== project.id ? renderProjectMenu(version) : null;
+            return version && (version.id !== project.id || props.onExportVideo || props.onOpenVideo) ? renderProjectMenu(version, version.id === project.id) : null;
           }} /> : project.id === props.activeProjectId && <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
       </div>)}
       {props.projects.length === 0 && <p className="desktop-projects__empty">{t("프로젝트를 만들거나 폴더를 여세요.")}</p>}

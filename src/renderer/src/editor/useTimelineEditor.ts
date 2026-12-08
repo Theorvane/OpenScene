@@ -327,7 +327,7 @@ export function useTimelineEditor() {
   const setProjectFromExternalImport: typeof setProject = useCallback((next) => {
     setProject(next);
   }, []);
-  const { importAssets, importRecordingResult } = useProjectAssetImports({ project, createProjectForImport, setIsBusy, setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage });
+  const { importAssets, importRecordingResult, mergeAssetsIntoProject } = useProjectAssetImports({ project, createProjectForImport, setIsBusy, setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage });
 
   const replaceTimeline = useCallback((update: TimelineUpdate, successText: string, rejectionText?: string, importedAssets?: LocalProjectSnapshot['assets']): TimelineDocument | null => {
     if (project === null) return null;
@@ -774,11 +774,10 @@ export function useTimelineEditor() {
   // Agent writes join the same history and playback session as manual/canvas edits.
   useEffect(() => {
     const openProjectId = project?.id;
-    if (openProjectId === undefined) return;
     let requestRevision = 0;
     let live = true;
     const unsubscribe = window.videoTool.onProjectTimelineChanged((changedProjectId) => {
-      if (changedProjectId !== openProjectId) {
+      if (openProjectId === undefined || changedProjectId !== openProjectId) {
         void refreshProjects();
         return;
       }
@@ -991,7 +990,7 @@ export function useTimelineEditor() {
     ),
     addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
-    importRecordingResult, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
+    importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
     addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
     openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,

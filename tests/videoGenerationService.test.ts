@@ -1,0 +1,99 @@
+﻿import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VideoGenerationService, cloudVideoShotSchema } from '../src/main/videoGenerationService';
+import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
+import type { CloudVideoShot, VideoGenerationProviderId } from '../src/shared/videoGeneration';
+
+function fixture() {
+  const keys = new Map<string, string>();
+  const store = {
+    getCredentialValue: vi.fn(async (id: string) => keys.get(id)),
+    setCredential: vi.fn(async (id: string, key: string) => { keys.set(id, key); })
+  };
+  const file = {
+    readFile: vi.fn(async () => Buffer.from('png')),
+    close: vi.fn(async () => {})
+  };
+  const assets = { openPlaybackSource: vi.fn(async () => ({ file, mimeType: 'image/png', byteLength: 3 })) };
+  const download = vi.fn(async () => 100);
+  const service = new VideoGenerationService(store, assets as never, download, 0);
+  const connect = async (provider: VideoGenerationProviderId) => {
+    const result = await service.configure({ kind: 'connect', provider, apiKey: 'fixture-key' });
+    if (!result.ok) throw new Error(result.error.message);
+    return result.value.find(item => item.provider === provider)!;
+  };
+  return { store, service, connect, download, assets, file };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('video generation connections', () => {
+  it('exposes connection details without the saved API key and invalidates changed credentials', async () => {
+    const { service, connect } = fixture();
+    const old = await connect('byteplus');
+    const replacement = await connect('byteplus');
+    expect(replacement.id).not.toBe(old.id);
+    expect(JSON.stringify(await service.connections())).not.toContain('fixture-key');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(service.render('project', { provider: 'byteplus', connectionId: old.id, model: 'dreamina-seedance-2-5-260628',
+      format: 'landscape', durationSeconds: 5, approved: true }, 'A scene', 'out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toThrow('Refresh the video generation connection');
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(service.configure({ kind: 'disconnect', provider: 'byteplus' })).resolves.toEqual({ ok: true, value: [] });
+  });
+
+  it('requires explicit approval in the main process and rejects local result URLs', () => {
+    expect(cloudVideoShotSchema.safeParse({}).success).toBe(false);
+    expect(cloudVideoShotSchema.safeParse({
+      provider: 'luma', connectionId: 'bbff342c-03cc-44be-924b-999f9648d097', model: 'ray-2', format: 'landscape', durationSeconds: 5
+    }).success).toBe(false);
+    for (const url of ['https://127.0.0.1/out.mp4', 'http://example.com/out.mp4', 'https://user:secret@example.com/out.mp4']) {
+      expect(() => publicVideoResultUrl(url)).toThrow('RESULT_URL_REJECTED');
+    }
+  });
+
+  it.each([
+    ['byteplus', 'dreamina-seedance-2-5-260628', 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks',
+      { status: 'succeeded', content: { video_url: 'https://example.com/video.mp4' } }],
+    ['runway', 'gen4.5', 'https://api.dev.runwayml.com/v1/text_to_video',
+      { status: 'SUCCEEDED', output: ['https://example.com/video.mp4'] }],
+    ['luma', 'ray-2', 'https://api.lumalabs.ai/dream-machine/v1/generations/video',
+      { state: 'completed', assets: { video: 'https://example.com/video.mp4' } }]
+  ] as const)('submits once, polls and downloads the %s result', async (provider, model, endpoint, final) => {
+    const { service, connect, download, assets, file } = fixture();
+    const connection = await connect(provider);
+    const image = provider === 'byteplus';
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: 'fixture-task' }, { status: 201 }));
+    if (provider === 'runway') fetch.mockResolvedValueOnce(Response.json({ status: 'RUNNING', progress: 0.53 }));
+    fetch.mockResolvedValueOnce(Response.json(final));
+    vi.stubGlobal('fetch', fetch);
+    const progress = vi.fn();
+    const onTaskId = vi.fn();
+    const input: CloudVideoShot = { provider, connectionId: connection.id, model, format: 'portrait', durationSeconds: 5,
+      ...(image ? { referenceAssetId: 'first-frame' } : {}), approved: true };
+    const signal = new AbortController().signal;
+
+    await service.render('project', input, 'A scene', 'out.mp4', signal, progress, onTaskId);
+    const [url, request] = fetch.mock.calls[0]!;
+    expect(url).toBe(endpoint);
+    expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture-key' } });
+    const body = JSON.parse(String(request?.body));
+    if (provider === 'byteplus') {
+      expect(body).toMatchObject({ ratio: 'adaptive', duration: 5, content: [
+        { type: 'text', text: 'A scene' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,cG5n' }, role: 'first_frame' }
+      ] });
+      expect(assets.openPlaybackSource).toHaveBeenCalledWith('project', 'first-frame');
+      expect(file.close).toHaveBeenCalledOnce();
+    }
+    if (provider === 'runway') {
+      expect(body).toMatchObject({ ratio: '720:1280', promptText: 'A scene', duration: 5 });
+      expect(progress).toHaveBeenCalledWith(53);
+      expect(request?.headers).toMatchObject({ 'X-Runway-Version': '2024-11-06' });
+    }
+    if (provider === 'luma') expect(body).toMatchObject({ aspect_ratio: '9:16', prompt: 'A scene', duration: '5s' });
+    expect(fetch.mock.calls.filter(([, args]) => args?.method === 'POST')).toHaveLength(1);
+    expect(onTaskId).toHaveBeenCalledWith('fixture-task');
+    expect(download).toHaveBeenCalledWith('https://example.com/video.mp4', 'out.mp4', signal);
+  });
+});

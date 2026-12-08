@@ -113,7 +113,8 @@ function colourFilter(clip: PersistedTimelineClip): readonly string[] {
   if (!isGraded(clip.effects)) return [];
   const colour = clipColour(clip.effects);
   return [
-    `eq=brightness=${colour.brightness}:contrast=${colour.contrast}:saturation=${colour.saturation}`
+    `eq=brightness=${colour.brightness}:contrast=${colour.contrast}:saturation=${colour.saturation}`,
+    ...(colour.hue === 0 ? [] : [`hue=h=${colour.hue}`])
   ];
 }
 
@@ -135,6 +136,7 @@ function videoFilter(
     `setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`,
     `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`,
     'format=rgba',
+    ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     `rotate=${rotation}:fillcolor=black@0`,
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity

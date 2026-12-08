@@ -44,12 +44,22 @@ type ProbeStream = {
   readonly width?: unknown;
   readonly height?: unknown;
   readonly avg_frame_rate?: unknown;
-  readonly tags?: { readonly rotate?: unknown };
-  readonly side_data_list?: readonly { readonly rotation?: unknown }[];
+  readonly tags?: { readonly rotate?: unknown } | undefined;
+  readonly side_data_list?: readonly { readonly rotation?: unknown }[] | undefined;
 };
 
 function positiveInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** FFmpeg autorotates the input before applying timeline filters. */
+export function displayedVideoDimensions(video: ProbeStream): { widthPx: number; heightPx: number } | null {
+  const width = positiveInteger(video.width);
+  const height = positiveInteger(video.height);
+  const rotation = Number(video.side_data_list?.find(item => item.rotation !== undefined)?.rotation ?? video.tags?.rotate ?? 0);
+  if (!Number.isFinite(rotation) || rotation % 90 !== 0) return null;
+  const swapped = Math.abs(rotation % 180) === 90;
+  return { widthPx: (swapped ? height : width) ?? 0, heightPx: (swapped ? width : height) ?? 0 };
 }
 
 /** FFprobe writes a frame rate as a ratio, and writes `0/0` when it has none. */
@@ -91,18 +101,12 @@ export function parseFfprobeOutput(stdout: string): ExportMeasurement | null {
     return { widthPx: 0, heightPx: 0, durationMs: 0, hasSoundTrack };
   }
 
-  const width = positiveInteger(video.width);
-  const height = positiveInteger(video.height);
-  // FFmpeg autorotates input before timeline filters. Measure displayed geometry,
-  // otherwise a portrait recipe can crop a phone clip whose coded axes are swapped.
-  const rotation = Number(video.side_data_list?.find(item => item.rotation !== undefined)?.rotation ?? video.tags?.rotate ?? 0);
-  if (!Number.isFinite(rotation) || rotation % 90 !== 0) return null;
-  const swapped = Math.abs(rotation % 180) === 90;
+  const dimensions = displayedVideoDimensions(video);
+  if (dimensions === null) return null;
   const frameRate = frameRateOf(video.avg_frame_rate);
 
   return {
-    widthPx: (swapped ? height : width) ?? 0,
-    heightPx: (swapped ? width : height) ?? 0,
+    ...dimensions,
     durationMs: Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.round(durationSeconds * 1_000) : 0,
     hasSoundTrack,
     ...(frameRate === undefined ? {} : { frameRate })

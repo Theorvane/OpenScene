@@ -1,10 +1,11 @@
-import { mkdtemp, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { ExportIpcService } from '../src/main/exportIpcService';
 import { ExportJobStore } from '../src/main/exportJobStore';
+import { createSymlinkOrSkip } from './helpers/symlinkCapability';
 
 it('restores a completed export after restart from its verified path-free provenance, but refuses changed files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'openscene-export-recovery-'));
@@ -18,16 +19,11 @@ it('restores a completed export after restart from its verified path-free proven
     expect(await service().openExportResult({ jobId: 'export' })).toEqual({ ok: true, value: { opened: true } });
     await writeFile(join(root, 'export.mp4'), Buffer.alloc(bytes.length, 0));
     expect(await service().getExportJob({ jobId: 'export' })).toMatchObject({ ok: false });
-    await writeFile(join(root, 'export.mp4'), bytes);
-    await rm(join(root, 'export.provenance.json'));
-    await writeFile(join(root, 'outside.json'), JSON.stringify(receipt));
-    await symlink(join(root, 'outside.json'), join(root, 'export.provenance.json'));
-    expect(await service().getExportJob({ jobId: 'export' })).toMatchObject({ ok: false });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it.each(['missing-output', 'missing-receipt', 'malformed', 'unsafe-name', 'wrong-hash', 'wrong-size', 'invalid-project', 'interrupted'])(
-  'public recovery fails closed for %s without launching an export or shell action', async (scenario) => {
+it.for(['missing-output', 'missing-receipt', 'malformed', 'linked-receipt', 'unsafe-name', 'wrong-hash', 'wrong-size', 'invalid-project', 'interrupted'])(
+  'public recovery fails closed for %s without launching an export or shell action', async (scenario, { skip }) => {
     const root = await mkdtemp(join(tmpdir(), 'openscene-recovery-refusal-'));
     const bytes = Buffer.from('bounded fixture bytes');
     const receipt = { schemaVersion: 2, projectRevision: { projectId: 'project' }, delivery: {
@@ -44,6 +40,10 @@ it.each(['missing-output', 'missing-receipt', 'malformed', 'unsafe-name', 'wrong
       if (scenario === 'interrupted') {
         // An unfinished record and orphaned output cannot become a completed receipt.
         await writeFile(join(root, 'export.json'), JSON.stringify({ id: 'export', state: { kind: 'running' } }));
+      } else if (scenario === 'linked-receipt') {
+        const outside = join(root, 'outside.json');
+        await writeFile(outside, JSON.stringify(receipt));
+        if (!(await createSymlinkOrSkip(outside, join(root, 'export.provenance.json'), skip))) return;
       } else if (scenario !== 'missing-receipt') {
         await writeFile(join(root, 'export.provenance.json'), scenario === 'malformed' ? '{broken' : JSON.stringify(receipt));
       }

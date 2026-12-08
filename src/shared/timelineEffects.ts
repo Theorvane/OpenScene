@@ -17,7 +17,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'speed' ||
       key === 'brightness' ||
       key === 'contrast' ||
-      key === 'saturation'
+      key === 'saturation' || key === 'hue' || key === 'blur'
   );
 }
 
@@ -38,6 +38,8 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
       isBounded(effects.brightness, CLIP_EFFECT_RANGES.brightness.min, CLIP_EFFECT_RANGES.brightness.max)) &&
     (effects.contrast === undefined ||
       isBounded(effects.contrast, CLIP_EFFECT_RANGES.contrast.min, CLIP_EFFECT_RANGES.contrast.max)) &&
+    (effects.hue === undefined || isBounded(effects.hue, CLIP_EFFECT_RANGES.hue.min, CLIP_EFFECT_RANGES.hue.max)) &&
+    (effects.blur === undefined || isBounded(effects.blur, CLIP_EFFECT_RANGES.blur.min, CLIP_EFFECT_RANGES.blur.max)) &&
     (effects.saturation === undefined ||
       isBounded(effects.saturation, CLIP_EFFECT_RANGES.saturation.min, CLIP_EFFECT_RANGES.saturation.max))
   );
@@ -62,6 +64,8 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.speed ?? 1) === (right.speed ?? 1) &&
     (left.brightness ?? 0) === (right.brightness ?? 0) &&
     (left.contrast ?? 1) === (right.contrast ?? 1) &&
+    (left.hue ?? 0) === (right.hue ?? 0) &&
+    (left.blur ?? 0) === (right.blur ?? 0) &&
     (left.saturation ?? 1) === (right.saturation ?? 1)
   );
 }

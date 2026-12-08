@@ -24,35 +24,57 @@ export function publicGenerationAddress(address: string): boolean {
 export interface GenerationDownloadTransport {
   resolve(hostname: string): Promise<readonly string[]>;
   open(url: URL, pinnedAddress: string, signal: AbortSignal): Promise<{
-    readonly status: number; readonly mimeType: string; readonly contentLength: number | null;
+    readonly status: number; readonly mimeType: string; readonly contentLength: number | null; readonly location?: string | undefined;
     readonly remoteAddress: string; readonly body: AsyncIterable<Uint8Array>;
     readonly close: () => void;
   }>;
 }
 /** Main-only, no authentication header ever. DNS result is pinned into TLS lookup. */
-export const officialGenerationDownloadTransport: GenerationDownloadTransport = {
-  resolve: async hostname => (await lookup(hostname, { all: true })).map(x => x.address),
-  open: (url, pinnedAddress, signal) => new Promise((resolve, reject) => {
-    const req = request(url, {
-      method: 'GET', agent: false, signal, headers: { Accept: 'video/mp4', 'Accept-Encoding': 'identity' },
-      lookup: (_hostname, options, callback) => {
-        // Node autoSelectFamily requests all:true and requires an address array.
-        // Both forms return only the already validated, pinned IPv4 address.
-        if (options.all) callback(null, [{ address: pinnedAddress, family: 4 }]);
-        else callback(null, pinnedAddress, 4);
-      }
-    }, response => {
-      resolve({ status: response.statusCode ?? 0, mimeType: response.headers['content-type'] ?? '',
-        contentLength: response.headers['content-length'] === undefined ? null : Number(response.headers['content-length']),
-        remoteAddress: response.socket.remoteAddress ?? '', body: response, close: () => response.destroy() });
-    });
-    req.setTimeout(10000, () => req.destroy(new Error('RESULT_TIMEOUT')));
-    req.on('error', () => reject(new Error('RESULT_DOWNLOAD_FAILED'))); req.end();
-  })
-};
+export function publicHttpsTransport(accept: string): GenerationDownloadTransport {
+  return {
+    resolve: async hostname => (await lookup(hostname, { all: true })).map(x => x.address),
+    open: (url, pinnedAddress, signal) => new Promise((resolve, reject) => {
+      const req = request(url, {
+        method: 'GET', agent: false, signal, headers: { Accept: accept, 'Accept-Encoding': 'identity' },
+        lookup: (_hostname, options, callback) => {
+          // Node autoSelectFamily requests all:true and requires an address array.
+          // Both forms return only the already validated, pinned IPv4 address.
+          if (options.all) callback(null, [{ address: pinnedAddress, family: 4 }]);
+          else callback(null, pinnedAddress, 4);
+        }
+      }, response => {
+        resolve({ status: response.statusCode ?? 0, mimeType: response.headers['content-type'] ?? '',
+          location: response.headers.location,
+          contentLength: response.headers['content-length'] === undefined ? null : Number(response.headers['content-length']),
+          remoteAddress: response.socket.remoteAddress ?? '', body: response, close: () => response.destroy() });
+      });
+      req.setTimeout(10000, () => req.destroy(new Error('RESULT_TIMEOUT')));
+      req.on('error', () => reject(new Error('RESULT_DOWNLOAD_FAILED'))); req.end();
+    })
+  };
+}
+
+export const officialGenerationDownloadTransport = publicHttpsTransport('video/mp4');
+
+export function publicVideoResultUrl(value: string): URL {
+  const url = URL.parse(value);
+  if (!url || url.protocol !== 'https:' || !url.hostname.includes('.') || isIP(url.hostname) ||
+    url.port || url.username || url.password || url.hash || value.length > 8192) throw new Error('RESULT_URL_REJECTED');
+  return url;
+}
+
+export function downloadCloudVideoResult(rawUrl: string, destination: string, signal: AbortSignal): Promise<number> {
+  const transport = publicHttpsTransport('video/mp4, application/octet-stream');
+  return downloadBoundedVideo(rawUrl, destination, signal, transport, publicVideoResultUrl, ['video/mp4', 'application/octet-stream']);
+}
 
 export async function downloadGenerationResult(rawUrl: string, destination: string, signal: AbortSignal,
   transport: GenerationDownloadTransport = officialGenerationDownloadTransport): Promise<number> {
+  return downloadBoundedVideo(rawUrl, destination, signal, transport, generationResultUrl, ['video/mp4']);
+}
+
+async function downloadBoundedVideo(rawUrl: string, destination: string, signal: AbortSignal,
+  transport: GenerationDownloadTransport, validateUrl: (value: string) => URL, formats: readonly string[]): Promise<number> {
   const controller = new AbortController();
   const abort = () => controller.abort(); signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) controller.abort();
@@ -71,7 +93,7 @@ export async function downloadGenerationResult(rawUrl: string, destination: stri
   };
   try {
     if (controller.signal.aborted) throw new Error('RESULT_ABORTED');
-    const url = generationResultUrl(rawUrl);
+    const url = validateUrl(rawUrl);
     const addresses = await bounded(transport.resolve(url.hostname));
     const selected = addresses[0];
     if (controller.signal.aborted || !selected || !addresses.every(publicGenerationAddress)) throw new Error('RESULT_DNS_REJECTED');
@@ -80,7 +102,7 @@ export async function downloadGenerationResult(rawUrl: string, destination: stri
     void opening.then(value => { if (controller.signal.aborted) value.close(); }, () => undefined);
     response = await bounded(opening);
     if (response.status !== 200 || response.remoteAddress !== selected
-      || response.mimeType.toLowerCase().split(';')[0]?.trim() !== 'video/mp4'
+      || !formats.includes(response.mimeType.toLowerCase().split(';')[0]?.trim() ?? '')
       || response.contentLength !== null && (!Number.isSafeInteger(response.contentLength) || response.contentLength < 1 || response.contentLength > MAX_BYTES)) throw new Error('RESULT_RESPONSE_REJECTED');
     file = await open(destination, 'wx', 0o600); created = true;
     let bytes = 0;

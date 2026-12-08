@@ -1,6 +1,6 @@
 import type { LocalProjectSnapshot, MediaAsset } from '../../../shared/timelineTypes';
 
-const LEFT_DOCK_TAB_IDS = ['project', 'media', 'audio', 'text'] as const;
+const LEFT_DOCK_TAB_IDS = ['project', 'media', 'audio', 'text', 'effects'] as const;
 const INSPECTOR_DOCK_TAB_IDS = ['selection', 'asset'] as const;
 
 export const LEFT_EDITOR_DOCK_TAB_IDS = LEFT_DOCK_TAB_IDS;
@@ -71,7 +71,8 @@ export function getDefaultEditorDockTabs(project: LocalProjectSnapshot): EditorD
       { id: 'project', label: 'Project' },
       { id: 'media', label: 'Media' },
       { id: 'audio', label: 'Audio' },
-      { id: 'text', label: 'Text' }
+      { id: 'text', label: 'Text' },
+      { id: 'effects', label: 'Effects' }
     ],
     inspector: [
       { id: 'selection', label: 'Selection' },

@@ -129,6 +129,7 @@ describe('local multi-shorts service', () => {
     expect(created.items.every(item => item.status === 'ready')).toBe(true);
     for (const [index, item] of created.items.entries()) {
       const output = await s.projects.open(item.resultProjectId!);
+      expect(output?.editVersion).toMatchObject({ rootProjectId: s.project.id, parentProjectId: s.project.id, kind: 'shorts' });
       const clip = output!.timeline.tracks.flatMap(track => track.clips)[0]!;
       expect([clip.timelineStartMs, clip.sourceStartMs, clip.sourceEndMs]).toEqual([0, cues[index]!.startMs, cues[index]!.endMs]);
       expect(output!.timeline.titles?.map(title => [title.text, title.timelineStartMs, title.timelineEndMs])).toEqual([[cues[index]!.text, 0, 4000]]);
@@ -148,6 +149,22 @@ describe('local multi-shorts service', () => {
     const reopened = new ShortsService(s.dependencies);
     expect(value(await reopened.list({ projectId: s.project.id }))).toHaveLength(3);
   });
+  it('publishes a child when a caption-based candidate ID exceeds the project name limit', async () => {
+    const longCues = cues.map((cue, index) => ({ ...cue, id: `imported-subtitle-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-${index}` }));
+    const s = await setup({ provider: async () => ({ candidates: longCues.map(cue => ({
+      firstEvidenceId: cue.id, lastEvidenceId: cue.id, evidenceIds: [cue.id], reason: cue.text,
+      context: { completeThought: true, notes: 'Complete passage' }
+    })) }) });
+    const source = (await s.projects.open(s.project.id))!;
+    const draft = source.ai.transcriptionDraft!;
+    await s.projects.saveAiProjectDocument(source.id, { ...source.ai, transcriptionDraft: { ...draft, cues: longCues } });
+    const ready = await settled(s.service, value(await s.service.start({ ...s.request, outputMode: 'edit-tabs', requestedCount: 1 })).id);
+    expect(ready.stage, JSON.stringify(ready.items)).toBe('completed');
+    expect(ready.items[0]?.candidateId.length).toBeGreaterThan(80);
+    const child = await s.projects.open(ready.items[0]!.resultProjectId!);
+    expect(child?.editVersion).toMatchObject({ kind: 'shorts', parentProjectId: source.id });
+  });
+
   it('automatically starts local transcription when missing and reports configuration separately', async () => {
     const s = await setup({ transcript: false });
     expect((await settled(s.service, value(await s.service.start(s.request)).id)).stage).toBe('review');

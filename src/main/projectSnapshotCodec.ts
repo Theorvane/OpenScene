@@ -1,3 +1,4 @@
+import { parseShotNotes } from '../shared/productionAssets';
 import { PROJECT_SCHEMA_VERSION } from '../shared/timelineTypes';
 import { parseProjectType } from '../shared/projectTypes';
 import { RESULT_ASSET_ORIGIN_KINDS, resultAssetOriginKey, type BrowserAssetMetadata, type LocalProjectSnapshot, type MediaAsset, type MediaKind, type ResultAssetOrigin, type TimelineDocument } from '../shared/timelineTypes';
@@ -154,7 +155,7 @@ function parseProjectRecord(
   }
   let editVersion: LocalProjectSnapshot['editVersion'];
   if (value.editVersion !== undefined) {
-    if (!isPlainRecord(value.editVersion) || !hasAllowedKeys(value.editVersion, ['rootProjectId', 'parentProjectId', 'number', 'kind', 'autoClipRunId'])) return null;
+    if (!isPlainRecord(value.editVersion) || !hasAllowedKeys(value.editVersion, ['rootProjectId', 'parentProjectId', 'number', 'kind', 'autoClipRunId', 'shotNotes'])) return null;
     const rootProjectId = getOpaqueId(value.editVersion, 'rootProjectId');
     const number = value.editVersion.number;
     if (rootProjectId === null || rootProjectId === id || typeof number !== 'number' || !Number.isSafeInteger(number) || number < 2) return null;
@@ -164,7 +165,9 @@ function parseProjectRecord(
     if (value.editVersion.parentProjectId !== undefined && (parentProjectId === null || parentProjectId === id)) return null;
     const autoClipRunId = getOpaqueId(value.editVersion, 'autoClipRunId');
     if (value.editVersion.autoClipRunId !== undefined && (autoClipRunId === null || kind !== 'shorts' || parentProjectId === null)) return null;
-    editVersion = { rootProjectId, number, ...(parentProjectId === null ? {} : { parentProjectId }), ...(kind === undefined ? {} : { kind }),
+    const shotNotes = value.editVersion.shotNotes === undefined ? undefined : parseShotNotes(value.editVersion.shotNotes);
+    if (shotNotes === null) return null;
+    editVersion = { rootProjectId, number, ...(shotNotes ? { shotNotes } : {}), ...(parentProjectId === null ? {} : { parentProjectId }), ...(kind === undefined ? {} : { kind }),
       ...(autoClipRunId === null ? {} : { autoClipRunId }) };
   }
   if (!isUnknownArray(value.assets)) {

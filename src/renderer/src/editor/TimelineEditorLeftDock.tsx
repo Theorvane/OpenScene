@@ -1,6 +1,7 @@
 import { useI18n } from '../i18n';
 import { useEffect, useState, type ReactElement } from 'react';
 
+import { EffectsToolPanel } from './EffectsToolPanel';
 import { EditorToolRail } from './workbench/EditorToolRail';
 import { DEFAULT_MEDIA_LIBRARY_FILTERS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
 import { AssetBin } from './AssetBin';
@@ -49,6 +50,7 @@ export function TimelineEditorLeftDock({ hideToolRail = false, activeTabId, edit
           ? <AssetBin editor={editor} filters={mediaFilters} onFiltersChange={setMediaFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
           : activeTabId === 'audio'
             ? <AssetBin editor={editor} filter="audio" filters={audioFilters} onFiltersChange={setAudioFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
+            : activeTabId === 'effects' ? <EffectsToolPanel key={projectId} editor={editor} allowPlacement={destination === 'chat'} />
             : <TitleToolPanel editor={editor} destination={destination ?? 'timeline'} />}
     </div>
   </div>;

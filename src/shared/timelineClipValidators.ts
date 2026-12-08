@@ -16,7 +16,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -42,8 +42,8 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     Colour, on the same terms as speed: absent stays absent so the document
     round-trips, and present-but-impossible is refused rather than clamped.
   */
-  const colour: { -readonly [K in 'brightness' | 'contrast' | 'saturation']?: number } = {};
-  for (const key of ['brightness', 'contrast', 'saturation'] as const) {
+  const colour: { -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur']?: number } = {};
+  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur'] as const) {
     if (value[key] === undefined) continue;
     const range = CLIP_EFFECT_RANGES[key];
     const parsed = getBoundedNumber(value, key, range.min, range.max);

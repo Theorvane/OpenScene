@@ -43,6 +43,22 @@ const TIMELINE: TimelineDocument = {
 };
 
 describe('FFmpeg timeline compiler', () => {
+  it('compiles blur and hue from persisted clip effects', () => {
+    const timeline: TimelineDocument = {
+      ...TIMELINE,
+      tracks: TIMELINE.tracks.map(track => track.kind === 'video'
+        ? { ...track, clips: track.clips.map(clip => ({ ...clip, effects: { ...clip.effects, blur: 6, hue: -35 } })) }
+        : track)
+    };
+    const compiled = compileFfmpegTimeline({
+      timeline,
+      assetPaths: new Map([['video-asset', 'video.mp4'], ['audio-asset', 'audio.wav']]),
+      outputPath: 'output.mp4', width: 1280, height: 720, frameRate: 30
+    });
+    expect(compiled.args.join(' ')).toContain('gblur=sigma=6:planes=7');
+    expect(compiled.args.join(' ')).toContain('hue=h=-35');
+  });
+
   it('builds literal argv for trimmed v3 video/audio clips and fixed H.264/AAC MP4 output', () => {
     const compiled = compileFfmpegTimeline({
       timeline: TIMELINE,

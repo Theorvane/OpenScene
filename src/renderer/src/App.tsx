@@ -6,6 +6,7 @@ import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
 import { ProjectSidebar } from './ProjectSidebar';
+import { ProductionStudio, type ProductionMode } from './ProductionStudio';
 import { SidebarIcon } from './SidebarIcon';
 import { EditVersionTabs } from './EditVersionTabs';
 import { Button } from '../components/ui';
@@ -46,6 +47,7 @@ export function App(): ReactElement {
   const [savedVideo] = useState(readActiveVideo);
   const [restoringVideo, setRestoringVideo] = useState(savedVideo !== null);
   const [editorView, setEditorView] = useState<EditorViewMode>(savedVideo?.view ?? 'shorts');
+  const [productionMode, setProductionMode] = useState<ProductionMode | null>(null);
   const projectId = editor.project?.id ?? null;
   const [previewSelection, setPreviewSelection] = useState<{ projectId: string; source: boolean } | null>(null);
   const reopenProject = useRef(editor.openProject);
@@ -74,6 +76,7 @@ export function App(): ReactElement {
   }, [projectId]);
   const [closedEditTabs, setClosedEditTabs] = useState(readClosedEditTabs);
   const editTabNavigation = useRef(false);
+  const [treeExportId, setTreeExportId] = useState<string | null>(null);
   const [editTabPending, setEditTabPending] = useState(false);
   const [navigationError, setNavigationError] = useState('');
 
@@ -321,11 +324,23 @@ export function App(): ReactElement {
 
   const openEditTab = async (id: string): Promise<boolean> => {
     if (editor.hasUnsavedTimeline && projectId !== id && !await editor.saveTimeline()) return false;
-    if (projectId !== id && !await editor.openProject(id)) return false;
+    if (projectId !== id) {
+      const navigation = editor.prepareProjectNavigation();
+      if (!await navigation.openProject(id, () => editTabNavigation.current)) return false;
+    }
     setPreviewSelection({ projectId: id, source: false });
     setClosedEditTabs(current => current.filter(closed => closed !== id));
     navigateToPage('edit');
     return true;
+  };
+
+  const openVideoWorkspace = (id: string, view: EditorViewMode): void => {
+    void withEditTabNavigation(async () => {
+      if (await openEditTab(id)) {
+        setProductionMode(null);
+        setEditorView(view);
+      }
+    });
   };
 
   const closeEditTab = async (id: string): Promise<void> => {
@@ -344,7 +359,9 @@ export function App(): ReactElement {
   return (
       <AppShell
         exportEditor={editor}
-        editorTabs={workspaceIsVisible && projectId !== null && <EditVersionTabs
+        treeExportId={treeExportId}
+        onTreeExportHandled={() => setTreeExportId(null)}
+        editorTabs={productionMode === null && workspaceIsVisible && projectId !== null && <EditVersionTabs
           activeId={projectId} versions={editVersions} closedIds={closedEditTabs}
           busy={editTabPending || editor.isBusy || editor.isSavingTimeline}
           onSelect={id => { void withEditTabNavigation(async () => { await openEditTab(id); }); }}
@@ -355,27 +372,52 @@ export function App(): ReactElement {
           }); }}
         />}
         sidebar={<>
-          <nav className="desktop-editor-modes" aria-label={t("편집 모드")}>
-            {EDITOR_MODES.map(({ view, label }) => (
-              <Button key={view} variant="navigation" size="sm" aria-pressed={workspaceIsVisible && editorView === view}
-                disabled={editor.isBusy} onClick={() => {
-                  if (view === 'timeline' && editorView !== view) setSourcePreview(false);
-                  setEditorView(view);
-                  navigateToPage('edit');
-                }}>
-                <SidebarIcon name={view} />
-                <span>{t(label)}</span>
-              </Button>
+          <nav className="desktop-editor-modes desktop-workspace-menu" aria-label={t('Production')}>
+            {([
+              { mode: null, label: 'Video editing', icon: 'timeline' },
+              { mode: 'shortStudio', label: 'Shorts editing', icon: 'shortStudio' },
+              { mode: 'shotStudio', label: 'Generate video', icon: 'shotStudio' }
+            ] as const).map(({ mode, label, icon }) => (
+              <div className="desktop-workspace-menu__group" key={label}>
+                <Button variant="navigation" size="sm" aria-expanded={mode === null ? workspaceIsVisible && productionMode === null : undefined}
+                  aria-current={workspaceIsVisible && productionMode === mode ? 'page' : undefined}
+                  disabled={editor.isBusy} onClick={() => {
+                    setProductionMode(mode);
+                    if (mode === null) { setSourcePreview(false); setEditorView('timeline'); }
+                    navigateToPage('edit');
+                  }}>
+                  <SidebarIcon name={icon} /><span>{t(label)}</span>
+                </Button>
+                {workspaceIsVisible && mode === null && productionMode === null && <div className="desktop-workspace-menu__children">
+                  {EDITOR_MODES.map(({ view, label: viewLabel }) => (
+                    <Button key={view} variant="navigation" size="sm" aria-pressed={editorView === view}
+                      disabled={editor.isBusy} onClick={() => {
+                        if (view === 'timeline') setSourcePreview(false);
+                        setEditorView(view);
+                      }}>
+                      <SidebarIcon name={view} /><span>{t(viewLabel)}</span>
+                    </Button>
+                  ))}
+                </div>}
+              </div>
             ))}
           </nav>
           <ProjectSidebar projects={editor.projects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
             editTabPending={editTabPending}
-            onOpenVideoChat={tab => { void withEditTabNavigation(async () => {
-              await openEditTab(tab.projectId);
+            onExportVideo={id => { void withEditTabNavigation(async () => {
+              if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+              const navigation = editor.prepareProjectNavigation();
+              if (id !== projectId && !await navigation.openProject(id, () => editTabNavigation.current)) return;
+              setPreviewSelection({ projectId: id, source: false });
+              setClosedEditTabs(current => current.filter(closed => closed !== id));
+              navigateToPage('edit');
+              setTreeExportId(id);
             }); }}
+            onOpenVideo={openVideoWorkspace}
+            onOpenVideoChat={tab => openVideoWorkspace(tab.projectId, productionMode === null ? editorView : 'timeline')}
             onSelect={id => { void selectProjectTab(id); }} onOpen={() => setActivePage('projects')}
-            onOpenChat={() => { setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
-            onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setEditorView('shorts'); navigateToPage('edit'); } return created; }}
+            onOpenChat={() => { setProductionMode(null); setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
+            onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
           {editor.project && (
@@ -388,12 +430,13 @@ export function App(): ReactElement {
               onCloseReview={closeShortsReview}
               onReopenReview={reopenShortsReview}
               onInvalidateReview={invalidateShortsReview}
-              onEdit={() => { setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }}
+              onEdit={() => { setProductionMode(null); setSourcePreview(false); setEditorView('timeline'); navigateToPage('edit'); }}
             />
           )}
         </>}
-        inlineAgentChat={editorView === 'shorts'}
-        nodeEditor={editorView === 'canvas'}
+        inlineAgentChat={productionMode !== null || editorView === 'shorts'}
+        productionLayout={productionMode !== null}
+        nodeEditor={productionMode === null && editorView === 'canvas'}
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
@@ -416,13 +459,18 @@ export function App(): ReactElement {
         canNavigateBack={pageHistory.length > 0}
         onNavigateBack={navigateBack}
         onOpenShortsReview={openShortsReview}
+        onOpenVideoResult={openVideoWorkspace}
       >
       <div className="app-page-stack">
           {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}
-          <section className="app-stack local-edit-bay" hidden={!workspaceIsVisible}
+          <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
-            <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
-              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />
+            {productionMode !== null && workspaceIsVisible && <ProductionStudio
+              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenGenerationSettings={() => {
+                setSettingsSectionId('video-generation'); navigateToPage('settings');
+              }} />}
+            {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
+              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />}
           </section>
           <section
             aria-labelledby="settings-title"
