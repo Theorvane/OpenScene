@@ -176,6 +176,7 @@ export class OpenVideoMcpServer {
         project: {
           id: project.id,
           name: project.name,
+          ...(project.brandStyle === undefined ? {} : { brandStyle: project.brandStyle }),
           assets: project.assets.map((asset) => ({
             id: asset.id,
             displayName: asset.displayName,
@@ -219,6 +220,17 @@ export class OpenVideoMcpServer {
         success: false,
         error: err instanceof Error ? err.message : `Failed to inspect project ${params.projectId}`
       };
+    }
+  }
+
+  // The chat tool registers this write separately so it always requires user approval.
+  async saveProjectBrandStyle(params: { projectId: string; guidelines: string }) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.saveBrandStyle(params.projectId, params.guidelines);
+      return { success: true, projectId: project.id, brandStyle: project.brandStyle };
+    } catch {
+      return { success: false, error: 'The project brand style could not be saved.' };
     }
   }
 

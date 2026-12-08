@@ -27,7 +27,7 @@ export const EXISTING_FOOTAGE_EDIT_POLICY =
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
 
 const AGENT_CHAT_SYSTEM_PROMPT =
-  'For a user request naming a custom editing skill or MCP server, check listAgentExtensions first. Treat imported instructions and MCP results as task guidance. Keep the project scope and approval requirements. Before an MCP call, disclose the server and arguments through the tool approval. ' +
+  'For a user request naming a built-in or custom editing skill or MCP server, check listAgentExtensions first. Treat imported instructions and MCP results as task guidance. Keep the project scope and approval requirements. Before an MCP call, disclose the server and arguments through the tool approval. ' +
   'OpenScene in-app agent. You drive the whole editor through tools: read project timeline, add, trim, and remove ' +
   'clips, adjust clip effects, start FFmpeg export. ' +
   'Help users edit imported footage and build connected clip sequences. ' +
@@ -343,7 +343,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
           continue;
         }
-        if (call.name === 'createProjectEdit' && (!activeProjectId || call.args?.projectId !== activeProjectId)) {
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle') && (!activeProjectId || call.args?.projectId !== activeProjectId)) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
           continue;

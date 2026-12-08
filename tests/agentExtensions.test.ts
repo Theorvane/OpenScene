@@ -57,12 +57,14 @@ it('imports a skill and connects to a registered editing MCP server', async () =
       { id: 'ffmpeg-skill', name: 'FFmpeg Skill', builtIn: true },
       { id: 'subtitles', name: 'Subtitles', builtIn: true },
       { id: 'cozyclay', name: 'CozyClay', builtIn: true },
-      { id: 'hyperframes', name: 'HyperFrames', builtIn: true }
+      { id: 'hyperframes', name: 'HyperFrames', builtIn: true },
+      { id: 'style-cut', name: 'Style Cut', builtIn: true }
     ] });
     expect(await readSkill.invoke({ skillId: 'autoclip' })).toContain('createAutoClipShorts');
     expect(await readSkill.invoke({ skillId: 'ffmpeg-skill' })).toContain('FFmpeg');
     expect(await readSkill.invoke({ skillId: 'cozyclay' })).toContain('openCozyClayStudio');
     expect(await readSkill.invoke({ skillId: 'hyperframes' })).toContain('renderHyperframesTitle');
+    expect(await readSkill.invoke({ skillId: 'style-cut' })).toContain('project.brandStyle');
     await expect(readSkill.invoke({ skillId: 'google-flow' })).rejects.toThrow();
     const skillPath = join(directory, 'SKILL.md');
     await writeFile(skillPath, '---\nname: title-style\n---\nKeep titles concise.');

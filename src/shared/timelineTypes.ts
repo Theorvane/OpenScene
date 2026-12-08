@@ -252,6 +252,7 @@ export type ProjectEditVersion = {
 };
 
 export type LocalProjectSnapshot = {
+  readonly brandStyle?: string;
   readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly schemaVersion: typeof PROJECT_SCHEMA_VERSION;

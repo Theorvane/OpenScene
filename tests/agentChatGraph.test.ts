@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { tool } from '@langchain/core/tools';
 import { AIMessage } from '@langchain/core/messages';
@@ -8,6 +8,8 @@ import {
   type AgentChatModelFactory
 } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
+import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
+import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 
 const READ_ONLY_TOOL_NAME = 'getJobStatus';
 const MUTATING_TOOL_NAME = 'exportProjectVideo';
@@ -65,6 +67,33 @@ function buildFailingSession(firstReply: AIMessage, failure: Error): AgentChatSe
 }
 
 describe('agent chat graph', () => {
+  it('requires a fresh approval for each brand-style save and refuses a different project', async () => {
+    const name = 'saveProjectBrandStyle';
+    const server = new OpenVideoMcpServer();
+    const save = vi.spyOn(server, 'saveProjectBrandStyle').mockResolvedValue({ success: true, projectId: 'current', brandStyle: 'White captions' });
+    const tools = await createAgentChatTools(server);
+    const call = (id: string, projectId: string) => new AIMessage({
+      content: '', tool_calls: [{ id, name, args: { projectId, guidelines: 'White captions' } }]
+    });
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools, mutatingToolNames: agentChatMutatingToolNames(tools), perCallApprovalToolNames: new Set([name]),
+      createModel: scriptedModel([call('save-brand-1', 'current'), call('save-brand-2', 'current'), call('save-brand-3', 'other'), new AIMessage('Done.')])
+    }));
+    const conversationId = 'brand-style';
+    const activeProject = { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 };
+    const first = await session.sendMessage({ conversationId, text: 'Save the brand default', modelId: 'qwen2.5-coder', approvalMode: 'auto-edit', activeProject });
+    expect(first).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolName: name, toolCallId: 'save-brand-1' } });
+    expect(save).not.toHaveBeenCalled();
+    const second = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-1', decision: 'always' });
+    expect(second).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolCallId: 'save-brand-2' } });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: 'current', guidelines: 'White captions' });
+    const third = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-2', decision: 'deny' });
+    expect(third).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolCallId: 'save-brand-3' } });
+    const finished = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-3', decision: 'approve' });
+    expect(finished.status).toBe('idle');
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('passes a failed tool result to the model and ends the turn even if the model requests another tool', async () => {
     const name = 'runFixtureSkill';
     let runs = 0;

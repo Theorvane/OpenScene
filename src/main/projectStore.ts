@@ -28,6 +28,7 @@ import {
   readProjectSnapshotAtDirectory,
   writeProjectSnapshotAtDirectory
 } from './projectStoreSupport';
+import { parseProjectBrandStyle } from '../shared/projectTypes';
 import type { ProjectLocationRegistry } from './projectLocations';
 import { findInvalidAssetRelation, parsePersistedProject, type InvalidAssetRelation } from './projectSnapshotCodec';
 
@@ -416,6 +417,15 @@ export class ProjectStore {
     return this.mutateProject(projectId, async () => {
       const current = await this.requireProject(projectId);
       return this.persist({ ...current, name: parsed.name, updatedAt: now.toISOString() });
+    });
+  }
+
+  async saveBrandStyle(projectId: string, guidelines: string, now = new Date()): Promise<LocalProjectSnapshot> {
+    const brandStyle = parseProjectBrandStyle(guidelines);
+    if (brandStyle === null) throw new ProjectStoreError('Invalid brand style guidelines.');
+    return this.mutateProject(projectId, async () => {
+      const current = await this.requireProject(projectId);
+      return this.persist({ ...current, brandStyle, updatedAt: now.toISOString() });
     });
   }
 

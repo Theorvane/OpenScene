@@ -27,6 +27,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
   exportSpeechSubtitles: 'Export SRT subtitles',
+  saveProjectBrandStyle: 'Save default project brand style',
   renderHyperframesTitle: 'Render a HyperFrames motion title',
   generateGoogleFlowVideo: 'Generate a Google Flow video',
   listMcpServerTools: 'Read MCP tool list',
@@ -280,7 +281,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                     disabled={isBusy}
                     onClick={() => { const feedback = denialFeedback; setDenialFeedback(''); void respondToApproval('deny', feedback); }}
                   >{t("거절")}</Button>
-                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
+                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && pendingApproval.toolName !== 'saveProjectBrandStyle' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
                     variant="ghost"
                     disabled={isBusy}
                     title={`Stop asking about ${pendingApproval.toolName} in this conversation`}

@@ -52,6 +52,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Rendering video…": { ko: "영상 렌더링 중…", en: "Rendering video…" },
   "Copying media…": { ko: "미디어 복사 중…", en: "Copying media…" },
   "Reviewing subtitle text…": { ko: "자막 문구 검수 중…", en: "Reviewing subtitle text…" },
+  "Create an editable cut using brand guidelines and reference videos.": { ko: "브랜드 가이드와 레퍼런스 영상으로 편집 가능한 초안을 만듭니다.", en: "Create an editable cut using brand guidelines and reference videos." },
+  "Save default project brand style": { ko: "프로젝트 기본 브랜드 스타일 저장", en: "Save default project brand style" },
   "Render animated titles as child videos in the project.": { ko: "움직이는 타이틀을 만들어 프로젝트 아래에 영상으로 저장합니다.", en: "Render animated titles as child videos in the project." },
   "Render a HyperFrames motion title": { ko: "HyperFrames 타이틀 만들기", en: "Render a HyperFrames motion title" },
   "Generate a Google Flow video": { ko: "Google Flow 영상 생성", en: "Generate a Google Flow video" },
