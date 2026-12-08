@@ -75,6 +75,7 @@ export function useTimelineEditor() {
   const projectLoadEpochRef = useRef(0);
   const projectOpenRequestRef = useRef(0);
   const manualSaveRef = useRef<object | null>(null);
+  const pendingFirstVideoRef = useRef<string | null>(null);
   // Update request ownership synchronously, including edits batched before render.
   const setProject: typeof setProjectState = useCallback((update) => {
     const next = typeof update === 'function' ? update(projectRef.current) : update;
@@ -150,6 +151,7 @@ export function useTimelineEditor() {
 
   const setLoadedProject = useCallback((snapshot: LocalProjectSnapshot | null) => {
     projectLoadEpochRef.current += 1;
+    pendingFirstVideoRef.current = null;
     manualSaveRef.current = null;
     setIsSavingTimeline(false);
     const recovered = snapshot === null ? null : recoverTimelineDraft(snapshot);
@@ -327,7 +329,17 @@ export function useTimelineEditor() {
   const setProjectFromExternalImport: typeof setProject = useCallback((next) => {
     setProject(next);
   }, []);
-  const { importAssets, importRecordingResult, mergeAssetsIntoProject } = useProjectAssetImports({ project, createProjectForImport, setIsBusy, setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage });
+  const queueFirstImportedVideo = useCallback((projectId: string, assetId: string) => {
+    const current = projectRef.current;
+    if (current?.id !== projectId || current.projectType === 'generation' ||
+        current.assets.some((asset) => asset.kind === 'video') ||
+        current.timeline.tracks.some((track) => track.clips.length > 0)) return;
+    pendingFirstVideoRef.current = assetId;
+  }, []);
+  const { importAssets, importRecordingResult, mergeAssetsIntoProject } = useProjectAssetImports({
+    project, createProjectForImport, onVideoImported: queueFirstImportedVideo, setIsBusy,
+    setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage
+  });
 
   const replaceTimeline = useCallback((update: TimelineUpdate, successText: string, rejectionText?: string, importedAssets?: LocalProjectSnapshot['assets']): TimelineDocument | null => {
     if (project === null) return null;
@@ -502,6 +514,19 @@ export function useTimelineEditor() {
     setSelectedClipIds([placement.clip.id]);
     return true;
   }, [playback, project, replaceTimeline]);
+
+  useEffect(() => {
+    const assetId = pendingFirstVideoRef.current;
+    if (assetId === null || project === null || project !== projectRef.current) return;
+    const asset = project.assets.find((candidate) => candidate.id === assetId);
+    if (asset === undefined || project.timeline.tracks.some((track) => track.clips.length > 0)) {
+      pendingFirstVideoRef.current = null;
+      return;
+    }
+    if (!mediaAssetReady(asset)) return;
+    pendingFirstVideoRef.current = null;
+    placeAssetOnTimeline(assetId);
+  }, [placeAssetOnTimeline, project]);
 
   const placeAssetOnTrack = useCallback((assetId: string, trackId: string, timelineStartMs: number) => {
     if (project === null) return;

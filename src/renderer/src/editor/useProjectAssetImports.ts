@@ -8,6 +8,7 @@ import { projectAssetImportFailureMessage } from './projectAssetImportFeedback';
 type ProjectAssetImportState = {
   readonly project: LocalProjectSnapshot | null;
   readonly createProjectForImport?: () => Promise<LocalProjectSnapshot | null>;
+  readonly onVideoImported?: (projectId: string, assetId: string) => void;
   readonly setIsBusy: Dispatch<SetStateAction<boolean>>;
   readonly setProject: Dispatch<SetStateAction<LocalProjectSnapshot | null>>;
   readonly setSelectedAssetId: Dispatch<SetStateAction<string>>;
@@ -21,7 +22,7 @@ type PendingImportPresentation = {
 };
 
 
-export function useProjectAssetImports({ project, createProjectForImport, setIsBusy, setProject, setSelectedAssetId, setStatusMessage }: ProjectAssetImportState) {
+export function useProjectAssetImports({ project, createProjectForImport, onVideoImported, setIsBusy, setProject, setSelectedAssetId, setStatusMessage }: ProjectAssetImportState) {
   const [presentationVersion, setPresentationVersion] = useState(0);
   const pendingPresentationRef = useRef<PendingImportPresentation | null>(null);
 
@@ -43,7 +44,7 @@ export function useProjectAssetImports({ project, createProjectForImport, setIsB
     setProject((current) => current === null || current.id !== projectId ? current : { ...current, assets: mergeImportedAssets(current.assets, importedAssets) });
   }, [setProject]);
 
-  const importAssets = useCallback(async (acceptedKinds?: readonly MediaKind[]) => {
+  const importAssets = useCallback(async (acceptedKinds?: readonly MediaKind[], options?: { readonly placeFirstVideo?: boolean }) => {
     const targetProject = project ?? await createProjectForImport?.();
     if (targetProject == null) return;
     const projectId = targetProject.id;
@@ -60,12 +61,16 @@ export function useProjectAssetImports({ project, createProjectForImport, setIsB
     }
     if (response.ok) {
       const importedAssetId = response.value.assets[0]?.id ?? null;
+      if (options?.placeFirstVideo) {
+        const video = response.value.assets.find((asset) => asset.kind === 'video');
+        if (video !== undefined) onVideoImported?.(projectId, video.id);
+      }
       mergeAssetsIntoProject(projectId, response.value.assets);
       presentProjectImport({ projectId, selectedAssetId: importedAssetId, statusMessage: { tone: 'success', text: response.value.assets.length === 0 ? 'Import canceled.' : `Imported ${response.value.assets.length} asset(s).` } });
       return response.value.assets;
     }
     presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: errorMessage(response.error) } });
-  }, [createProjectForImport, mergeAssetsIntoProject, presentProjectImport, project, setIsBusy]);
+  }, [createProjectForImport, mergeAssetsIntoProject, onVideoImported, presentProjectImport, project, setIsBusy]);
 
   const importRecordingResult = useCallback(async (sessionId: string): Promise<StatusMessage> => {
     if (project === null) return { tone: 'warning', text: 'Open a local project before importing the recording.' };
