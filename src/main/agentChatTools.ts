@@ -10,6 +10,7 @@ import { runShortsJobTool } from './shortsAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
 import { GOOGLE_FLOW_VIDEO_TOOL } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
+import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
 
 /**
  * The tools that read and change nothing.
@@ -107,13 +108,18 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   }, { name: 'createProjectEdit',
     description: 'Create an editable child from the active project. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
     schema: projectEditInput });
+  const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
+    name: 'saveProjectBrandStyle',
+    description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
+    schema: z.object({ projectId: z.string().min(1), guidelines: z.string().trim().min(1).max(PROJECT_BRAND_STYLE_MAX_LENGTH) }).strict()
+  });
   const replacedTools = new Set([
     GOOGLE_FLOW_VIDEO_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
     'createProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, saveBrandStyle];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

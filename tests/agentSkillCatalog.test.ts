@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getOpenVideoMcpDefinition } from '../src/main/openVideoMcpServer';
+import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
+import { createAgentChatTools } from '../src/main/agentChatTools';
 
 const SKILLS_DIR = resolve(process.cwd(), '.agents/skills');
 const mcpSource = readFileSync(resolve(process.cwd(), 'src/main/openVideoMcpServer.ts'), 'utf8');
@@ -44,13 +45,15 @@ describe('agent skill catalog', () => {
     }
   });
 
-  it('never names a tool the MCP server does not define', () => {
+  it('only names tools registered for each skill’s execution surface', async () => {
+    const chatTools = new Set((await createAgentChatTools(new OpenVideoMcpServer())).map(tool => tool.name));
     // A skill promising a tool that does not exist sends the agent hunting for
     // it mid-task, and the failure then reads as a model problem rather than a
     // documentation one.
     for (const skill of skills) {
+      const availableTools = skill.name === 'style-cut' ? chatTools : definedTools;
       for (const tool of skill.allowedTools) {
-        expect(definedTools.has(tool), `${skill.name} names unknown tool ${tool}`).toBe(true);
+        expect(availableTools.has(tool), `${skill.name} names unknown tool ${tool}`).toBe(true);
       }
     }
   });
