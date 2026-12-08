@@ -240,14 +240,11 @@ const shortsService = new ShortsService({
   },
   detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
     const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg.');
+    if (ffmpeg.kind === 'unavailable') throw new ReaProcessError('runtime-unavailable');
     const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
-    if (!source) throw new Error('The local source is unavailable.');
+    if (!source) throw new ReaProcessError('invalid-media');
     try {
       return await detectVideoSceneCuts(ffmpeg.executablePath, source.filePath, durationMs, signal);
-    } catch (error) {
-      if (!signal.aborted && error instanceof ReaProcessError && error.kind === 'resource-limit') return [];
-      throw error;
     } finally {
       await source.file.close();
     }

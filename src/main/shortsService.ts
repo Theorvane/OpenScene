@@ -19,6 +19,7 @@ import { fail, ok } from './ipcResponses';
 import { hashExportOutput } from './exportOutputFiles';
 import { observeExportJob } from './observeExportJob';
 import { measuredToolPercent } from './agentToolProgress';
+import { ReaProcessError } from './reaVideoAnalysisProcess';
 
 type Dependencies = {
   projects: ProjectStore;
@@ -255,9 +256,26 @@ export class ShortsService {
       }
       signal.throwIfAborted();
       await this.patch(id, { stage: 'selecting', captions: cues });
-      const sceneCuts = cues.length === 0
-        ? await this.deps.detectSceneCuts?.(input.projectId, asset.id, measured.durationMs, signal) ?? []
-        : [];
+      let sceneCuts: readonly number[] = [];
+      if (cues.length === 0 && this.deps.detectSceneCuts) {
+        try {
+          sceneCuts = await this.deps.detectSceneCuts(input.projectId, asset.id, measured.durationMs, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ReaProcessError) || error.kind === 'cancelled') throw error;
+          if (error.kind === 'runtime-unavailable') {
+            await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'scene_runtime_unavailable',
+              error: 'Configure a working local FFmpeg executable in Settings to analyze video scenes.' });
+            return;
+          }
+          if (error.kind === 'invalid-media') {
+            await this.patch(id, { stage: 'failed', failureKind: 'media', errorCode: 'scene_media_invalid',
+              error: 'FFmpeg could not analyze the video stream. Check that the video plays or reimport a readable copy.' });
+            return;
+          }
+          // If analysis reaches its resource limit, use measured video duration.
+        }
+      }
       signal.throwIfAborted();
       try {
         let selection;

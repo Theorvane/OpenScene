@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShortsService } from '../src/main/shortsService';
+import { ReaProcessError } from '../src/main/reaVideoAnalysisProcess';
 import { ProjectStore } from '../src/main/projectStore';
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { placeClip, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID } from '../src/shared/timelineLogic';
@@ -140,6 +141,21 @@ describe('local multi-shorts service', () => {
       expect(project?.timeline.titles ?? []).toEqual([]);
     }
     expect(s.transcription.start).toHaveBeenCalledTimes(hasSoundTrack ? 1 : 0);
+  });
+
+  it.each([
+    ['invalid-media', 'media', 'scene_media_invalid'],
+    ['runtime-unavailable', 'configuration', 'scene_runtime_unavailable']
+  ] as const)('reports a settled %s scene analysis failure', async (kind, failureKind, errorCode) => {
+    const s = await setup({ transcript: false });
+    const service = new ShortsService({
+      ...s.dependencies,
+      measureSource: async () => ({ durationMs: 12000, width: 640, height: 360, hasSoundTrack: false }),
+      detectSceneCuts: async () => { throw new ReaProcessError(kind); }
+    });
+    const job = await settled(service, value(await service.start(s.request)).id);
+    expect(job).toMatchObject({ stage: 'failed', failureKind, errorCode, cleanupComplete: true });
+    expect(s.transcription.start).not.toHaveBeenCalled();
   });
 
   it('uses measured evidence, approves isolated editable projects and exports on fresh runs', async () => {
