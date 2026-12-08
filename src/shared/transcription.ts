@@ -26,6 +26,8 @@ export type StartTranscriptionInput = {
   readonly language: string;
 };
 
+export type TranscriptionContentErrorCode = 'no_audio_track' | 'no_spoken_segments';
+
 export type TranscriptionJob = {
   readonly id: string;
   readonly projectId: string;
@@ -36,6 +38,7 @@ export type TranscriptionJob = {
   readonly updatedAt: string;
   readonly draft?: TranscriptionDraft;
   readonly error?: string;
+  readonly errorCode?: TranscriptionContentErrorCode;
 };
 
 export type WhisperCppRuntimeStatus = {
