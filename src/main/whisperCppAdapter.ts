@@ -8,7 +8,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import type { SubtitleCue } from '../shared/narrationPlan';
-import type { WhisperCppRuntimeStatus } from '../shared/transcription';
+import type { TranscriptionContentErrorCode, WhisperCppRuntimeStatus } from '../shared/transcription';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { ffmpegHasNoAudioStream } from './ffmpegExportProcess';
 
@@ -40,7 +40,7 @@ type ProcessResult = { readonly stdout: string; readonly stderr: string };
 
 export class WhisperCppProcessError extends Error {
   override readonly name = 'WhisperCppProcessError';
-  constructor(message: string, readonly diagnostics = '') { super(message); }
+  constructor(message: string, readonly diagnostics = '', readonly contentErrorCode?: TranscriptionContentErrorCode) { super(message); }
 }
 
 function appendBounded(current: string, chunk: string): string {
@@ -205,7 +205,7 @@ export function parseWhisperSrt(value: string, { allowOverlap = false } = {}): r
     }
     cues.push({ id: `transcript-cue-${index + 1}`, text, startMs, endMs });
   }
-  if (cues.length === 0) throw new WhisperCppProcessError('Whisper did not detect any spoken subtitle segments.');
+  if (cues.length === 0) throw new WhisperCppProcessError('Whisper did not detect any spoken subtitle segments.', '', 'no_spoken_segments');
   return cues;
 }
 
@@ -246,9 +246,10 @@ export async function transcribeOpenedAsset(input: {
       ...(input.spawnProcess === undefined ? {} : { spawnProcess: input.spawnProcess })
     }).catch((error: unknown) => {
       if (input.signal.aborted || !(error instanceof WhisperCppProcessError)) throw error;
-      throw new WhisperCppProcessError(ffmpegHasNoAudioStream(error.diagnostics)
-        ? 'This source file has no audio track to transcribe.'
-        : 'FFmpeg could not decode the audio for transcription.', error.diagnostics);
+      if (ffmpegHasNoAudioStream(error.diagnostics)) {
+        throw new WhisperCppProcessError('This source file has no audio track to transcribe.', error.diagnostics, 'no_audio_track');
+      }
+      throw new WhisperCppProcessError('FFmpeg could not decode the audio for transcription.', error.diagnostics);
     });
     input.onProgress(TRANSCRIPTION_AUDIO_READY_PERCENT);
     input.onStage('transcribing');

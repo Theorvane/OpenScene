@@ -92,6 +92,8 @@ import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
 import { discoverOllama } from './ollamaDiscovery';
 import { measureExportedFile } from './exportMeasurement';
+import { detectVideoSceneCuts } from './videoSceneDetection';
+import { ReaProcessError } from './reaVideoAnalysisProcess';
 
 try {
   // Node loads the developer's local .env without bundling its secrets into
@@ -233,8 +235,22 @@ const shortsService = new ShortsService({
     try {
       const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath: source.filePath });
       if (!measured) throw new Error('Source inspection requires FFprobe beside FFmpeg.');
-      return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx };
+      return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx, hasSoundTrack: measured.hasSoundTrack };
     } finally { await source.file.close(); }
+  },
+  detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg.');
+    const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
+    if (!source) throw new Error('The local source is unavailable.');
+    try {
+      return await detectVideoSceneCuts(ffmpeg.executablePath, source.filePath, durationMs, signal);
+    } catch (error) {
+      if (!signal.aborted && error instanceof ReaProcessError && error.kind === 'resource-limit') return [];
+      throw error;
+    } finally {
+      await source.file.close();
+    }
   }
 });
 

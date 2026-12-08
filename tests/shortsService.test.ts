@@ -115,6 +115,33 @@ describe('local multi-shorts service', () => {
     expect(s.exports.discardTemporaryOutput).toHaveBeenCalledWith('export-1');
   });
 
+  it.each([false, true])('creates an editable visual short when no speech is available (has audio: %s)', async (hasSoundTrack) => {
+    const s = await setup({ transcript: false });
+    s.transcription.get.mockReturnValue({
+      id: 'transcription-1', status: 'failed', progressPercent: 90, draft: undefined,
+      errorCode: 'no_spoken_segments'
+    } as unknown as ReturnType<typeof s.transcription.get>);
+    const service = new ShortsService({
+      ...s.dependencies,
+      measureSource: async () => ({ durationMs: 12000, width: 640, height: 360, hasSoundTrack }),
+      detectSceneCuts: async () => [4500],
+      providerFor: () => { throw new Error('Visual fallback should work locally'); }
+    });
+
+    const started = value(await service.start({ ...s.request, requestedCount: 2, outputMode: 'edit-tabs' }));
+    const job = await settled(service, started.id);
+    expect(job).toMatchObject({ stage: 'completed', captions: [], cleanupComplete: true });
+    expect(job.items).toHaveLength(2);
+    expect(job.selection?.candidates.map(({ startMs, endMs }) => [startMs, endMs])).toEqual([[0, 4500], [4500, 12000]]);
+    for (const item of job.items) {
+      expect(item.status).toBe('ready');
+      const project = await s.projects.open(item.resultProjectId!);
+      expect(project?.timeline.tracks.flatMap((track) => track.clips)).toHaveLength(1);
+      expect(project?.timeline.titles ?? []).toEqual([]);
+    }
+    expect(s.transcription.start).toHaveBeenCalledTimes(hasSoundTrack ? 1 : 0);
+  });
+
   it('uses measured evidence, approves isolated editable projects and exports on fresh runs', async () => {
     const s = await setup();
     const before = await s.projects.open(s.project.id);

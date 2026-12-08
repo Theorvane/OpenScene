@@ -227,7 +227,8 @@ export class TranscriptionService {
         return;
       }
       const message = error instanceof Error ? error.message : 'Automatic subtitle transcription failed.';
-      this.update(jobId, { status: 'failed', error: message, updatedAt: new Date().toISOString() });
+      const errorCode = error instanceof WhisperCppProcessError ? error.contentErrorCode : undefined;
+      this.update(jobId, { status: 'failed', error: message, ...(errorCode === undefined ? {} : { errorCode }), updatedAt: new Date().toISOString() });
       this.log(jobId, 'request.failed', { elapsedSeconds: Math.round((Date.now() - startedAt) / 100) / 10, error: message }, 'error');
     } finally {
       if (heartbeat !== undefined) clearInterval(heartbeat);
