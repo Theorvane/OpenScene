@@ -295,7 +295,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
             <small>{CANVAS_BLOCK_CATALOG[kind].description}</small>
           </Button>)}
       </div> : <div className="canvas-library__items">
-        <Button size="sm" variant="default" type="button" disabled={locked} onClick={() => { void editor.importAssets(); }}>+ Import media</Button>
+        <Button size="sm" variant="default" type="button" disabled={locked} onClick={() => { void editor.importAssets(undefined, { placeFirstVideo: true }); }}>+ Import media</Button>
         {project.assets.filter(asset => asset.displayName.toLowerCase().includes(search.toLowerCase())).map(asset =>
           <Button size="sm" variant="default" className="canvas-library__item" type="button" key={asset.id} disabled={locked} aria-label={`Add source ${asset.displayName}`} onClick={() => editor.placeAssetOnTimeline(asset.id)}>
             <span className="canvas-library__badge">{asset.kind}</span><strong>{asset.displayName}</strong>
