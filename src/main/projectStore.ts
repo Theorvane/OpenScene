@@ -356,7 +356,12 @@ export class ProjectStore {
     );
     const externalSnapshots = await Promise.all(
       [...externalLocations.entries()].map(async ([projectId, directory]) => {
-        const snapshot = await readProjectSnapshotAtDirectory(directory, projectId);
+        const snapshot = await readProjectSnapshotAtDirectory(directory, projectId).catch((error: unknown) => {
+          // A cloud-backed file may time out while being downloaded. Keep its
+          // registration so the next refresh can retry it.
+          if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT') return null;
+          throw error;
+        });
         return snapshot === null ? null : { snapshot, directory };
       })
     );
