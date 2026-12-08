@@ -1,14 +1,12 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { getOpenVideoMcpDefinition } from '../src/main/openVideoMcpServer';
 
 const SKILLS_DIR = resolve(process.cwd(), '.agents/skills');
 const mcpSource = readFileSync(resolve(process.cwd(), 'src/main/openVideoMcpServer.ts'), 'utf8');
 
-/** Every tool the MCP server actually defines, from its decorated methods. */
-const definedTools = new Set(
-  [...mcpSource.matchAll(/@McpTool\(\{[\s\S]*?\n  (?:async )?([A-Za-z0-9_]+)\(params/g)].map((match) => match[1])
-);
+const definedTools = new Set(getOpenVideoMcpDefinition()?.tools.map(tool => tool.name));
 
 type Skill = { readonly name: string; readonly body: string; readonly allowedTools: readonly string[] };
 

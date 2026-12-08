@@ -12,7 +12,7 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node", "electron-vite/node", "vitest"]
+    "types": ["node", "electron-vite/node", "vite/client", "vitest"]
   },
   "include": [
     "electron.vite.config.ts",

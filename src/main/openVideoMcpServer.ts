@@ -6,6 +6,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
 import { z } from 'zod';
+import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
 import { METADATA_PRIVACY_MODES, type MetadataPrivacyMode } from '../shared/metadataPrivacy';
 import { clipDurationMs, clipTimelineEndMs } from '../shared/timelineClipGeometry';
 import { updateClipEffects as applyClipEffects, deleteClip, placeClip, splitClip } from '../shared/timelineClipLogic';
@@ -176,6 +177,7 @@ export class OpenVideoMcpServer {
         project: {
           id: project.id,
           name: project.name,
+          ...(project.brandStyle === undefined ? {} : { brandStyle: project.brandStyle }),
           assets: project.assets.map((asset) => ({
             id: asset.id,
             displayName: asset.displayName,
@@ -219,6 +221,20 @@ export class OpenVideoMcpServer {
         success: false,
         error: err instanceof Error ? err.message : `Failed to inspect project ${params.projectId}`
       };
+    }
+  }
+
+  @McpTool({
+    description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
+    input: z.object({ projectId: z.string().min(1), guidelines: z.string().trim().min(1).max(PROJECT_BRAND_STYLE_MAX_LENGTH) }).strict()
+  })
+  async saveProjectBrandStyle(params: { projectId: string; guidelines: string }) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.saveBrandStyle(params.projectId, params.guidelines);
+      return { success: true, projectId: project.id, brandStyle: project.brandStyle };
+    } catch {
+      return { success: false, error: 'The project brand style could not be saved.' };
     }
   }
 
