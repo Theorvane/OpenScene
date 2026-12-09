@@ -36,5 +36,15 @@ Files: main/speechGenerationService.ts, main/speechGenerationTools.ts, main/inde
 Files: renderer SpeechGenerationSettings.tsx, GenerateSpeechDialog.tsx, SettingsWorkspace/ShotStudio/translations; tests actual app/dialog.
 - [x] Red DOM tests for explicit consent, connection/voice changes, preview/save and late-response guards.
 - [x] Use shared theme controls; merge imported assets into current editor without replacing unsaved timeline state; expose optional placement.
-- [x] Root typecheck/tests/build and theme tests (1765 passed / 12 platform or optional skips on macOS).
-- [ ] Independent spec/standards review; push stacked draft PR, restart owned dev app, report native/provider limitations.
+- [x] Root typecheck/tests/build and theme tests (1772 passed / 12 platform or optional skips on macOS).
+- [x] Independent spec/standards review; push stacked draft PR, restart owned dev app, report native/provider limitations.
+
+## Final evidence
+
+- Independent specification and standards review approved the implementation at `aeaba1d`; incremental sandbox-preload fix `6daf03d` was separately reviewed with no blockers.
+- Corrected connected-provider voice discovery, connection replacement admission race and cleanup after a committing save; regressions first reproduced failures.
+- Split runtime channel constants from Zod schemas after actual sandboxed Electron startup exposed the dependency boundary. Built preload now requires only Electron.
+- Root typecheck, 1,772 tests (12 existing platform/optional skips) and build passed on macOS. Shared theme, fake HTTP/WebSocket, service/agent, DOM and real editor asset-merge checks passed.
+- Draft stacked PR: https://github.com/Theorvane/OpenScene/pull/700 . Latest three-platform CI must pass before merge; no merge requested/performed.
+- Owned dev server restarted with the final code: HTTP 200 on localhost:5173, one Electron main process, no preload-load or uncaught renderer errors in the fresh startup log.
+- Live paid API quality/account entitlement, packaged audio playback and native Windows/Linux behavior remain unverified. No real credentials/provider generation, user media changes or model downloads were used.
