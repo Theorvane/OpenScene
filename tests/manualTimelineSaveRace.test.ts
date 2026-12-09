@@ -34,6 +34,7 @@ type EditorProbe = {
 let editor: EditorProbe;
 let cleanup: () => void;
 let save: ReturnType<typeof vi.fn>;
+let speechSaved: (projectId: string, asset: MediaAsset) => void;
 let timelineChanged: (projectId: string) => void;
 let openProject: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
@@ -45,6 +46,7 @@ beforeEach(async () => {
     openProject,
     deleteProject: async () => ({ ok: true, value: { deleted: true } }),
     detachVideoAudio: async () => ({ ok: true, value: { asset: asset('audio') } }),
+    onSpeechSaved: (listener: typeof speechSaved) => { speechSaved = listener; return () => {}; },
     onProjectTimelineChanged: (listener: (projectId: string) => void) => { timelineChanged = listener; return () => {}; }, saveTimeline: save
   } });
   const hookPath = '../src/renderer/src/editor/useTimelineEditor';
@@ -58,6 +60,18 @@ beforeEach(async () => {
 afterEach(() => act(() => cleanup()));
 
 describe('manual Save ownership in the real timeline hook', () => {
+  it('merges generated speech assets without replacing an unsaved timeline or undo history', async () => {
+    act(() => editor.addTimelineTrack('audio'));
+    const draft = editor.project!.timeline;
+    const calls = openProject.mock.calls.length;
+    act(() => speechSaved('A', asset('audio')));
+    expect(editor.project!.assets.some(item => item.id === 'extracted')).toBe(true);
+    expect(editor.project!.timeline).toEqual(draft); expect(editor.hasUnsavedTimeline).toBe(true);
+    expect(openProject.mock.calls.length).toBe(calls);
+    act(() => speechSaved('B', { ...asset('audio'), id: 'foreign' }));
+    expect(editor.project!.assets.some(item => item.id === 'foreign')).toBe(false);
+    act(() => editor.undoTimeline()); expect(editor.project!.timeline.tracks).toHaveLength(draft.tracks.length - 1);
+  });
   it('agent refresh preserves the shared playhead and adds one undo transaction', async () => {
     act(() => { editor.setPlayheadMs(500); editor.setSelectedClipId('clip'); });
     const before = editor.project!;

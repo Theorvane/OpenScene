@@ -52,7 +52,7 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
  * two cannot drift — which is the failure this replaces.
  */
 export function agentChatMutatingToolNames(tools: readonly { readonly name: string }[]): ReadonlySet<string> {
-  return new Set(tools.map((tool) => tool.name).filter((name) => !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name)));
+  return new Set(tools.map((tool) => tool.name).filter((name) => !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== 'getSpeechGenerationOptions'));
 }
 
 export async function createAgentChatTools(instance: OpenVideoMcpServer): Promise<readonly DynamicStructuredTool[]> {
@@ -126,4 +126,4 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts']);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', 'generateProjectSpeech']);

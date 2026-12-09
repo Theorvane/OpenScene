@@ -796,6 +796,12 @@ export function useTimelineEditor() {
     return false;
   }, [clearMetadataProbeFailure, project]);
 
+  // Speech adds an asset only: never reload a saved timeline over the local draft.
+  useEffect(() => window.videoTool.onSpeechSaved?.((projectId, asset) => {
+    mergeAssetsIntoProject(projectId, [asset]);
+    void refreshProjects();
+  }), [mergeAssetsIntoProject, refreshProjects]);
+
   // Agent writes join the same history and playback session as manual/canvas edits.
   useEffect(() => {
     const openProjectId = project?.id;

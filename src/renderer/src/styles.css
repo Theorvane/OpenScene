@@ -6743,3 +6743,9 @@ button {
 .agent-chat-shorts-card__result + .agent-chat-shorts-card__result {
   margin-block-start: var(--os-space-2);
 }
+
+.speech-dialog { width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); overflow-y: auto; }
+.speech-dialog audio { width: 100%; }
+.speech-dialog__consent { display: flex; gap: .5rem; align-items: flex-start; }
+
+.speech-dialog__script { white-space: pre-wrap; overflow-wrap: anywhere; }

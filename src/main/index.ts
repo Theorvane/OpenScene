@@ -1,3 +1,6 @@
+import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGeneration';
+import { SpeechGenerationService } from './speechGenerationService';
+import { createSpeechGenerationTools } from './speechGenerationTools';
 import { areSavedProjectVersionsRelated, getSavedProjectFamily } from './projectEditFamily';
 import { providerRequestUsage, readCodexQuota } from './providerUsage';
 import { readLocalCliQuotas } from './localCliUsage';
@@ -214,6 +217,9 @@ function notifyProjectTimelineChanged(projectId: string): void {
 const productionAssets = createProductionAssetService(projectStore, assetLibraryStore,
   join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'),
   () => credentialStore.getCredentialValue('geminiApiKey'));
+const speechGeneration = new SpeechGenerationService(join(app.getPath('userData'), 'speech-previews'), projectStore, assetLibraryStore, credentialStore, (projectId, asset) => {
+  for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send(SPEECH_SAVED_CHANNEL, { projectId, asset });
+});
 const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore);
 const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async () => {
   const ffmpeg = await discoverFfmpeg();
@@ -474,6 +480,11 @@ async function installIpcHandlers(): Promise<void> {
     }
     return productionAssets.generateImage(payload);
   });
+  for (const action of Object.keys(SPEECH_CHANNELS) as (keyof typeof SPEECH_CHANNELS)[]) {
+    ipcMain.handle(SPEECH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
+      ? action === 'connections' ? speechGeneration.connections() : speechGeneration[action](payload)
+      : fail('PERMISSION_DENIED', 'Untrusted speech request.'));
+  }
   ipcMain.handle(VIDEO_GENERATION_CHANNELS.providers, event => isWorkspaceSender(event)
     ? videoGeneration.connections() : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
   ipcMain.handle(VIDEO_GENERATION_CHANNELS.configure, (event, payload: unknown) => isWorkspaceSender(event)
@@ -638,7 +649,7 @@ async function installIpcHandlers(): Promise<void> {
     createAgentChatModel([], credentialStore, chatGptOAuthService));
   const hyperframes = createHyperframesTool(comfyShots, projectStore);
   const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, subtitleExport, hyperframes, cozyStudio];
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
@@ -647,7 +658,7 @@ async function installIpcHandlers(): Promise<void> {
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'saveProjectBrandStyle']),
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveProjectBrandStyle']),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);
@@ -679,7 +690,8 @@ app.whenReady().then(async () => {
   });
   installDisplayMediaHandler();
   registerTimelineAssetProtocol({
-    openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
+    openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
+    openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId)
   });
   await installIpcHandlers();
   createWindow();
@@ -723,6 +735,7 @@ app.on('before-quit', event => {
   shutdownStarted = true;
   const cleanup = Promise.allSettled([
     activeAgentChatSessions?.shutdown(),
+    speechGeneration.shutdown(),
     comfyShots.shutdown(),
     shortsService.shutdown(),
     exportIpcService.shutdown(),

@@ -1,3 +1,4 @@
+import { GenerateSpeechDialog } from './GenerateSpeechDialog';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import { parseShotNotes, type ShotNotes } from '../../shared/productionAssets';
 import type { ComfyShotJob, ComfyShotStart, HyperframesTitle } from '../../shared/comfyShot';
@@ -385,6 +386,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
                   {port.id !== 'images' && <option value="">{t('None')}</option>}
                   {project.assets.filter(asset => asset.kind === port.kind).map(asset => <option value={asset.id} key={asset.id}>{asset.displayName}</option>)}
                 </select>
+                {port.id === 'audio' && <GenerateSpeechDialog editor={editor} onCreated={id => setGraph(current => ({ ...current, audio: id }))} />}
                 {port.id === 'scene' && <div className="production-studio__cards">
                   <ReferenceShotPicker editor={editor} onPick={id => setGraph(current => ({ ...current, scene: id }))} />
                   <SceneNodeTools />

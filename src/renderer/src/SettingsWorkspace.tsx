@@ -1,3 +1,4 @@
+import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
@@ -32,6 +33,7 @@ const SETTINGS_SECTIONS = [
   { id: 'local-tools', group: 'System', title: 'Local Tools', description: 'Local runtime readiness for desktop capture, narration, and final export.' },
   { id: 'publishing', group: 'Workspace', title: 'Publishing Accounts', description: 'Connect YouTube, TikTok, or Instagram to deliver exported videos.' },
   { id: 'providers', group: 'AI', title: 'AI Provider Accounts', description: 'Connect OpenAI, Anthropic, other AI providers, and Ollama.' },
+  { id: 'speech-generation', group: 'AI', title: 'Voice generation APIs', description: 'Connect OpenAI and ElevenLabs to create narration.' },
   { id: 'video-generation', group: 'AI', title: 'Video generation APIs', description: 'Connect Seedance, Runway, and Luma for the generation canvas.' },
   { id: 'agent-extensions', group: 'AI', title: 'Agent Extensions', description: 'Import editing skills and register MCP servers.' },
   { id: 'edit-agent', group: 'AI', title: 'Edit Agent', description: 'Model choice shared by every editing view.' },
@@ -326,6 +328,8 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
         return <EditorLayoutSettings />;
       case 'agent-extensions':
         return <AgentExtensionSettings />;
+      case 'speech-generation':
+        return <SpeechGenerationSettings visible={visible} />;
       case 'video-generation':
         return <VideoGenerationSettings visible={visible} />;
       case 'publishing':
