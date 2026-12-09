@@ -50,3 +50,78 @@ it('returns the saved child edit to the chat instead of a loose asset', async ()
   }));
   expect(open).toHaveBeenCalledWith('child');
 });
+
+const familyProjects = () => new Map<string, unknown>([
+  ['root', { id: 'root' }],
+  ['left', { id: 'left', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } }],
+  ['right', { id: 'right', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 3 } }],
+  ['nested', { id: 'nested', editVersion: { rootProjectId: 'root', parentProjectId: 'left', number: 4 } }],
+  ['foreign', { id: 'foreign' }],
+  ['forged', { id: 'forged', editVersion: { rootProjectId: 'root', parentProjectId: 'missing', number: 5 } }]
+]);
+
+it.each([['root', 'nested'], ['left', 'right'], ['nested', 'root']])('renders from %s chat into verified related %s without switching tabs', async (active, target) => {
+  const items = familyProjects();
+  const shots = { start: vi.fn(() => ok({ jobId: 'motion' })), get: vi.fn(() => ok({ status: 'completed' as const, stage: 'finished' as const, projectId: target, jobId: 'motion', resultProjectId: 'rendered' })), cancel: vi.fn() };
+  const open = vi.fn(async (id: string) => id === 'rendered' ? { id, name: 'Chapter', timeline: createInitialTimeline() } : items.get(id) ?? null);
+  const render = createHyperframesTool(shots, { open } as Parameters<typeof createHyperframesTool>[1]);
+  const result = await render.invoke({ projectId: target, title: 'Code is memory', subtitle: 'CHAPTER 01', durationSeconds: 2, theme: 'mono' }, {
+    configurable: { editProjectContext: JSON.stringify({ projectId: active, name: 'Talk', assetCount: 1, trackCount: 2 }) }
+  });
+  expect(result).toMatchObject({ success: true, projectId: 'rendered', parentProjectId: target });
+  expect(shots.start).toHaveBeenCalledWith(expect.objectContaining({ projectId: target, hyperframesTitle: expect.objectContaining({ durationSeconds: 2 }) }));
+  expect(items.get(active)).toEqual(familyProjects().get(active));
+});
+
+it.each(['foreign', 'missing', 'forged'])('rejects %s render targets before job creation', async target => {
+  const items = familyProjects(); const shots = { start: vi.fn(), get: vi.fn(), cancel: vi.fn() };
+  const render = createHyperframesTool(shots, { open: vi.fn(async (id: string) => items.get(id) ?? null) } as Parameters<typeof createHyperframesTool>[1]);
+  expect(await render.invoke({ projectId: target, title: 'Chapter' }, { configurable: { editProjectContext: JSON.stringify({ projectId: 'root', name: 'Talk', assetCount: 1, trackCount: 2 }) } })).toMatchObject({ success: false });
+  expect(shots.start).not.toHaveBeenCalled();
+});
+
+it.each(['{', '{}'])('fails closed for malformed render context %s', async context => {
+  const shots = { start: vi.fn(), get: vi.fn(), cancel: vi.fn() };
+  const render = createHyperframesTool(shots, { open: vi.fn() });
+  expect(await render.invoke({ projectId: 'root', title: 'Chapter' }, { configurable: { editProjectContext: context } })).toMatchObject({ success: false });
+  expect(shots.start).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('revalidates shared-chat render targets after approval (removed=%s) and retains per-render approval', async removed => {
+  const { AIMessage } = await import('@langchain/core/messages');
+  const { buildAgentChatGraph } = await import('../src/main/agentChatGraph');
+  const { AgentChatSessionManager } = await import('../src/main/agentChatSession');
+  const { areSavedProjectVersionsRelated } = await import('../src/main/projectEditFamily');
+  const items = familyProjects(); let target = '', step = 0;
+  const open = vi.fn(async (id: string) => id === 'rendered' ? { id, name: 'Chapter', timeline: createInitialTimeline() } : items.get(id) ?? null);
+  const projects = { open } as Parameters<typeof createHyperframesTool>[1];
+  const shots = {
+    start: vi.fn((input: { projectId: string }) => { target = input.projectId; return ok({ jobId: 'motion' }); }),
+    get: vi.fn(() => ok({ status: 'completed' as const, stage: 'finished' as const, projectId: target, jobId: 'motion', resultProjectId: 'rendered' })), cancel: vi.fn()
+  };
+  const render = createHyperframesTool(shots, projects);
+  const session = new AgentChatSessionManager(buildAgentChatGraph({
+    tools: [render], mutatingToolNames: new Set(), perCallApprovalToolNames: new Set([render.name]),
+    canEditRelatedProject: (active, next) => areSavedProjectVersionsRelated(projects, active, next),
+    createModel: () => ({ invoke: async () => {
+      const current = step++;
+      if (current === 0 || (!removed && current === 1)) return new AIMessage({ content: '', tool_calls: [{ id: `render-${current}`, name: render.name, args: { projectId: current === 0 ? 'nested' : 'right', title: 'Chapter', durationSeconds: 2 } }] });
+      return new AIMessage('Finished');
+    } })
+  }));
+  const first = await session.sendMessage({ conversationId: 'shared-render', text: 'Redesign the chapter cards in Edit 9', modelId: 'qwen2.5-coder', activeProject: { projectId: 'root', name: 'Talk', assetCount: 1, trackCount: 2 } });
+  expect(first.pendingApproval).toMatchObject({ toolCallId: 'render-0', args: { projectId: 'nested' } });
+  expect(shots.start).not.toHaveBeenCalled();
+  if (removed) items.delete('nested');
+  const next = await session.respondToApproval({ conversationId: 'shared-render', toolCallId: 'render-0', decision: 'always' });
+  if (removed) {
+    expect(shots.start).not.toHaveBeenCalled();
+    expect(next.messages.find(message => message.role === 'tool')?.text).toContain('Open the project');
+  } else {
+    expect(shots.start).toHaveBeenCalledOnce(); expect(target).toBe('nested');
+    expect(next.pendingApproval).toMatchObject({ toolCallId: 'render-1', args: { projectId: 'right' } });
+    await session.respondToApproval({ conversationId: 'shared-render', toolCallId: 'render-1', decision: 'deny' });
+    expect(shots.start).toHaveBeenCalledOnce();
+    expect(next.messages.find(message => message.role === 'tool')?.text).toContain('"parentProjectId":"nested"');
+  }
+});
