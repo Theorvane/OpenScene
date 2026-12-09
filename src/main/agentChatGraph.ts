@@ -1,3 +1,4 @@
+import { agentApprovalGroup, TIMELINE_APPROVAL_TOOL_NAMES } from '../shared/agentApprovalGroups';
 import {
   AIMessage,
   HumanMessage,
@@ -187,6 +188,9 @@ const AgentChatState = Annotation.Root({
     reducer: (current, update) => current.concat(update),
     default: () => []
   }),
+  approvedToolScopes: Annotation<string[]>({
+    reducer: (current, update) => [...new Set([...current, ...update])], default: () => []
+  }),
   /** Tools the user chose to always allow; never asked about again. */
   alwaysAllowedTools: Annotation<string[]>({
     reducer: (current, update) => [...new Set([...current, ...update])],
@@ -217,10 +221,7 @@ export interface BuildAgentChatGraphOptions {
   readonly createModel: AgentChatModelFactory;
 }
 
-const AUTO_APPROVABLE_EDITS = new Set([
-  'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
-  'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition', 'editProject', 'createProjectEdit'
-]);
+const AUTO_APPROVABLE_EDITS = TIMELINE_APPROVAL_TOOL_NAMES;
 
 function failedToolDetail(content: string): string | null {
   try {
@@ -300,7 +301,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       }
 
       const decisions: Record<string, AgentToolApprovalDecision> = {};
+      const approvedToolScopes = [...state.approvedToolScopes];
+      const alwaysAllowedTools: string[] = [];
       const projectContext = config.configurable?.editProjectContext;
+      const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
       const autoEditProjectId = config.configurable?.approvalMode === 'auto-edit' && typeof projectContext === 'string'
         ? getEditProjectContext(projectContext)?.projectId : undefined;
       for (const call of last.tool_calls) {
@@ -312,28 +316,29 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         // one charge, and cannot stand in for consent to every later one.
         const spends = (options.spendToolNames?.has(call.name) ?? false)
           || perCallApprovalToolNames.has(call.name);
+        const group = !spends ? agentApprovalGroup(call.name) : undefined;
+        const scope = group && activeProjectId && call.args?.projectId === activeProjectId
+          ? JSON.stringify([group, activeProjectId, config.configurable?.modelId, config.configurable?.openAiAuthMode ?? null, config.configurable?.ollamaBaseUrl ?? null])
+          : undefined;
         const autoApprove = autoEditProjectId !== undefined && call.args?.projectId === autoEditProjectId
           && AUTO_APPROVABLE_EDITS.has(call.name);
-        if (!spends && (autoApprove || state.alwaysAllowedTools.includes(call.name))) {
+        if (!spends && (autoApprove || (scope !== undefined && approvedToolScopes.includes(scope)) || (!agentApprovalGroup(call.name) && [...state.alwaysAllowedTools, ...alwaysAllowedTools].includes(call.name)))) {
           decisions[call.id] = 'approve';
           continue;
         }
         const proposal: AgentToolCallProposal = {
           toolCallId: call.id,
           toolName: call.name,
+          ...(scope !== undefined && group ? { approvalGroup: group } : {}),
           args: (call.args ?? {}) as Record<string, unknown>
         };
         decisions[call.id] = interrupt<AgentToolCallProposal, AgentToolApprovalDecision>(proposal);
+        if (decisions[call.id] === 'always' && !spends) {
+          if (scope !== undefined) approvedToolScopes.push(scope);
+          else if (!agentApprovalGroup(call.name)) alwaysAllowedTools.push(call.name);
+        }
       }
-      const alwaysAllowedTools = Object.entries(decisions)
-        .filter(([, decision]) => decision === 'always')
-        .map(([callId]) => last.tool_calls?.find((call) => call.id === callId)?.name)
-        .filter((name): name is string => name !== undefined)
-        // Recording a spend tool here would make the next charge silent even
-        // though this pass correctly stopped to ask about this one.
-        .filter((name) => !(options.spendToolNames?.has(name) ?? false)
-          && !perCallApprovalToolNames.has(name));
-      return { toolDecisions: decisions, alwaysAllowedTools };
+      return { toolDecisions: decisions, alwaysAllowedTools, approvedToolScopes };
     })
     .addNode('executeTools', async (state, config) => {
       const last = state.messages[state.messages.length - 1];
