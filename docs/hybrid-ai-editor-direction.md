@@ -62,6 +62,8 @@ Map source timecodes into the selected clip's timeline placement, source range a
 
 The main process resolves project/asset IDs to authorized files. Credentials, executable paths and FFmpeg arguments stay in main. Only explicitly classified read-only tools run without the mutation gate; edits, exports and transcript inspection follow approval rules. Saving pending UI changes before agent execution keeps the tool's project current; saved mutations refresh the editor.
 
+A chat can use `createProjectEdit` for an explicitly requested saved descendant of its active edit. Main verifies the full stored parent chain and common root before execution; names and transcript claims alone do not authorize a target. A different target ID still requires its own approval, and the tool saves a new editable child rather than overwriting the source version. Unrelated projects and brand-default changes remain outside that exception.
+
 For transcription and timeline-edit capabilities, the approval card defaults to allowing similar actions in the same in-memory conversation, active project and selected model/auth/endpoint scope. This includes multiple transcription ranges in one response. “Approve once” still authorizes only the pending call; a denial creates no grant. Exports, external MCP calls, provider-billed and exact-action tools keep their separate approval rules. Compaction retains in-memory grants; resetting the conversation or restarting the app clears them, and persisted message history cannot recreate them.
 
 

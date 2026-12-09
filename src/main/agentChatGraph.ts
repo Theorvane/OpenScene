@@ -96,7 +96,7 @@ function buildAgentSystemPrompt(
   let prompt = AGENT_CHAT_SYSTEM_PROMPT;
 
   if (projectContext !== null) {
-    prompt += ` The active project scope for this conversation is projectId=${projectContext.projectId}, name=${projectContext.name}, with ${projectContext.assetCount} imported assets and ${projectContext.trackCount} timeline tracks. Operate on this project by default and use its projectId for every project-scoped tool call; never infer paths or credentials.`;
+    prompt += ` The active project scope for this conversation is projectId=${projectContext.projectId}, name=${projectContext.name}, with ${projectContext.assetCount} imported assets and ${projectContext.trackCount} timeline tracks. Operate on this project by default. If the user explicitly asks to continue editing a saved child version, use that child’s actual projectId from verified tool results with createProjectEdit; main verifies stored ancestry and requires approval for the different target. Do not ask the user to move chats merely because the requested version is a child. Never infer project IDs, paths or credentials.`;
   }
 
   if (contextAssets.length > 0) {
@@ -218,6 +218,8 @@ export interface BuildAgentChatGraphOptions {
   readonly spendToolNames?: ReadonlySet<string>;
   /** Exact-action approval; an "always" answer covers this call only. */
   readonly perCallApprovalToolNames?: ReadonlySet<string>;
+  /** Main-owned saved ancestry check for an explicitly targeted child edit. */
+  readonly canEditChildProject?: (activeProjectId: string, targetProjectId: string) => Promise<boolean>;
   readonly createModel: AgentChatModelFactory;
 }
 
@@ -362,7 +364,12 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
           continue;
         }
-        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle') && (!activeProjectId || call.args?.projectId !== activeProjectId)) {
+        const targetProjectId = call.args?.projectId;
+        const verifiedChild = call.name === 'createProjectEdit' && activeProjectId !== undefined
+          && typeof targetProjectId === 'string' && targetProjectId !== activeProjectId
+          && await options.canEditChildProject?.(activeProjectId, targetProjectId) === true;
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle')
+          && (!activeProjectId || (targetProjectId !== activeProjectId && !verifiedChild))) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
           continue;

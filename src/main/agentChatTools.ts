@@ -106,7 +106,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved descendant verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
     schema: projectEditInput });
   const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
     name: 'saveProjectBrandStyle',
