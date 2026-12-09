@@ -5635,6 +5635,7 @@ button {
   color: var(--os-ui-fg);
   scrollbar-gutter: stable;
 }
+.agent-chat-question[hidden] { display: none; }
 .agent-chat-question__header {
   display: flex;
   align-items: center;

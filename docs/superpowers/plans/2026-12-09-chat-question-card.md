@@ -32,3 +32,9 @@
 - Actual component + production CSS: light/dark at 320, 420 and 900px; numbered actions fit and remain focusable. Screenshots visually inspected. Hidden fixture is not a live-provider or OS keyboard-focus test.
 - Ordinary chat path and existing tool approvals unchanged. Native Windows/Linux UI behavior awaits CI/manual coverage; no runtime, installation or packaging changes.
 - Modern Web Guidance accessibility/forms used: native action buttons, labelled input, sibling forms, IME-safe Enter, semantic tokens and focus styling from shared controls. Reply actions submit immediately, so radio selection semantics do not apply. No analytics added.
+
+## Independent review and correction
+
+- Specification review found custom-answer draft loss on dismiss/reopen. A new Panel regression failed with an empty reopened input; retaining the same card under the native hidden attribute fixes it. A different question identity still resets the answer.
+- Standards review found no hard violations. It noted that rejected-callback retry tests do not prove production transport failure UX: the ordinary chat controller handles transport errors itself and displays them in the transcript. That pre-existing contract is unchanged.
+- Post-correction root typecheck, tests (1,671 pass / 12 skip), build and diff checks pass again. Additional 500px-high light/dark layouts at 300/320/420/900px keep the composer inside the viewport.

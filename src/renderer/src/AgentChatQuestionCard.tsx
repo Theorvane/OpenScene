@@ -4,10 +4,11 @@ import { Button, Input } from '../components/ui';
 import { useI18n } from './i18n';
 
 /** A clarification reply uses the normal chat path and never grants tool approval. */
-export function AgentChatQuestionCard({ question, choices, disabled, onChoose, onDismiss }: {
+export function AgentChatQuestionCard({ question, choices, disabled, hidden = false, onChoose, onDismiss }: {
   readonly question: string;
   readonly choices: readonly AgentChatReplyChoice[];
   readonly disabled: boolean;
+  readonly hidden?: boolean;
   readonly onChoose: (reply: string) => Promise<void>;
   readonly onDismiss: () => void;
 }): ReactElement {
@@ -27,7 +28,7 @@ export function AgentChatQuestionCard({ question, choices, disabled, onChoose, o
     catch { setFailed(true); }
     finally { inFlight.current = false; setSending(false); }
   };
-  return <section className="agent-chat-question" aria-labelledby={`${id}-title`}>
+  return <section hidden={hidden} className="agent-chat-question" aria-labelledby={`${id}-title`}>
     <header className="agent-chat-question__header">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v1M21 11a9 9 0 0 1-9 9H4l-2 2V11a9 9 0 0 1 19 0Z" /></svg>
       <h3 id={`${id}-title`}>{question}</h3>

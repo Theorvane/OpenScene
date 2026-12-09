@@ -61,12 +61,23 @@ it('sends only current question choices through ordinary chat and guards drafts,
   const composer = host.querySelector('.agent-chat-panel__form')!;
   expect(card.parentElement).toBe(composer.parentElement);
   expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const answerInput = card.querySelector('input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(answerInput, 'My custom duration');
+    answerInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   const skip = [...card.querySelectorAll('button')].find(button => button.textContent === '건너뛰기' || button.textContent === 'Skip')!;
   await act(async () => skip.click());
-  expect(host.querySelector('.agent-chat-question')).toBeNull();
+  expect(host.querySelector<HTMLElement>('.agent-chat-question')?.hidden).toBe(true);
   expect(fixture.send).not.toHaveBeenCalled();
   await act(async () => host.querySelector<HTMLButtonElement>('.agent-chat-question-reopen button')!.click());
+  expect(host.querySelector<HTMLInputElement>('.agent-chat-question input')!.value).toBe('My custom duration');
   expect(first().disabled).toBe(false);
+  fixture.messages = [{ ...question }];
+  await render();
+  expect(host.querySelector<HTMLInputElement>('.agent-chat-question input')!.value).toBe('');
+  fixture.messages = [question];
+  await render();
   const guards = [
     () => { fixture.input = 'My unsent preference'; },
     () => { fixture.busy = true; },

@@ -330,13 +330,14 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
         )}
 
         {question && question.choices.length > 0 && latestMessage && (
-          dismissedQuestion === latestMessage
-            ? <div className="agent-chat-question-reopen"><Button size="sm" variant="ghost" onClick={() => setDismissedQuestion(null)}>{t('Show reply choices')}</Button></div>
-            : <AgentChatQuestionCard key={`${activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
+          <>
+            {dismissedQuestion === latestMessage && <div className="agent-chat-question-reopen"><Button size="sm" variant="ghost" onClick={() => setDismissedQuestion(null)}>{t('Show reply choices')}</Button></div>}
+            <AgentChatQuestionCard hidden={dismissedQuestion === latestMessage} key={`${activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
                 question={question.question ?? t('Choose how to continue')}
                 choices={question.choices} disabled={replyChoicesDisabled}
                 onChoose={reply => chooseReply(latestMessage, reply)}
                 onDismiss={() => { setDismissedQuestion(latestMessage); textareaRef.current?.focus(); }} />
+          </>
         )}
 
         <form className="agent-chat-panel__form" onSubmit={submitMessage}>
