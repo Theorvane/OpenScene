@@ -1,3 +1,4 @@
+import { insertTimelineGap } from './timelineInsertGap';
 import { parseTimelineDocument } from './timelineDocumentValidators';
 import { addTrack, removeTrack, renameTrack } from './timelineLogic';
 import { deleteClip, moveClip, placeClip, splitClip, trimClipLeft, trimClipRight, updateClipEffects } from './timelineClipLogic';
@@ -18,6 +19,7 @@ import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
 import { CANVAS_LAYOUT_MODES, layoutCanvas, type CanvasLayoutMode } from './canvasLayout';
 
 export const EDITOR_OPERATION_FIELDS = {
+  'timeline.insertGap': ['atMs', 'durationMs', 'idPrefix'],
   'canvas.add': ['id', 'kind', 'inputCount', 'x', 'y', 'settings'], 'canvas.configure': ['id', 'settings'],
   'canvas.connect': ['fromId', 'toId', 'input'], 'canvas.disconnect': ['id', 'input'], 'canvas.remove': ['id'],
   'canvas.inputs': ['id', 'inputCount'], 'canvas.move': ['id', 'x', 'y'], 'canvas.template': ['templateId', 'prefix', 'sourceIds'],
@@ -79,6 +81,9 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           throw new Error('Choose an existing timeline clip.');
         };
         switch (action) {
+          case 'timeline.insertGap': {
+            changed = insertTimelineGap(next, number(op.atMs), number(op.durationMs), id(op.idPrefix)); break;
+          }
           case 'canvas.layout': {
             if (op.ids !== undefined && (!Array.isArray(op.ids) || op.ids.some(value => typeof value !== 'string'))) throw new Error('List existing node ids.');
             changed = { ...next, canvas: layoutCanvas(next, graph, op.mode as CanvasLayoutMode, op.ids as string[] | undefined) }; break;
@@ -211,6 +216,7 @@ export function editingCapabilities() {
       trim: 'clip.trim atMs is an absolute timeline edge. Canvas trim startMs/endMs is relative to its input; endMs=0 means input end.',
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear or hold. update/remove identify the old property and atMs.',
+      insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
