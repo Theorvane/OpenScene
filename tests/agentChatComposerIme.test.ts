@@ -222,3 +222,38 @@ it('defaults eligible approval to scoped reuse while retaining one-call approval
   await act(async () => once.click());
   expect(fixture.respond).toHaveBeenCalledWith('approve');
 });
+
+it('hides the settled approval throughout resumed work, including five automatic-call activity gaps', async () => {
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  fixture.pending = { toolCallId: 'speech-first', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
+  const render = async () => { await act(async () => root.render(createElement(AgentChatPanel))); };
+  const card = () => host.querySelector('.agent-chat-approval');
+  await render();
+  expect(card()).not.toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('.agent-chat-approval__actions .os-ui-button--primary')!.click());
+  expect(fixture.respond).toHaveBeenCalledExactlyOnceWith('always');
+  // Controller retains the proposal until the resumed IPC request settles.
+  fixture.busy = true;
+  await render();
+  expect(card()).toBeNull();
+  for (let i = 0; i < 5; i++) {
+    fixture.activity = { toolName: 'transcribeProjectVideoRange', stage: 'transcribing' };
+    await render();
+    expect(card()).toBeNull();
+    fixture.activity = null;
+    fixture.messages = [...fixture.messages, { id: `transcript-${i}`, role: 'tool', toolName: 'transcribeProjectVideoRange', text: JSON.stringify({ success: true }) }];
+    await render();
+    expect(card()).toBeNull();
+    expect(host.querySelectorAll('.agent-chat-tool')).toHaveLength(i + 1);
+  }
+  fixture.pending = null; fixture.busy = false;
+  await render();
+  expect(card()).toBeNull();
+  // A genuinely new operation outside the grant must still ask.
+  fixture.pending = { toolCallId: 'export-new', toolName: 'exportProjectVideo', args: { projectId: 'current' } };
+  await render();
+  expect(card()).not.toBeNull();
+});
