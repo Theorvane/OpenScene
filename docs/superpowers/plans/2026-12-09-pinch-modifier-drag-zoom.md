@@ -1,0 +1,7 @@
+# Pinch and modifier drag zoom
+
+User correction: Ctrl/Command+drag means zoom, not pan. Both editing and generation canvases support trackpad pinch and vertical modifier-primary drag (up zooms in/down zooms out), anchored at drag origin. Ordinary wheel/two-finger scroll must not alter zoom. Existing Space/middle pan, keyboard/toolbar controls, node drag and native fields remain intact; timeline retains pointer ownership and gains pinch-only wheel recognition.
+
+Implement in the existing shared navigation hook with a distinct zoom-drag gesture, initial zoom and anchor, normalized exponential scale, and key release/cancel/lost-capture/blur/inactive/unmount cleanup. Update visible help and accessible descriptions in Korean/English. Reproduce ordinary wheel undesired zoom and absent modifier zoom with regressions before implementation. Preserve bounds/batched anchors/vertical timeline offset and measured shot node sizes. Run focused and root checks; independent spec/standards review and stacked draft PR on #692. No media/provider/native-module work.
+
+Platform contract: Chromium maps trackpad pinch to wheel(ctrlKey=true), documented by MDN MouseEvent.ctrlKey and Element.wheel_event. Physical Ctrl+wheel is not reliably distinguishable from pinch in this DOM API; do not advertise exclusive hardware identification. Ctrl/Command drag recognizes either modifier across desktop platforms; macOS Control-click may be intercepted by OS, so Command is the supported Mac action. Actual Windows/Linux trackpad hardware remains unverified locally.

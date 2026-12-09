@@ -773,24 +773,48 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('uses ordinary wheel zoom on timeline and generation canvas without rendering media', async () => {
+  it('uses pinch zoom on timeline and generation canvas without rendering media', async () => {
     const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
     await mountActualApp(); await selectSidebarProject('Project A');
     await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__children button:nth-child(2)')!.click());
     const timeline = container.querySelector<HTMLDivElement>('.timeline-stack')!;
     const level = container.querySelector<HTMLInputElement>('[aria-label="Timeline zoom level"]')!;
     const before = Number(level.value);
-    const timelineWheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    const timelineWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
     await act(async () => timeline.dispatchEvent(timelineWheel));
     expect(timelineWheel.defaultPrevented).toBe(true); expect(Number(level.value)).toBeGreaterThan(before);
     await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
     const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
     const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
     const beforeTransform = plane.style.transform;
-    const shotWheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    const shotWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
     await act(async () => canvas.dispatchEvent(shotWheel));
     expect(shotWheel.defaultPrevented).toBe(true); expect(plane.style.transform).not.toBe(beforeTransform);
     expect(comfyStart).not.toHaveBeenCalled();
+  });
+
+  it.each(['editing', 'generation'])('uses modifier drag zoom in the %s canvas without starting node edits or rendering', async surface => {
+    const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
+    await mountActualApp(); await selectSidebarProject('Project A');
+    await act(async () => {
+      const selector = surface === 'editing' ? '.desktop-workspace-menu__children button:nth-child(3)' : '.desktop-workspace-menu__group:nth-child(3) > button';
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+    });
+    const viewport = container.querySelector<HTMLDivElement>('.video-canvas__scroll')!;
+    const plane = viewport.querySelector<HTMLDivElement>('.video-canvas__plane')!;
+    viewport.setPointerCapture = vi.fn(); viewport.hasPointerCapture = () => false;
+    const before = plane.style.transform;
+    const plain = new WheelEvent('wheel', { deltaY: -100, cancelable: true, bubbles: true });
+    await act(async () => viewport.dispatchEvent(plain));
+    expect(plain.defaultPrevented).toBe(false); expect(plane.style.transform).toBe(before);
+    const dispatch = (type: string, y: number) => {
+      const event = new MouseEvent(type, { button: 0, clientX: 200, clientY: y, metaKey: true, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      (type === 'pointerdown' ? viewport.querySelector('article header') ?? viewport : viewport).dispatchEvent(event);
+    };
+    await act(async () => { dispatch('pointerdown', 200); dispatch('pointermove', 180); dispatch('pointerup', 180); });
+    expect(plane.style.transform).not.toBe(before);
+    expect(bridge.saveTimeline).not.toHaveBeenCalled(); expect(comfyStart).not.toHaveBeenCalled();
   });
 
   it('sizes the scaled shot canvas and Fit from actual node boxes, including later content growth', async () => {

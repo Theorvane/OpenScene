@@ -344,7 +344,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
     {showNavigationHelp && <div className="canvas-navigation-help" id={`canvas-navigation-help-${project.id}`}>
       <p>{t('Focus the canvas to use navigation shortcuts. Text fields and controls keep their own keys.')}</p>
       <ul>
-        <li>{t('Scroll: zoom at cursor · Space + drag or middle-button drag: pan')}</li>
+        <li>{t('Pinch or Ctrl/Cmd + vertical drag: zoom · Space + drag or middle-button drag: pan')}</li>
         <li>{t('+ / −: zoom · 0: 100% · F: fit · Arrow keys: pan · Shift: faster pan')}</li>
         <li>{t('Timeline defaults: Space play/pause · S split · Ctrl/Cmd + Z undo · Ctrl/Cmd + S save. Customize editor shortcuts in Settings.')}</li>
       </ul>
@@ -358,7 +358,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
       <Button size="sm" variant="default" type="button" disabled={locked} onClick={() => arrange(layoutMode, true)}>{t("Arrange nodes")}</Button>
       <Button size="sm" variant="default" type="button" onClick={() => { setSelectedSources([]); setSelectedBlocks([]); }}>{t("Clear node selection")}</Button>
     </div>
-    <div ref={viewport} className="video-canvas__scroll" tabIndex={0} role="region" aria-label={t("Scrollable canvas")} aria-description={t("Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")} onDragOver={event => {
+    <div ref={viewport} className="video-canvas__scroll" tabIndex={0} role="region" aria-label={t("Scrollable canvas")} aria-description={t("Pinch or Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")} onDragOver={event => {
       if (!locked && (event.dataTransfer.types.includes(TIMELINE_MEDIA_DRAG_TYPE) || event.dataTransfer.types.includes(SUBTITLE_FILE_DRAG_TYPE))) {
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';

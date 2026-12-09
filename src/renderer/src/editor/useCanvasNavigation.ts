@@ -54,16 +54,20 @@ export function useCanvasNavigation(input: Input) {
     if (!element || !input.active) return;
     let space = false;
     let pan: { id: number; x: number; y: number; left: number; top: number } | null = null;
+    let zoomDrag: { id: number; y: number; zoom: number; anchor: { x: number; y: number } } | null = null;
     const nativeControl = (target: EventTarget | null) => target instanceof Element && !!target.closest(NATIVE_CONTROL);
     const stop = () => {
-      const id = pan?.id;
-      pan = null;
+      const id = pan?.id ?? zoomDrag?.id;
+      pan = null; zoomDrag = null;
+      delete element.dataset.zooming;
       delete element.dataset.panning;
       if (id !== undefined && element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
     };
     const reset = () => { space = false; delete element.dataset.panReady; stop(); };
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || !event.deltaY || pan) return;
+      if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || !event.ctrlKey || !event.deltaY || pan || zoomDrag) return;
+      // Chromium reports trackpad pinch as a Ctrl-marked wheel event.
+      // The DOM API cannot reliably distinguish physical Ctrl+wheel from pinch.
       event.preventDefault();
       const rect = element.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
@@ -79,6 +83,7 @@ export function useCanvasNavigation(input: Input) {
       if (pending.current) pending.current = next;
     };
     const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && (zoomDrag || pan)) { reset(); event.preventDefault(); event.stopPropagation(); return; }
       if (input.surface === 'timeline' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || nativeControl(event.target) || event.target !== element) return;
       let handled = true;
       switch (event.key.toLowerCase()) {
@@ -96,9 +101,22 @@ export function useCanvasNavigation(input: Input) {
       }
       if (handled) { event.preventDefault(); event.stopPropagation(); }
     };
-    const keyup = (event: KeyboardEvent) => { if (event.key === ' ') { space = false; delete element.dataset.panReady; stop(); } };
+    const keyup = (event: KeyboardEvent) => {
+      if (event.key === ' ') { space = false; delete element.dataset.panReady; if (!zoomDrag) stop(); }
+      if ((event.key === 'Control' || event.key === 'Meta') && !event.ctrlKey && !event.metaKey && zoomDrag) stop();
+    };
     const down = (event: PointerEvent) => {
       if (input.surface === 'timeline' || event.defaultPrevented || nativeControl(event.target)) return;
+      if (pan || zoomDrag) { event.preventDefault(); event.stopPropagation(); return; }
+      if (event.button === 0 && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault(); event.stopPropagation();
+        element.focus({ preventScroll: true });
+        const rect = element.getBoundingClientRect();
+        zoomDrag = { id: event.pointerId, y: event.clientY, zoom: zoomRef.current, anchor: { x: event.clientX - rect.left, y: event.clientY - rect.top } };
+        element.dataset.zooming = 'true';
+        element.setPointerCapture(event.pointerId);
+        return;
+      }
       if (event.button !== 1 && !(event.button === 0 && space)) {
         if (event.button === 0) element.focus({ preventScroll: true });
         return;
@@ -110,12 +128,19 @@ export function useCanvasNavigation(input: Input) {
       element.setPointerCapture(event.pointerId);
     };
     const move = (event: PointerEvent) => {
+      if (zoomDrag?.id === event.pointerId) {
+        if (!event.ctrlKey && !event.metaKey) { stop(); return; }
+        event.preventDefault();
+        const exponent = Math.max(-10, Math.min(10, (zoomDrag.y - event.clientY) * .005));
+        zoomToRef.current(zoomDrag.zoom * Math.exp(exponent), zoomDrag.anchor);
+        return;
+      }
       if (!pan || pan.id !== event.pointerId) return;
       event.preventDefault();
       element.scrollLeft = pan.left - event.clientX + pan.x;
       element.scrollTop = pan.top - event.clientY + pan.y;
     };
-    const end = (event: PointerEvent) => { if (event.pointerId === pan?.id) stop(); };
+    const end = (event: PointerEvent) => { if (event.pointerId === pan?.id || event.pointerId === zoomDrag?.id) stop(); };
     const focusout = (event: FocusEvent) => { if (!(event.relatedTarget instanceof Node) || !element.contains(event.relatedTarget)) reset(); };
     const auxiliary = (event: MouseEvent) => { if (event.button === 1 && !nativeControl(event.target)) event.preventDefault(); };
     element.addEventListener('wheel', wheel, { passive: false });

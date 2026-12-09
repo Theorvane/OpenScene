@@ -220,3 +220,4 @@
 .video-canvas__scroll:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
 .video-canvas__scroll[data-pan-ready] { cursor: grab; }
 .video-canvas__scroll[data-panning], .video-canvas__scroll[data-panning] * { cursor: grabbing; user-select: none; }
+.video-canvas__scroll[data-zooming], .video-canvas__scroll[data-zooming] * { cursor: ns-resize; user-select: none; }
