@@ -135,7 +135,7 @@ export function createHyperframesTool(
       try { return typeof context === 'string' ? parseEditAgentProjectContext(JSON.parse(context)) : null; }
       catch { return null; }
     })();
-    if (!project || (project.projectId !== input.projectId && !await areSavedProjectVersionsRelated(projects, project.projectId, input.projectId))) {
+    if (!project || !await areSavedProjectVersionsRelated(projects, project.projectId, input.projectId)) {
       return { success: false, error: 'Choose a saved edit in this project for the motion title.' };
     }
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60_000), ...(config?.signal ? [config.signal] : [])]);

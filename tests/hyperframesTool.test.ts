@@ -40,7 +40,7 @@ it('returns the saved child edit to the chat instead of a loose asset', async ()
       jobId: 'render-id', resultProjectId: 'child' })),
     cancel: vi.fn()
   };
-  const open = vi.fn().mockResolvedValue({ id: 'child', name: 'Opening', timeline: createInitialTimeline() });
+  const open = vi.fn(async (id: string) => id === 'active' ? { id: 'active', name: 'Talk', timeline: createInitialTimeline() } : id === 'child' ? { id: 'child', name: 'Opening', timeline: createInitialTimeline() } : null);
   const render = createHyperframesTool(shots, { open });
   expect(await render.invoke({ projectId: 'active', title: 'Opening' }, {
     configurable: { editProjectContext: JSON.stringify({ projectId: 'active', name: 'Active', assetCount: 0, trackCount: 2 }) }
@@ -57,7 +57,8 @@ const familyProjects = () => new Map<string, unknown>([
   ['right', { id: 'right', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 3 } }],
   ['nested', { id: 'nested', editVersion: { rootProjectId: 'root', parentProjectId: 'left', number: 4 } }],
   ['foreign', { id: 'foreign' }],
-  ['forged', { id: 'forged', editVersion: { rootProjectId: 'root', parentProjectId: 'missing', number: 5 } }]
+  ['forged', { id: 'forged', editVersion: { rootProjectId: 'root', parentProjectId: 'missing', number: 5 } }],
+  ['cyclic', { id: 'cyclic', editVersion: { rootProjectId: 'root', parentProjectId: 'cyclic', number: 6 } }]
 ]);
 
 it.each([['root', 'nested'], ['left', 'right'], ['nested', 'root']])('renders from %s chat into verified related %s without switching tabs', async (active, target) => {
@@ -73,7 +74,7 @@ it.each([['root', 'nested'], ['left', 'right'], ['nested', 'root']])('renders fr
   expect(items.get(active)).toEqual(familyProjects().get(active));
 });
 
-it.each(['foreign', 'missing', 'forged'])('rejects %s render targets before job creation', async target => {
+it.each(['foreign', 'missing', 'forged', 'cyclic'])('rejects %s render targets before job creation', async target => {
   const items = familyProjects(); const shots = { start: vi.fn(), get: vi.fn(), cancel: vi.fn() };
   const render = createHyperframesTool(shots, { open: vi.fn(async (id: string) => items.get(id) ?? null) } as Parameters<typeof createHyperframesTool>[1]);
   expect(await render.invoke({ projectId: target, title: 'Chapter' }, { configurable: { editProjectContext: JSON.stringify({ projectId: 'root', name: 'Talk', assetCount: 1, trackCount: 2 }) } })).toMatchObject({ success: false });
@@ -124,4 +125,24 @@ it.each([false, true])('revalidates shared-chat render targets after approval (r
     expect(shots.start).toHaveBeenCalledOnce();
     expect(next.messages.find(message => message.role === 'tool')?.text).toContain('"parentProjectId":"nested"');
   }
+});
+
+
+it.each(['deleted', 'corrupted'])('does not create a render job when the active saved target is %s during approval', async change => {
+  const { AIMessage } = await import('@langchain/core/messages');
+  const { buildAgentChatGraph } = await import('../src/main/agentChatGraph');
+  const { AgentChatSessionManager } = await import('../src/main/agentChatSession');
+  const items = familyProjects(); let step = 0;
+  const shots = { start: vi.fn(() => ok({ jobId: 'motion' })), get: vi.fn(() => ok({ status: 'failed' as const, stage: 'finished' as const, projectId: 'root', jobId: 'motion' })), cancel: vi.fn() };
+  const render = createHyperframesTool(shots, { open: async (id: string) => items.get(id) ?? null } as Parameters<typeof createHyperframesTool>[1]);
+  const session = new AgentChatSessionManager(buildAgentChatGraph({
+    tools: [render], mutatingToolNames: new Set(), perCallApprovalToolNames: new Set([render.name]),
+    createModel: () => ({ invoke: async () => step++ === 0 ? new AIMessage({ content: '', tool_calls: [{ id: 'render-active', name: render.name, args: { projectId: 'root', title: 'Chapter' } }] }) : new AIMessage('Finished') })
+  }));
+  const first = await session.sendMessage({ conversationId: 'active-render', text: 'Make a chapter', modelId: 'qwen2.5-coder', activeProject: { projectId: 'root', name: 'Talk', assetCount: 1, trackCount: 2 } });
+  expect(first.pendingApproval?.toolCallId).toBe('render-active');
+  if (change === 'deleted') items.delete('root');
+  else items.set('root', { id: 'root', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } });
+  await session.respondToApproval({ conversationId: 'active-render', toolCallId: 'render-active', decision: 'approve' });
+  expect(shots.start).not.toHaveBeenCalled();
 });
