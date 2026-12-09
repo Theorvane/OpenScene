@@ -1,4 +1,5 @@
-import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL, type SpeechConnection, type SpeechConfigure, type SpeechProvider, type SpeechVoice, type SpeechStart, type SpeechJob } from '../shared/speechGeneration';
+import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGenerationIpc';
+import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../shared/speechGeneration';
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';

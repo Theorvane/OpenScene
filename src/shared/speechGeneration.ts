@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type { MediaAsset } from './timelineTypes';
-export const SPEECH_SAVED_CHANNEL = 'speech:saved';
-export const SPEECH_CHANNELS = { connections: 'speech:connections', configure: 'speech:configure', voices: 'speech:voices', start: 'speech:start', get: 'speech:get', cancel: 'speech:cancel', import: 'speech:import' } as const;
+export { SPEECH_SAVED_CHANNEL, SPEECH_CHANNELS } from './speechGenerationIpc';
 export const SPEECH_PROVIDERS = { openai_tts: { label: 'OpenAI', model: 'gpt-realtime-2.1-mini' }, elevenlabs: { label: 'ElevenLabs', model: 'eleven_multilingual_v2' } } as const;
 export const speechProvider = z.enum(['openai_tts', 'elevenlabs']);
 export type SpeechProvider = z.infer<typeof speechProvider>;
