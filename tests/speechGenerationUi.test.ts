@@ -20,7 +20,7 @@ async function mount(start?: () => Promise<unknown>) {
   cleanup=async()=>{await act(async()=>root.unmount());host.remove();};
   await act(async()=>root.render(createElement(GenerateSpeechDialog,{editor})));
   await act(async()=>host.querySelector('button')!.click());
-  return {api,editor,host};
+  return {api,editor,host,changeProject:async()=>{await act(async()=>root.render(createElement(GenerateSpeechDialog,{editor:{...editor,project:{id:'other',assets:[]}}})));}};
 }
 async function text(value:string) {
   const field=document.querySelector('textarea')!;
@@ -61,4 +61,12 @@ it('clears API keys on provider changes and never exposes saved secrets in conne
   await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(configure).toHaveBeenCalledExactlyOnceWith({kind:'connect',provider:'elevenlabs',apiKey:'new-secret'});
   expect(input.value).toBe('');expect(host.textContent).not.toContain('new-secret');expect(host.textContent).toContain('Connected');
+});
+
+it('cancels a late generation from the previous project without attaching it to the next edit',async()=>{
+  let finish!:(value:unknown)=>void;const {api,editor,changeProject}=await mount(()=>new Promise(resolve=>{finish=resolve;}));await text('Old project script');
+  await act(async()=>document.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
+  await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(b=>b.textContent==='Generate voice')!.click());
+  await changeProject();await act(async()=>finish({ok:true,value:{jobId:'old-job',projectId:'project',status:'generating'}}));
+  expect(api.speechCancel).toHaveBeenCalledWith({projectId:'project',jobId:'old-job'});expect(api.speechImport).not.toHaveBeenCalled();expect(editor.mergeAssetsIntoProject).not.toHaveBeenCalled();expect(document.querySelector('textarea')!.value).toBe('');
 });

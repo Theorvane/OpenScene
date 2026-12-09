@@ -42,7 +42,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'planAutoClipEdit',
   'getShortsJob',
   'listShortsJobs',
-  'getCanvasWorkflow'
+  'getCanvasWorkflow',
+  'getSpeechGenerationOptions'
 ]);
 
 /**
@@ -52,7 +53,7 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
  * two cannot drift — which is the failure this replaces.
  */
 export function agentChatMutatingToolNames(tools: readonly { readonly name: string }[]): ReadonlySet<string> {
-  return new Set(tools.map((tool) => tool.name).filter((name) => !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== 'getSpeechGenerationOptions'));
+  return new Set(tools.map((tool) => tool.name).filter((name) => !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name)));
 }
 
 export async function createAgentChatTools(instance: OpenVideoMcpServer): Promise<readonly DynamicStructuredTool[]> {

@@ -77,6 +77,29 @@ it('preserves an import once persistence begins even if cancellation or shutdown
   const original=assets.import.bind(assets);let enter!:()=>void;const entered=new Promise<void>(resolve=>{enter=resolve;});let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
   vi.spyOn(assets,'import').mockImplementation(async input=>{enter();await gate;return original(input);});
   const saving=service.import(request);await entered;
-  expect((await service.cancel(request)).ok).toBe(false);const stopping=service.shutdown();release();
-  const saved=await saving;await stopping;expect(saved.ok).toBe(true);expect((await projects.open(project.id))?.assets).toHaveLength(1);
+  const cancelling=service.cancel(request);const stopping=service.shutdown();release();
+  const saved=await saving;expect((await cancelling).ok).toBe(true);await stopping;expect(saved.ok).toBe(true);expect((await projects.open(project.id))?.assets).toHaveLength(1);expect(await service.openPreview(request.jobId)).toBeNull();
+});
+it('blocks old-connection starts while credential replacement is pending',async()=>{
+  const {service,input,credentials,synthesize}=await fixture();const original=credentials.setCredential.getMockImplementation()!;
+  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
+  credentials.setCredential.mockImplementation(async(key,value)=>{await gate;return original(key,value);});
+  const replacing=service.configure({kind:'disconnect',provider:'openai_tts'});
+  expect((await service.start(input)).ok).toBe(false);expect(synthesize).not.toHaveBeenCalled();
+  release();await replacing;await service.shutdown();
+});
+it('rechecks the saved project after paid approval and before asset import',async()=>{
+  const {service,input,projects,project,assets}=await fixture();const start=await service.start(input);if(!start.ok)throw new Error('start');
+  const request={projectId:project.id,jobId:start.value.jobId};await ready(service,request);await projects.delete(project.id);
+  const importing=vi.spyOn(assets,'import');expect((await service.import(request)).ok).toBe(false);expect(importing).not.toHaveBeenCalled();await service.shutdown();
+});
+it('cleans the abandoned preview after an in-flight save settles without requiring app shutdown',async()=>{
+  const {service,input,assets,project,projects,directory}=await fixture();const started=await service.start(input);if(!started.ok)throw new Error('start');
+  const request={projectId:project.id,jobId:started.value.jobId};await ready(service,request);
+  const original=assets.updateMetadata.bind(assets);let enter!:()=>void;const entered=new Promise<void>(resolve=>{enter=resolve;});let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
+  vi.spyOn(assets,'updateMetadata').mockImplementation(async input=>{enter();await gate;return original(input);});
+  const saving=service.import(request);await entered;const closing=service.cancel(request);release();
+  expect((await saving).ok).toBe(true);expect((await closing).ok).toBe(true);
+  expect(await service.openPreview(request.jobId)).toBeNull();expect(await readdir(join(directory,'jobs'))).toEqual([]);
+  expect((await projects.open(project.id))?.assets).toHaveLength(1);await service.shutdown();
 });

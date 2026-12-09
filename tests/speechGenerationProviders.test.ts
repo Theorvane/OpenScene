@@ -70,3 +70,12 @@ it('rejects oversized or malformed socket events and releases the connection',as
     socket.emit('message',Buffer.from(payload));await expect(pending).rejects.toThrow();expect(socket.terminate).toHaveBeenCalledOnce();
   }
 });
+it('enforces the generation deadline and terminates once without retrying',async()=>{
+  vi.useFakeTimers();
+  try{
+    vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{const deadline=new AbortController();setTimeout(()=>deadline.abort(),ms);return deadline.signal;});
+    const socket=new Socket();const connect=vi.fn(()=>socket);const pending=synthesizeSpeech(input,'key',new AbortController().signal,{connect});
+    const rejected=expect(pending).rejects.toThrow('timed out');await vi.advanceTimersByTimeAsync(180001);await rejected;
+    expect(socket.terminate).toHaveBeenCalledOnce();expect(connect).toHaveBeenCalledOnce();
+  }finally{vi.useRealTimers();vi.restoreAllMocks();}
+});

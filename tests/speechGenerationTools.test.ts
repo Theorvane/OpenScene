@@ -33,3 +33,14 @@ it('does not reuse an always approval for another paid voice request', async () 
   expect(service.start).toHaveBeenCalledOnce(); expect(second.pendingApproval?.toolCallId).toBe('speech-1');
   await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
 });
+it('maps a saved connection ID to the strict voice-list request during agent discovery', async()=>{
+  const {speechVoiceRequest}=await import('../src/shared/speechGeneration');
+  const {service,tools}=fixture();
+  service.connections.mockResolvedValue({ok:true,value:[{provider:'openai_tts',id:'connection',label:'OpenAI'}]} as never);
+  service.voices.mockImplementation(async(input:unknown)=>{
+    const request=speechVoiceRequest.safeParse(input);
+    return request.success?{ok:true,value:[{id:'marin',name:'Marin'}]}:{ok:false,error:{message:'Invalid voice request'}};
+  });
+  const options=tools.find(item=>item.name==='getSpeechGenerationOptions')!;
+  expect(await options.invoke({})).toMatchObject({success:true,connections:[{id:'connection',voices:[{id:'marin'}]}]});
+});

@@ -19,6 +19,7 @@ type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: Ab
 export class SpeechGenerationService {
   private entries = new Map<string, Entry>();
   private epochs: Record<SpeechProvider, number> = { openai_tts: 0, elevenlabs: 0 };
+  private configuring: Record<SpeechProvider, number> = { openai_tts: 0, elevenlabs: 0 };
   private pending = 0;
   private stopped = false;
   private canonicalRoot: string | undefined;
@@ -37,18 +38,18 @@ export class SpeechGenerationService {
   }
   async configure(payload: unknown): Promise<ApiResponse<readonly SpeechConnection[]>> {
     const parsed = speechConfigureSchema.safeParse(payload); if (!parsed.success) return fail('INVALID_INPUT', 'Enter a valid speech API connection.');
-    const input = parsed.data; this.epochs[input.provider]++;
+    const input = parsed.data; this.epochs[input.provider]++; this.configuring[input.provider]++;
     try {
       await Promise.all([...this.entries.values()].filter(entry => entry.input.provider === input.provider && !entry.importPromise).map(entry => this.cancel({ projectId: entry.job.projectId, jobId: entry.job.jobId })));
       await this.credentials.setCredential(slot(input.provider), input.kind === 'connect' ? JSON.stringify({ id: randomUUID(), label: input.label || SPEECH_PROVIDERS[input.provider].label, apiKey: input.apiKey }) : '');
       return this.connections();
-    } catch { return fail('UNKNOWN_ERROR', 'Could not save the speech API connection.'); }
+    } catch { return fail('UNKNOWN_ERROR', 'Could not save the speech API connection.'); } finally { this.configuring[input.provider]--; }
   }
   async voices(payload: unknown): Promise<ApiResponse<readonly SpeechVoice[]>> {
     const parsed = speechVoiceRequest.safeParse(payload); if (!parsed.success) return fail('INVALID_INPUT', 'Choose a speech API connection.');
     try {
       const input = parsed.data, saved = await this.credential(input.provider);
-      if (!saved || saved.id !== input.connectionId) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
+      if (this.configuring[input.provider] || !saved || saved.id !== input.connectionId) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
       if (input.provider === 'openai_tts') return ok(OPENAI_SPEECH_VOICES.map(id => ({ id, name: id })));
       const response = await (this.dependencies.fetcher ?? fetch)('https://api.elevenlabs.io/v2/voices?page_size=100', { redirect: 'error', signal: AbortSignal.timeout(15000), headers: { 'xi-api-key': saved.apiKey } });
       const bytes = await readSpeechBytes(response, 1_000_000);
@@ -59,13 +60,15 @@ export class SpeechGenerationService {
   async start(payload: unknown, cancellation?: AbortSignal): Promise<ApiResponse<SpeechJob>> {
     const parsed = speechStartSchema.safeParse(payload); if (!parsed.success) return fail('INVALID_INPUT', 'Review the script, voice and paid API consent before generating.');
     if (cancellation?.aborted || this.stopped || this.pending + [...this.entries.values()].filter(entry => entry.job.status === 'generating').length >= 2) return fail('INVALID_INPUT', 'Wait for an active voice generation to finish.');
-    const input = parsed.data, epoch = this.epochs[input.provider]; this.pending++;
+    const input = parsed.data, epoch = this.epochs[input.provider];
+    if (this.configuring[input.provider]) return fail('INVALID_INPUT', 'Wait for the speech API connection update to finish.');
+    this.pending++;
     try {
       for (const [id, entry] of this.entries) if (['failed', 'cancelled', 'imported'].includes(entry.job.status) && !entry.importPromise) { await this.cleanup(entry); this.entries.delete(id); }
       if (this.entries.size >= 24) return fail('INVALID_INPUT', 'Save or discard existing voice previews first.');
       if (!await savedProjectRoot(this.projects, input.projectId)) return fail('INVALID_INPUT', 'Choose a saved project for voice generation.');
       const saved = await this.credential(input.provider);
-      if (!saved || saved.id !== input.connectionId || epoch !== this.epochs[input.provider] || cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
+      if (this.configuring[input.provider] || !saved || saved.id !== input.connectionId || epoch !== this.epochs[input.provider] || cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
       if (input.provider === 'openai_tts' && !(OPENAI_SPEECH_VOICES as readonly string[]).includes(input.voiceId)) return fail('INVALID_INPUT', 'Choose an available OpenAI voice.');
       const job: SpeechJob = { jobId: randomUUID(), projectId: input.projectId, provider: input.provider, status: 'generating' };
       const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), handles: new Set() };
@@ -80,7 +83,7 @@ export class SpeechGenerationService {
     try {
       const saved = await this.credential(entry.input.provider);
       signal.throwIfAborted();
-      if (!saved || saved.id !== entry.input.connectionId || this.epochs[entry.input.provider] !== entry.epoch || this.stopped) throw new Error('Connection changed');
+      if (this.configuring[entry.input.provider] || !saved || saved.id !== entry.input.connectionId || this.epochs[entry.input.provider] !== entry.epoch || this.stopped) throw new Error('Connection changed');
       const audio = await (this.dependencies.synthesize ?? synthesizeSpeech)(entry.input, saved.apiKey, signal);
       signal.throwIfAborted();
       if (this.epochs[entry.input.provider] !== entry.epoch || this.stopped || [...this.entries.values()].reduce((sum, value) => sum + (value.byteLength ?? 0), 0) + audio.bytes.length > 128_000_000) throw new Error('Preview limit');
@@ -108,7 +111,8 @@ export class SpeechGenerationService {
   }
   async cancel(payload: unknown): Promise<ApiResponse<SpeechJob>> {
     const entry = this.entry(payload); if (!entry) return fail('INVALID_INPUT', 'Voice job not found in this project.');
-    if (entry.importPromise) return fail('INVALID_INPUT', 'Voice audio is being saved. Wait for it to finish.');
+    // Let an already committing import settle, then release its temporary preview.
+    if (entry.importPromise) await entry.importPromise;
     entry.controller.abort();
     if (entry.job.status !== 'imported') entry.job = { jobId: entry.job.jobId, projectId: entry.job.projectId, provider: entry.job.provider, status: 'cancelled' };
     await this.cleanup(entry); return ok({ ...entry.job });
