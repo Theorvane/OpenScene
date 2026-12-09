@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 
 const MIN_ZOOM = .2;
 const MAX_ZOOM = 1.8;
@@ -17,6 +17,8 @@ export function useCanvasNavigation(input: Input) {
   const latest = useRef(input);
   latest.current = input;
   const zoomRef = useRef(input.zoom);
+  // A batch can end at its starting zoom while changing the scroll anchor.
+  const [revision, commitNavigation] = useReducer((value: number) => value + 1, 0);
   const pending = useRef<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
     zoomRef.current = input.zoom;
@@ -25,7 +27,7 @@ export function useCanvasNavigation(input: Input) {
       input.viewport.current.scrollTop = pending.current.top;
       pending.current = null;
     }
-  }, [input.zoom, input.viewport]);
+  }, [input.zoom, input.viewport, revision]);
 
   const zoomTo = (requested: number, anchor?: { x: number; y: number }) => {
     const element = latest.current.viewport.current;
@@ -38,6 +40,7 @@ export function useCanvasNavigation(input: Input) {
     pending.current = { left: Math.max(0, (scroll.left + point.x) * next / previous - point.x), top: Math.max(0, (scroll.top + point.y) * next / previous - point.y) };
     zoomRef.current = next;
     latest.current.setZoom(next);
+    commitNavigation();
   };
   const zoomToRef = useRef(zoomTo);
   zoomToRef.current = zoomTo;

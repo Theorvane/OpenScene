@@ -47,6 +47,14 @@ describe('canvas navigation', () => {
     await act(async () => navigation.zoomTo(100)); expect(Number(viewport.dataset.zoom)).toBe(1.8);
     await act(async () => navigation.zoomTo(0)); expect(Number(viewport.dataset.zoom)).toBe(.2);
   });
+  it('flushes changed anchors even when opposite wheel events return to the starting zoom', async () => {
+    await act(async () => {
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 310, clientY: 220, cancelable: true }));
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: 110, clientY: 220, cancelable: true }));
+    });
+    expect(Number(viewport.dataset.zoom)).toBeCloseTo(1);
+    expect(viewport.scrollLeft).toBeCloseTo(200 + 200 * (1 - Math.exp(-.2)));
+  });
   it('keeps horizontal scrolling and native controls untouched, but handles line and page wheel units', async () => {
     const horizontal = new WheelEvent('wheel', { deltaX: 80, bubbles: true, cancelable: true });
     const inputWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
