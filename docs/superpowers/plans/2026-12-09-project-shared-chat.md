@@ -22,3 +22,9 @@
 - Main rebuilds the tree from saved metadata, not renderer root hints. A conversation binds to the verified root before returning old state; another project cannot reuse it. Target-specific grants and exact-call/spend boundaries remain unchanged. Brand-default writes remain active-only.
 - Natural-language resolution is model guidance over verified IDs, not a promise of perfect interpretation. Ambiguous targets ask choices. No real provider or user media invoked; model tests are scripted.
 - Modern Web Guidance forms/accessibility guidance applied. Existing controls/tokens retained; no native/installer changes. Windows/Linux execution remains CI/manual evidence.
+
+## Independent review corrections
+
+- Standards review found the busy/cancel/shutdown early guard could return a checkpoint before root validation. Send conflicts and invalid-mode requests now return empty error state; root validation still precedes all normal transcript returns. Red-green tests cover cross-root requests while running, cancelling, shut down and invalid input mode.
+- Specification review found restored chats dropped creation tool results needed for “last created edit.” Restoration now keeps only path-free saved output references matching the current verified tree. Raw tool content, unrelated IDs and prior approval decisions are not replayed. Main-created HumanMessage metadata preserves these as historical tool rows, so another restart retains the association. Partial shorts output references retain prior status without claiming the whole job succeeded.
+- Corrected root verification on macOS: typecheck, 1,698 tests passed / 12 existing skips, build and diff checks passed. No real provider or user-media operation performed.

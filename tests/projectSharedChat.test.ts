@@ -100,6 +100,55 @@ it('binds a shared main-process conversation to its verified root and rejects a 
  const rejected = await session.sendMessage(input('unrelated'));
  expect(rejected.status).toBe('error');
  expect(rejected.messages).toEqual([]);
+ expect((await session.sendMessage({ ...input('unrelated'), interactionMode: 'invalid' as never })).messages).toEqual([]);
  expect(calls).toBe(2);
  expect(session.getActiveProject('one')?.projectId).toBe('child');
+});
+
+it('never returns another root transcript while running, cancelling or shutting down', async () => {
+ const { AIMessage } = await import('@langchain/core/messages');
+ const { buildAgentChatGraph } = await import('../src/main/agentChatGraph');
+ const { AgentChatSessionManager } = await import('../src/main/agentChatSession');
+ let step = 0, release!: () => void, started!: () => void;
+ const running = new Promise<void>(resolve => { started = resolve; });
+ const held = new Promise<void>(resolve => { release = resolve; });
+ const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [], mutatingToolNames: new Set(),
+  resolveProjectFamily: async id => ({ rootProjectId: id, edits: [{ projectId: id, name: id, number: 1 }] }),
+  createModel: () => ({ invoke: async () => { if (step++ > 0) { started(); await held; } return new AIMessage('Private A'); } })
+ }));
+ const input = (projectId: string) => ({ conversationId: 'running-root', text: 'Continue', modelId: 'qwen2.5-coder', activeProject: { projectId, name: projectId, assetCount: 0, trackCount: 2 } });
+ await session.sendMessage(input('A'));
+ const turn = session.sendMessage(input('A'));
+ await running;
+ try {
+  expect((await session.sendMessage(input('B'))).messages).toEqual([]);
+  const cancelled = session.cancelConversation({ conversationId: 'running-root' });
+  expect((await session.sendMessage(input('B'))).messages).toEqual([]);
+  release(); await turn; await cancelled;
+ } finally { release(); await turn; }
+ await session.shutdown();
+ expect((await session.sendMessage(input('B'))).messages).toEqual([]);
+});
+
+it('restores verified saved-result references for follow-up targeting without replaying raw tool content', async () => {
+ const { AIMessage } = await import('@langchain/core/messages');
+ const { buildAgentChatGraph } = await import('../src/main/agentChatGraph');
+ const { AgentChatSessionManager } = await import('../src/main/agentChatSession');
+ const family = { rootProjectId: 'root', edits: [{ projectId: 'root', name: 'Talk', number: 1 },
+  { projectId: 'chosen', name: '편집 2', parentProjectId: 'root', number: 2 }, { projectId: 'other', name: '편집 3', parentProjectId: 'root', number: 3 }] };
+ let received = '';
+ const make = () => new AgentChatSessionManager(buildAgentChatGraph({ tools: [], mutatingToolNames: new Set(), resolveProjectFamily: async () => family,
+  createModel: () => ({ invoke: async messages => { received = messages.map(message => String(message.content)).join('\n'); return new AIMessage('Ready'); } }) }));
+ const restored = [{ id: 'u', role: 'user' as const, text: 'Create a cut' },
+  { id: 't', role: 'tool' as const, toolName: 'createProjectEdit', text: JSON.stringify({ success: true, projectId: 'chosen', parentProjectId: 'root', name: '편집 2', privateField: 'NEVER_REPLAY_RAW_TOOL_CONTENT' }) },
+  { id: 'a', role: 'assistant' as const, text: 'Saved.' }];
+ const input = { conversationId: 'restore', text: '방금 만든 영상에 제목 추가해줘', modelId: 'qwen2.5-coder', activeProject: { projectId: 'other', name: '편집 3', assetCount: 0, trackCount: 2 } };
+ const result = await make().sendMessage({ ...input, restoredMessages: restored });
+ expect(received).toContain('Historical saved edit result');
+ expect(received).toContain('"projectId":"chosen"');
+ expect(received).not.toContain('NEVER_REPLAY_RAW_TOOL_CONTENT');
+ expect(result.messages.some(message => message.role === 'tool' && message.toolName === 'createProjectEdit')).toBe(true);
+ await make().sendMessage({ ...input, restoredMessages: result.messages });
+ expect(received).toContain('Historical saved edit result');
+ expect(received).toContain('"projectId":"chosen"');
 });

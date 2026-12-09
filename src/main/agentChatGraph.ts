@@ -1,3 +1,4 @@
+import { readRestoredEditResult } from './agentChatRestoredEdits';
 import type { ProjectEditFamily } from '../shared/projectEditFamily';
 import { agentApprovalGroup, TIMELINE_APPROVAL_TOOL_NAMES } from '../shared/agentApprovalGroups';
 import {
@@ -275,7 +276,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       }
       progress?.(state.messages);
       const failure = state.toolFailure;
-      const latestUser = state.messages.slice().reverse().find(message => isHumanMessage(message) && !isInternalVisualEvidence(message));
+      const latestUser = state.messages.slice().reverse().find(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !readRestoredEditResult(message));
       const korean = /[가-힣]/.test(typeof latestUser?.content === 'string' ? latestUser.content : '');
       const fallback = korean ? `작업 도중 오류가 발생했습니다. ${failure}` : `The operation could not finish. ${failure}`;
       const response = await model.invoke(failure === null ? messages : [
