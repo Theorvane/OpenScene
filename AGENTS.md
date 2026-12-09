@@ -111,7 +111,7 @@ typecheck/device requirements unless the user explicitly reopens that scope.
 ### Desktop workspace baseline
 
 - While the PR from `feat/desktop-workspace-baseline` is open, start new OpenScene desktop work from that branch and target it for stacked PRs. After it merges, branch from the updated `origin/dev` and target `dev`.
-- Review earlier work against this baseline before carrying it forward. Port compatible changes and preserve the shared design tokens, project/edit tree and per-edit chat, subtitle files, synchronized timeline and node views, AutoClip results, measured task progress, and background-process cleanup. Supersede work that depends on replaced screens or incompatible product flows.
+- Review earlier work against this baseline before carrying it forward. Port compatible changes and preserve the shared design tokens, project/edit tree and project-shared chat across edit versions, subtitle files, synchronized timeline and node views, AutoClip results, measured task progress, and background-process cleanup. Supersede work that depends on replaced screens or incompatible product flows.
 - Verify the affected workflows on the baseline before requesting merge. Keep historical branches available for reference rather than resetting shared history.
 
 Every change after the initial repository bootstrap follows this sequence. Never commit directly to protected `dev` or `main`.

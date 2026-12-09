@@ -93,3 +93,36 @@ it.each(['before', 'during'])('rejects an approval when the project changes %s p
  if (when === 'during') expect(controller.error).toContain("another project");
  } finally {act(()=>root.unmount());}
 });
+
+it('shares conversation, draft and pending work across edit tabs of one root project', async () => {
+ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+ let release!: (value: unknown) => void;
+ const proposal = { toolCallId: 'edit-one', toolName: 'createProjectEdit', args: { projectId: 'child-one', operations: [] } };
+ const send = vi.fn((_input: unknown) => new Promise(resolve => { release = resolve; }));
+ const approve = vi.fn(async () => ({ ok: true, value: { messages: [{ id: 'done', role: 'assistant', text: 'Done' }], pendingApproval: null, status: 'idle' } }));
+ Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send, agentChatApprove: approve } });
+ let controller!: ReturnType<typeof useAgentChat>;
+ function Probe() { controller = useAgentChat(); return null; }
+ const root = createRoot(document.createElement('div'));
+ const draw = async (id: string) => act(async () => root.render(createElement(AgentChatProvider, { activeProject: { projectId: id, rootProjectId: 'shared-root', name: id, chatTab: 'edit', assetCount: 1, trackCount: 1 } }, createElement(Probe))));
+ try {
+  await draw('child-one');
+  await act(async () => controller.setInput('An unsent shared draft'));
+  await draw('child-two');
+  expect(controller.input).toBe('An unsent shared draft');
+  let sending!: Promise<void>;
+  await act(async () => { sending = controller.sendMessage('Add titles to edit one'); });
+  const conversationId = (send.mock.calls[0]![0] as { conversationId: string }).conversationId;
+  await draw('shared-root');
+  expect(controller.isBusy).toBe(true);
+  expect(controller.messages.some((message: { text: string }) => message.text === 'Add titles to edit one')).toBe(true);
+  await act(async () => { release({ ok: true, value: { messages: [{ id: 'request', role: 'user', text: 'Add titles to edit one' }], pendingApproval: proposal, status: 'awaiting-approval' } }); await sending; });
+  expect(controller.pendingApproval).toEqual(proposal);
+  await draw('child-one');
+  expect(controller.pendingApproval).toEqual(proposal);
+  await act(async () => controller.respondToApproval('always'));
+  expect(approve).toHaveBeenCalledWith(expect.objectContaining({ conversationId, toolCallId: 'edit-one' }));
+  expect(controller.error).toBeUndefined();
+  expect(controller.messages.at(-1)?.text).toBe('Done');
+ } finally { await act(async () => root.unmount()); }
+});

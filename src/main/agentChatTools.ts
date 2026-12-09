@@ -34,6 +34,7 @@ import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
  */
 export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getProjectTimeline',
+  'getProjectEditTree',
   'watchProjectVideo',
   'getEditingCapabilities',
   'listAgentExtensions',
@@ -106,7 +107,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project or an explicitly requested saved descendant verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
     schema: projectEditInput });
   const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
     name: 'saveProjectBrandStyle',

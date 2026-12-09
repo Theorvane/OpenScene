@@ -24,6 +24,7 @@ import { isAgentChatMessagePhase } from '../shared/agentChat';
 import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
+  readonly familyRootId: string | null;
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
   readonly modelId: string;
@@ -38,6 +39,7 @@ export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
   private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
   private readonly createModel: AgentChatGraphBundle['createModel'];
+  private readonly resolveProjectFamily: AgentChatGraphBundle['resolveProjectFamily'];
   private readonly conversationConfigs = new Map<string, ConversationConfig>();
   private readonly activeTurns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
   private readonly cancellations = new Map<string, Promise<AgentChatTurnState>>();
@@ -46,6 +48,7 @@ export class AgentChatSessionManager {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
     this.createModel = bundle.createModel;
+    this.resolveProjectFamily = bundle.resolveProjectFamily;
   }
 
   async sendMessage(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
@@ -55,12 +58,27 @@ export class AgentChatSessionManager {
   private async sendMessageUnchecked(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
     const mode = input.interactionMode ?? 'project-tools';
     if (mode !== 'project-tools') return this.errorState(input.conversationId, new Error('Only project editing tools are supported.'));
+    let familyRootId: string | null = null;
+    if (this.resolveProjectFamily) {
+      try {
+        const family = input.activeProject ? await this.resolveProjectFamily(input.activeProject.projectId) : null;
+        familyRootId = family?.rootProjectId ?? null;
+        const previousRoot = this.conversationConfigs.get(input.conversationId)?.familyRootId;
+        if ((input.activeProject && !familyRootId) || (previousRoot && previousRoot !== familyRootId)) {
+          return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error',
+            error: 'This conversation belongs to another project or its saved relationships are unavailable. Open that project or start a new project conversation.' };
+        }
+      } catch {
+        return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'The project conversation scope could not be verified.' };
+      }
+    }
     const existing = await this.graph.getState(this.runnableConfig(input.conversationId)).catch(() => null);
     const pending = existing ? findPendingProposal(existing) : null;
     if (pending) return { conversationId: input.conversationId,
       messages: toDisplayMessages((existing!.values as { messages?: BaseMessage[] }).messages ?? []),
       pendingApproval: pending, status: 'awaiting-approval', error: 'Respond to the current approval or cancel it before sending another request.' };
     this.conversationConfigs.set(input.conversationId, {
+      familyRootId,
       approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
       interactionMode: mode,
       modelId: input.modelId,
@@ -68,7 +86,7 @@ export class AgentChatSessionManager {
       reasoningEffort: input.reasoningEffort,
       ollamaBaseUrl: input.ollamaBaseUrl,
       contextAssets: input.contextAssets ?? [],
-      activeProject: input.activeProject ?? null
+      activeProject: input.activeProject ? { ...input.activeProject, ...(familyRootId ? { rootProjectId: familyRootId } : {}) } : null
     });
     const { HumanMessage } = await import('@langchain/core/messages');
 

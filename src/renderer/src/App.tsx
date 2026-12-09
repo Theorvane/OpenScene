@@ -111,12 +111,15 @@ export function App(): ReactElement {
 
     return {
       projectId: editor.project.id,
+      rootProjectId: editor.project.editVersion?.rootProjectId ?? editor.project.id,
+      familyProjectIds: editor.projects.filter(project => project.id === (editor.project!.editVersion?.rootProjectId ?? editor.project!.id)
+        || project.editVersion?.rootProjectId === (editor.project!.editVersion?.rootProjectId ?? editor.project!.id)).map(project => project.id),
       chatTab: 'edit',
       name: editor.project.name,
       assetCount: editor.project.assets.length,
       trackCount: editor.project.timeline.tracks.length
     };
-  }, [editor.project]);
+  }, [editor.project, editor.projects]);
 
   const setPagePanelRef = useCallback((pageId: AppPageId) => (element: HTMLElement | null): void => {
     if (element === null) {

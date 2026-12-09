@@ -1,4 +1,4 @@
-import { isSavedChildEdit } from './projectEditScope';
+import { areSavedProjectVersionsRelated, getSavedProjectFamily } from './projectEditFamily';
 import { providerRequestUsage, readCodexQuota } from './providerUsage';
 import { readLocalCliQuotas } from './localCliUsage';
 import { getLlmProvider } from '../shared/llmProviders';
@@ -645,7 +645,8 @@ async function installIpcHandlers(): Promise<void> {
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
-    canEditChildProject: (activeId, targetId) => isSavedChildEdit(id => projectStore.open(id), activeId, targetId),
+    canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
+    resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'saveProjectBrandStyle']),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });

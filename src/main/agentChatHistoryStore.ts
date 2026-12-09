@@ -1,3 +1,4 @@
+import { getSavedProjectFamily, savedProjectRoot } from './projectEditFamily';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -41,6 +42,38 @@ export type RecordAgentChatInput = {
 export class AgentChatHistoryStore {
   private readonly projects: ProjectStore;
   private readonly operations = new Map<string, Promise<void>>();
+  private mutationRouting: Promise<void> = Promise.resolve();
+  private readonly familyQueues = new Map<string, Promise<void>>();
+
+  /** Reserve family order before starting IO; independent family writes can overlap. */
+  private mutate<T>(projectId: string, action: () => Promise<T>): Promise<T> {
+    let operation!: Promise<T>;
+    const routed = this.mutationRouting.then(async () => {
+      const rootId = await savedProjectRoot(this.projects, projectId);
+      if (!rootId) throw new Error('The saved project family could not be verified.');
+      const previous = this.familyQueues.get(rootId) ?? Promise.resolve();
+      operation = previous.then(action);
+      const settled = operation.then(() => undefined, () => undefined);
+      this.familyQueues.set(rootId, settled);
+      void settled.then(() => { if (this.familyQueues.get(rootId) === settled) this.familyQueues.delete(rootId); });
+    });
+    this.mutationRouting = routed.then(() => undefined, () => undefined);
+    return routed.then(() => operation);
+  }
+
+  private async readFamily(projectId: string) {
+    const family = await getSavedProjectFamily(this.projects, projectId);
+    if (!family) throw new Error('The saved project family could not be verified.');
+    const conversations = new Map<string, AgentChatStoredConversation>();
+    for (const edit of family.edits) {
+      const stored = await this.enqueue(edit.projectId, readHistoryFile);
+      for (const conversation of stored) {
+        const previous = conversations.get(conversation.id);
+        if (!previous || conversation.updatedAt > previous.updatedAt) conversations.set(conversation.id, conversation);
+      }
+    }
+    return { family, conversations: [...conversations.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+  }
 
   constructor(projects: ProjectStore) {
     this.projects = projects;
@@ -53,51 +86,54 @@ export class AgentChatHistoryStore {
 
     const timestamp = now.toISOString();
     const conversationId = input.conversationId;
-    return this.enqueue(input.projectId, async (directory) => {
-      const conversations = await readHistoryFile(directory);
-      const existing = conversations.find((conversation) => conversation.id === conversationId);
-      const chatTab = existing?.chatTab ?? input.chatTab;
-      const updated: AgentChatStoredConversation = {
-        id: conversationId,
-        ...(chatTab === 'original' || chatTab === 'edit' ? { chatTab } : {}),
-        title,
-        createdAt: existing?.createdAt ?? timestamp,
-        updatedAt: timestamp,
-        messages
-      };
-      const next = [updated, ...conversations.filter((conversation) => conversation.id !== conversationId)]
-        .slice(0, MAX_CONVERSATIONS_PER_PROJECT);
-      await writeHistoryFile(directory, next);
+    return this.mutate(input.projectId, async () => {
+      const { family, conversations: legacy } = await this.readFamily(input.projectId);
+      return this.enqueue(family.rootProjectId, async (directory) => {
+        const conversations = await readHistoryFile(directory);
+        const existing = conversations.find((conversation) => conversation.id === conversationId) ?? legacy.find(conversation => conversation.id === conversationId);
+        const chatTab = existing?.chatTab ?? input.chatTab;
+        const updated: AgentChatStoredConversation = {
+          id: conversationId,
+          ...(chatTab === 'original' || chatTab === 'edit' ? { chatTab } : {}),
+          title,
+          createdAt: existing?.createdAt ?? timestamp,
+          updatedAt: timestamp,
+          messages
+        };
+        const next = [updated, ...conversations.filter((conversation) => conversation.id !== conversationId)]
+          .slice(0, MAX_CONVERSATIONS_PER_PROJECT);
+        await writeHistoryFile(directory, next);
+      });
     });
   }
 
   async list(projectId: string): Promise<readonly AgentChatStoredConversation[]> {
-    return this.enqueue(projectId, readHistoryFile);
+    await this.mutationRouting;
+    const rootId = await savedProjectRoot(this.projects, projectId);
+    if (rootId) await this.familyQueues.get(rootId);
+    return (await this.readFamily(projectId)).conversations;
   }
 
   async listAllProjects(): Promise<readonly AgentChatHistoryEntry[]> {
-    const summaries = await this.projects.list();
+    await this.mutationRouting;
     const entries: AgentChatHistoryEntry[] = [];
-    for (const summary of summaries) {
+    const visited = new Set<string>();
+    for (const summary of await this.projects.list()) {
       try {
-        const conversations = await this.list(summary.id);
-        for (const conversation of conversations) {
-          entries.push({
-            projectId: summary.id,
-            ...(conversation.chatTab === undefined ? {} : { chatTab: conversation.chatTab }),
-            projectName: summary.name,
-            conversationId: conversation.id,
-            title: conversation.title,
-            updatedAt: conversation.updatedAt,
-            messageCount: conversation.messages.length
-          });
-        }
-      } catch {
-        // A project folder that vanished or cannot be read hides its chats
-        // rather than breaking the whole home screen list.
-      }
+        const rootId = await savedProjectRoot(this.projects, summary.id);
+        if (!rootId || visited.has(rootId)) continue;
+        await this.familyQueues.get(rootId);
+        const { family, conversations } = await this.readFamily(rootId);
+        visited.add(family.rootProjectId);
+        const projectName = family.edits.find(edit => edit.projectId === family.rootProjectId)!.name;
+        for (const conversation of conversations) entries.push({
+          projectId: family.rootProjectId, projectName, conversationId: conversation.id,
+          ...(conversation.chatTab === undefined ? {} : { chatTab: conversation.chatTab }),
+          title: conversation.title, updatedAt: conversation.updatedAt, messageCount: conversation.messages.length
+        });
+      } catch { /* Missing/corrupt projects do not break all history. */ }
     }
-    return entries.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async get(projectId: string, conversationId: string): Promise<AgentChatStoredConversation | null> {
@@ -107,12 +143,19 @@ export class AgentChatHistoryStore {
 
   /** Forgets one conversation. Returns false when it was already gone. */
   async delete(projectId: string, conversationId: string): Promise<boolean> {
-    return this.enqueue(projectId, async (directory) => {
-      const conversations = await readHistoryFile(directory);
-      const remaining = conversations.filter((conversation) => conversation.id !== conversationId);
-      if (remaining.length === conversations.length) return false;
-      await writeHistoryFile(directory, remaining);
-      return true;
+    return this.mutate(projectId, async () => {
+      const { family } = await this.readFamily(projectId);
+      let removed = false;
+      for (const edit of family.edits) {
+        await this.enqueue(edit.projectId, async directory => {
+          const conversations = await readHistoryFile(directory);
+          const remaining = conversations.filter(item => item.id !== conversationId);
+          if (remaining.length === conversations.length) return;
+          await writeHistoryFile(directory, remaining);
+          removed = true;
+        });
+      }
+      return removed;
     });
   }
 
