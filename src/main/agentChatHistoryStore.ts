@@ -9,6 +9,7 @@ import type {
   AgentChatStoredConversation
 } from '../shared/agentChat';
 import type { ProjectStore } from './projectStore';
+import { isAgentChatMessagePhase } from '../shared/agentChat';
 
 export const AGENT_CHAT_HISTORY_FILE_NAME = 'chats.json';
 const HISTORY_SCHEMA_VERSION = 1;
@@ -145,6 +146,7 @@ function sanitizeMessages(messages: readonly AgentChatDisplayMessage[]): readonl
       id: `msg-${index}`,
       role: message.role,
       text: message.text,
+      ...(message.role === 'assistant' && isAgentChatMessagePhase(message.phase) ? { phase: message.phase } : {}),
       ...(message.toolName === undefined ? {} : { toolName: message.toolName }),
       ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs })
     }));
@@ -195,6 +197,7 @@ function parseConversation(value: unknown): AgentChatStoredConversation | null {
       id: messageCandidate.id,
       role: messageCandidate.role as AgentChatMessageRole,
       text: messageCandidate.text,
+      ...(messageCandidate.role === 'assistant' && isAgentChatMessagePhase(messageCandidate.phase) ? { phase: messageCandidate.phase } : {}),
       ...(messageCandidate.toolName === undefined ? {} : { toolName: messageCandidate.toolName }),
       ...(typeof messageCandidate.durationMs === 'number' && Number.isSafeInteger(messageCandidate.durationMs) &&
         messageCandidate.durationMs >= 0 ? { durationMs: messageCandidate.durationMs } : {})

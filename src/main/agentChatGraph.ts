@@ -19,6 +19,7 @@ import { parseEditAgentProjectContext, type EditAgentContextAsset, type EditAgen
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { getLlmModel } from '../shared/llmModels';
 import { discoveredOllamaModel } from './ollamaDiscovery';
+import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
@@ -143,6 +144,7 @@ function parseWatchFramesPayload(output: unknown): WatchFramesPayload | null {
 
 function buildWatchFramesMessage(toolName: string, payload: WatchFramesPayload): HumanMessage {
   return new HumanMessage({
+    additional_kwargs: { [VISUAL_EVIDENCE_METADATA_KEY]: true },
     content: [
       {
         type: 'text',
@@ -176,6 +178,7 @@ export type AgentChatModelFactory = (config: {
 }) => AgentChatModelHandle;
 
 const AgentChatState = Annotation.Root({
+  consecutiveCommentary: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   toolFailure: Annotation<string | null>({
     reducer: (_current, update) => update,
     default: () => null
@@ -254,12 +257,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       });
       const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
       const messages = hasSystemPrompt
-        ? state.messages
+        ? [...state.messages]
         : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), getEditProjectContext(configurable.editProjectContext))), ...state.messages];
 
+      if (state.consecutiveCommentary > 0) {
+        messages[0] = new SystemMessage(String(messages[0]!.content) + '\n\nYour previous response was intermediate commentary, not a final answer. Continue the requested work with the next supported tool now, through its normal approval gate, or give a genuine final clarification/blocker/result. Do not stop at a promise. Use actual tool results and do not repeat completed work or retry denied or failed actions merely to continue.');
+      }
       progress?.(state.messages);
       const failure = state.toolFailure;
-      const latestUser = state.messages.slice().reverse().find(isHumanMessage);
+      const latestUser = state.messages.slice().reverse().find(message => isHumanMessage(message) && !isInternalVisualEvidence(message));
       const korean = /[가-힣]/.test(typeof latestUser?.content === 'string' ? latestUser.content : '');
       const fallback = korean ? `작업 도중 오류가 발생했습니다. ${failure}` : `The operation could not finish. ${failure}`;
       const response = await model.invoke(failure === null ? messages : [
@@ -277,10 +283,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (failure !== null) {
         const content = typeof response.content === 'string' && !response.content.trim() ||
           Array.isArray(response.content) && response.content.length === 0 ? fallback : response.content;
-        return { messages: [new AIMessage(content)], toolFailure: null };
+        return { messages: [new AIMessage(content)], toolFailure: null, consecutiveCommentary: 0 };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
-      return { messages: [response] };
+      const consecutiveCommentary = !response.tool_calls?.length && agentAssistantPhase(response) === 'commentary'
+        ? state.consecutiveCommentary + 1 : 0;
+      if (consecutiveCommentary >= 3) throw new Error(korean
+        ? '에이전트가 다음 작업이나 최종 답변 없이 진행 안내만 반복했습니다. 다시 요청하기 전에 작업 내역에서 실제 완료된 작업을 확인해 주세요.'
+        : 'The agent repeatedly returned progress commentary without a final answer or next tool call. Review the work log for completed actions before retrying.');
+      return { messages: [response], consecutiveCommentary };
     })
     .addNode('checkApproval', async (state, config) => {
       const last = state.messages[state.messages.length - 1];
@@ -427,6 +438,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (last && isAiLike(last) && last.tool_calls && last.tool_calls.length > 0) {
         return 'checkApproval';
       }
+      if (last && state.consecutiveCommentary > 0 && agentAssistantPhase(last) === 'commentary') return 'agent';
       return END;
     })
     .addEdge('checkApproval', 'executeTools')

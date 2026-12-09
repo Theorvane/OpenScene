@@ -31,11 +31,11 @@ describe('agent chat history store', () => {
       const text = 'Choose a direction.\n\n```openscene-choices\n' + JSON.stringify({ choices: [
         { label: 'Full length', message: 'Keep full length.' }, { label: 'Highlights', message: 'Help me choose a duration.' }
       ] }) + '\n```';
-      const message = { id: 'question', role: 'assistant', text } as const;
+      const message = { id: 'question', role: 'assistant', text, phase: 'final_answer' } as const;
       const messages = [{ id: 'request', role: 'user', text: 'Use Style Cut.' } as const, message];
       await new AgentChatHistoryStore(projects).record({ projectId: project.id, conversationId: 'choices', messages });
       await expect(new AgentChatHistoryStore(projects).get(project.id, 'choices')).resolves.toMatchObject({
-        messages: [{ role: 'user', text: 'Use Style Cut.' }, { role: 'assistant', text }]
+        messages: [{ role: 'user', text: 'Use Style Cut.' }, { role: 'assistant', text, phase: 'final_answer' }]
       });
     });
   });
