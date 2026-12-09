@@ -41,7 +41,7 @@ it('returns the saved child edit to the chat instead of a loose asset', async ()
     cancel: vi.fn()
   };
   const open = vi.fn(async (id: string) => id === 'active' ? { id: 'active', name: 'Talk', timeline: createInitialTimeline() } : id === 'child' ? { id: 'child', name: 'Opening', timeline: createInitialTimeline() } : null);
-  const render = createHyperframesTool(shots, { open });
+  const render = createHyperframesTool(shots, { open } as Parameters<typeof createHyperframesTool>[1]);
   expect(await render.invoke({ projectId: 'active', title: 'Opening' }, {
     configurable: { editProjectContext: JSON.stringify({ projectId: 'active', name: 'Active', assetCount: 0, trackCount: 2 }) }
   })).toMatchObject({ success: true, projectId: 'child', parentProjectId: 'active', name: 'Opening' });
