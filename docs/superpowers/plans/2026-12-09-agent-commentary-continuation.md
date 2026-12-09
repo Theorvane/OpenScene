@@ -22,3 +22,4 @@ Official contract: https://developers.openai.com/api/docs/guides/reasoning and h
 - Main-marked frames remain in model context but no longer appear as fake user text; literal user text resembling the internal evidence prefix is retained.
 - Root typecheck and build passed. Root suite: 1,669 passed, 12 existing skips; 286 files passed and 4 skipped.
 - No live/paid model request, user-project mutation or runtime installation. Real provider response phase for the reported historical turn was not logged and cannot be retroactively proven; the faulty code path was reproduced with explicit metadata. Native Windows/Linux behavior and actual provider adherence remain unverified locally; CI must assess platform checks.
+- Independent specification and code/security reviews found no actionable blockers. Both independently ran four focused suites (35 tests passed). PR: https://github.com/Theorvane/OpenScene/pull/674 .
