@@ -59,7 +59,10 @@ export function useCanvasNavigation(input: Input) {
       if (event.defaultPrevented || nativeControl(event.target) || !event.deltaY || pan) return;
       event.preventDefault();
       const rect = element.getBoundingClientRect();
-      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+      // preventDefault consumes both axes: explicitly retain diagonal horizontal movement.
+      if (event.deltaX) panBy(event.deltaX * (event.deltaMode === 2 ? element.clientWidth : unit), 0);
+      const pixels = event.deltaY * unit;
       zoomToRef.current(zoomRef.current * Math.exp(-Math.max(-100, Math.min(100, pixels)) * .002), { x: event.clientX - rect.left, y: event.clientY - rect.top });
     };
     const panBy = (x: number, y: number) => {

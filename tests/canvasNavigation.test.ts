@@ -58,6 +58,11 @@ describe('canvas navigation', () => {
     await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, deltaMode: 2, cancelable: true })));
     expect(Number(viewport.dataset.zoom)).toBeLessThan(1);
   });
+  it('preserves the horizontal component of diagonal wheel gestures while zooming vertically', async () => {
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 80, deltaY: -10, clientX: 310, clientY: 220, cancelable: true })));
+    const zoom = Number(viewport.dataset.zoom);
+    expect((viewport.scrollLeft + 300) / zoom).toBeCloseTo(580);
+  });
   it('scopes zoom/reset/fit and arrow keys to the viewport and protects text, modifiers and IME', async () => {
     await act(async () => { expect(key(viewport, '+').defaultPrevented).toBe(true); });
     expect(Number(viewport.dataset.zoom)).toBeGreaterThan(1);
