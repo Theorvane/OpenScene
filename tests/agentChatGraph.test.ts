@@ -10,6 +10,7 @@ import {
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
+import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 
 const READ_ONLY_TOOL_NAME = 'getJobStatus';
 const MUTATING_TOOL_NAME = 'exportProjectVideo';
@@ -67,6 +68,23 @@ function buildFailingSession(firstReply: AIMessage, failure: Error): AgentChatSe
 }
 
 describe('agent chat graph', () => {
+  it('supplies structured clarification instructions and preserves the model choices through the real session without invoking tools', async () => {
+    let prompt = '';
+    const reply = 'Choose the cut length.\n\n```openscene-choices\n' + JSON.stringify({ choices: [
+      { label: 'Full length', message: 'Keep full length.' }, { label: 'Highlights', message: 'Help me choose a shorter duration.' }
+    ] }) + '\n```';
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: fakeTools, mutatingToolNames: MUTATING_TOOL_NAMES,
+      createModel: () => ({ invoke: async messages => { prompt = String(messages[0]!.content); return new AIMessage(reply); } })
+    }));
+    const result = await session.sendMessage({ conversationId: 'choice-question', text: 'Use Style Cut', modelId: 'qwen2.5-coder' });
+    expect(prompt).toContain(AGENT_REPLY_CHOICES_POLICY);
+    expect(result.status).toBe('idle');
+    expect(result.pendingApproval).toBeNull();
+    expect(result.messages.at(-1)?.text).toBe(reply);
+    expect(result.messages.some(message => message.role === 'tool')).toBe(false);
+    expect(parseAgentChatChoices(result.messages.at(-1)!.text).choices).toHaveLength(2);
+  });
   it('requires a fresh approval for each brand-style save and refuses a different project', async () => {
     const name = 'saveProjectBrandStyle';
     const server = new OpenVideoMcpServer();

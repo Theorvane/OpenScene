@@ -1,5 +1,7 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Suggested replies": { ko: "추천 답변", en: "Suggested replies" },
+  "Could not send this reply. Try again.": { ko: "답변을 보내지 못했습니다. 다시 시도해 주세요.", en: "Could not send this reply. Try again." },
   "Filter by provider": { ko: "제공자별 필터", en: "Filter by provider" },
   "All": { ko: "전체", en: "All" },
   "사용량 새로고침": { ko: "사용량 새로고침", en: "Refresh usage" },

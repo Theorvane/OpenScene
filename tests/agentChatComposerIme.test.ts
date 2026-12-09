@@ -2,20 +2,23 @@
 import { act, createElement, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { AgentChatToolActivity } from '../src/shared/agentChat';
+import type { AgentChatDisplayMessage, AgentChatToolActivity, AgentToolCallProposal } from '../src/shared/agentChat';
 const draftModule = '../src/renderer/src/agentChatDraft.ts';
 const { readChatDraft } = await import(draftModule);
 
 const fixture = vi.hoisted(() => ({
   send: vi.fn(), setInput: vi.fn(), input: undefined as string | undefined,
-  busy: false, activity: null as AgentChatToolActivity | null
+  busy: false, activity: null as AgentChatToolActivity | null,
+  messages: [] as AgentChatDisplayMessage[], ready: true,
+  pending: null as AgentToolCallProposal | null, queue: [] as { id: string; text: string }[]
 }));
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({
-  selectedModel: { label: 'Fixture', providerLabel: 'Fixture' }, isLocalModel: true, modelReady: true,
-  input: fixture.input ?? '조합 중인 한국어', setInput: fixture.setInput, messages: [], pendingApproval: null,
+  selectedModel: { label: 'Fixture', providerLabel: 'Fixture' }, isLocalModel: true, modelReady: fixture.ready,
+  input: fixture.input ?? '조합 중인 한국어', setInput: fixture.setInput, messages: fixture.messages, pendingApproval: fixture.pending,
   status: fixture.busy ? 'thinking' : 'idle', isBusy: fixture.busy,
   activity: fixture.activity,
   interactionMode: 'project-tools', activeProject: null, sendMessage: fixture.send,
+  queuedMessages: fixture.queue,
   changeInteractionMode: vi.fn(), respondToApproval: vi.fn(), resetConversation: vi.fn(), compactConversation: vi.fn()
 }) }));
 vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => null }));
@@ -35,7 +38,49 @@ afterEach(() => {
   fixture.input = undefined;
   fixture.busy = false;
   fixture.activity = null;
+  fixture.messages = []; fixture.ready = true; fixture.pending = null; fixture.queue = [];
   vi.unstubAllGlobals();
+});
+
+it('sends only current question choices through ordinary chat and guards drafts, work, approvals, queues and unavailable models', async () => {
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  const text = 'Choose an editing direction.\n\n```openscene-choices\n' + JSON.stringify({ choices: [
+    { label: 'Keep full length', message: 'Keep the full length and apply styling.' },
+    { label: 'Make highlights', message: 'Make highlights; help me choose a target length.' }
+  ] }) + '\n```';
+  const question = { id: 'q1', role: 'assistant', text } as const;
+  fixture.input = ''; fixture.messages = [question];
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
+  const render = async () => { await act(async () => root.render(createElement(AgentChatPanel))); };
+  const first = () => host.querySelector<HTMLButtonElement>('.agent-chat-replies button')!;
+  await render();
+  expect(first().disabled).toBe(false);
+  const guards = [
+    () => { fixture.input = 'My unsent preference'; },
+    () => { fixture.busy = true; },
+    () => { fixture.ready = false; },
+    () => { fixture.pending = { toolCallId: 'approval', toolName: 'createProjectEdit', args: {} }; },
+    () => { fixture.queue = [{ id: 'queued', text: 'Existing queued reply' }]; }
+  ];
+  for (const guard of guards) {
+    fixture.input = ''; fixture.busy = false; fixture.ready = true; fixture.pending = null; fixture.queue = [];
+    guard(); await render();
+    expect(first().disabled).toBe(true);
+    await act(async () => first().click());
+    expect(fixture.send).not.toHaveBeenCalled();
+  }
+  fixture.queue = []; fixture.input = ''; await render();
+  await act(async () => first().click());
+  expect(fixture.send).toHaveBeenCalledExactlyOnceWith('Keep the full length and apply styling.');
+  expect(fixture.setInput).not.toHaveBeenCalled();
+  fixture.messages = [question, { id: 'user-answer', role: 'user', text: 'My own answer' }];
+  await render();
+  expect(host.querySelector('.agent-chat-replies')).toBeNull();
+  fixture.messages = [{ id: 'other-project', role: 'assistant', text: 'Another project conversation.' }];
+  await render();
+  expect(host.querySelector('.agent-chat-replies')).toBeNull();
 });
 
 describe('actual AgentChatPanel composer IME boundary', () => {

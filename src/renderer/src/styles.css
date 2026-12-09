@@ -5619,6 +5619,25 @@ button {
   gap: var(--space-2);
 }
 
+.agent-chat-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--os-space-2);
+  margin-block-start: var(--os-space-3);
+  min-inline-size: 0;
+}
+
+.agent-chat-replies .agent-chat-replies__choice {
+  min-block-size: 32px;
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.agent-chat-replies__error { margin: 0; color: var(--os-ui-fg); flex-basis: 100%; }
+
 .agent-chat-message__list {
   margin: 0;
   padding-left: var(--space-4);

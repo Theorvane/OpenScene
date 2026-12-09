@@ -100,6 +100,15 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const [extensions, setExtensions] = useState<readonly AgentExtensionSummary[]>([]);
   const menuOpen = slashMatch !== null;
   const queueing = isBusy || isCancelling || pendingApproval !== null || queuedMessages.length > 0;
+  const latestMessage = messages.at(-1);
+  const replyChoicesDisabled = queueing || !modelReady || status !== 'idle' || messageToSend.trim().length > 0;
+  const replyScope = useRef({ latestMessage, disabled: replyChoicesDisabled });
+  replyScope.current = { latestMessage, disabled: replyChoicesDisabled };
+  const chooseReply = async (message: AgentChatDisplayMessage, text: string): Promise<void> => {
+    if (replyScope.current.disabled || replyScope.current.latestMessage !== message) return;
+    textareaRef.current?.focus();
+    await sendMessage(text);
+  };
   const canSend = modelReady && messageToSend.trim().length > 0;
   const isMention = slashMatch?.trigger === '@';
   const commandMenuOpen = menuOpen && !isMention;
@@ -208,7 +217,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
           <div className="agent-chat-log__column">
             <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
               {rows.map((row, index) => {
-                if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message} />;
+                if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message}
+                  onChooseReply={row.message === latestMessage ? reply => chooseReply(row.message, reply) : undefined}
+                  replyChoicesDisabled={replyChoicesDisabled} />;
                 const running = toolRunning && index === rows.length - 1 ? activity : null;
                 return (
                   <section className="agent-chat-work" key={row.messages[0]?.id ?? 'active-work'} aria-label={t('Work log')}>
