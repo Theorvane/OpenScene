@@ -8,6 +8,7 @@ import { CloudVideoDialog } from './CloudVideoDialog';
 import { ProductionSequenceDialog } from './ProductionSequenceDialog';
 import { HyperframesTitleDialog } from './HyperframesTitleDialog';
 import { GenerateReferenceImage, ReferenceShotPicker } from './ProductionReferences';
+import { useCanvasNavigation } from './editor/useCanvasNavigation';
 import { useI18n } from './i18n';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 
@@ -157,14 +158,15 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   const nodeHeight = (id: NodeId): number => nodeSizes[id]?.height ?? (id === 'output' ? 340 : 254);
   const width = Math.max(622, ...activeNodes.map(id => position(id).x + nodeWidth(id) + 24));
   const height = Math.max(390, ...activeNodes.map(id => position(id).y + nodeHeight(id) + 24));
-  const zoom = manualZoom ?? Math.max(ZOOM_MIN, Math.min(1,
+  const automaticZoom = Math.max(ZOOM_MIN, Math.min(1,
     viewportWidth ? (viewportWidth - 12) / Math.max(622, ...activeNodes.map(id => (graph.positions?.[id] ?? defaultPosition(id, order)).x + nodeWidth(id) + 24)) : 1));
+  const zoom = manualZoom ?? automaticZoom;
   const fitView = (): void => {
     const element = viewport.current;
     if (!element) return;
-    setManualZoom(Math.max(ZOOM_MIN, Math.min(1, (element.clientWidth - 12) / width, (element.clientHeight - 12) / height)));
-    element.scrollTo({ left: 0, top: 0 });
+    navigation.resetView(Math.max(ZOOM_MIN, Math.min(1, (element.clientWidth - 12) / width, (element.clientHeight - 12) / height)));
   };
+  const navigation = useCanvasNavigation({ viewport, zoom, setZoom: setManualZoom, active: true, fit: fitView, zoomRange: [ZOOM_MIN, ZOOM_MAX] });
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -349,12 +351,12 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
           <Button size="sm" onClick={() => setGraph(current => ({ ...current, positions: {} }))}>{t('Auto arrange')}</Button>
           <Button size="sm" onClick={fitView}>{t('Fit')}</Button>
           <Button size="sm" aria-label={t('Zoom out')} disabled={zoom <= ZOOM_MIN}
-            onClick={() => setManualZoom(Math.max(ZOOM_MIN, zoom - 0.1))}>{String.fromCharCode(8722)}</Button>
-          <Button size="sm" aria-label={t('Reset zoom')} onClick={() => setManualZoom(null)}>{Math.round(zoom * 100)}%</Button>
+            onClick={() => navigation.zoomTo(zoom / 1.2)}>{String.fromCharCode(8722)}</Button>
+          <Button size="sm" aria-label={t('Reset zoom')} onClick={() => { navigation.resetView(automaticZoom); setManualZoom(null); }}>{Math.round(zoom * 100)}%</Button>
           <Button size="sm" aria-label={t('Zoom in')} disabled={zoom >= ZOOM_MAX}
-            onClick={() => setManualZoom(Math.min(ZOOM_MAX, zoom + 0.1))}>+</Button>
+            onClick={() => navigation.zoomTo(zoom * 1.2)}>+</Button>
         </div>
-        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} aria-label={t('Shot canvas')}
+        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} role="region" aria-label={t('Shot canvas')} aria-description={t("Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")}
           onKeyDown={event => { if (event.key === 'Escape') setPendingPort(null); }}>
           <div className="shot-graph__extent" style={{ width: width * zoom, height: height * zoom }}>
             <div ref={plane} className="video-canvas__plane shot-graph__plane" style={{ width, height, transform: `scale(${zoom})` }}>
