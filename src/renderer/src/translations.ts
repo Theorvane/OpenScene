@@ -1,7 +1,7 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
-  "Pinch or Ctrl/Cmd + vertical drag: zoom · Space + drag or middle-button drag: pan": { ko: "핀치 또는 Ctrl/Cmd + 위아래 드래그: 확대·축소 · 스페이스 + 드래그 또는 가운데 버튼 드래그: 이동", en: "Pinch or Ctrl/Cmd + vertical drag: zoom · Space + drag or middle-button drag: pan" },
-  "Pinch or Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.": { ko: "핀치 또는 Ctrl/Cmd를 누른 채 위로 드래그하면 확대, 아래로 드래그하면 축소합니다. 스페이스와 드래그 또는 가운데 버튼 드래그로 이동합니다. 더하기와 빼기는 확대·축소, 0은 배율 초기화, F는 화면 맞춤, 방향키는 이동입니다.", en: "Pinch or Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan." },
+  "Pinch or Ctrl/Cmd + scroll / vertical drag: zoom · Space + drag or middle-button drag: pan": { ko: "핀치 또는 Ctrl/Cmd + 스크롤 / 위아래 드래그: 확대·축소 · 스페이스 + 드래그 또는 가운데 버튼 드래그: 이동", en: "Pinch or Ctrl/Cmd + scroll / vertical drag: zoom · Space + drag or middle-button drag: pan" },
+  "Pinch or Ctrl/Cmd and scroll to zoom. Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.": { ko: "핀치 또는 Ctrl/Cmd를 누른 채 스크롤하면 확대·축소합니다. Ctrl/Cmd를 누른 채 위로 드래그하면 확대, 아래로 드래그하면 축소합니다. 스페이스와 드래그 또는 가운데 버튼 드래그로 이동합니다. 더하기와 빼기는 확대·축소, 0은 배율 초기화, F는 화면 맞춤, 방향키는 이동입니다.", en: "Pinch or Ctrl/Cmd and scroll to zoom. Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan." },
   "Keyboard shortcuts": { ko: "단축키 안내", en: "Keyboard shortcuts" },
   "Zoom out canvas": { ko: "캔버스 축소", en: "Zoom out canvas" },
   "Zoom in canvas": { ko: "캔버스 확대", en: "Zoom in canvas" },

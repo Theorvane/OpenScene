@@ -524,7 +524,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
     navigation.resetView(1);
   };
 
-  // Trackpad pinch zooms at the cursor; timeline keys and hand tool stay unchanged.
+  // Trackpad pinch or Ctrl/Command scroll zooms at the cursor; timeline keys and hand tool stay unchanged.
   const stackRef = useRef<HTMLDivElement | null>(null);
   /*
     The lane's width in pixels, watched rather than assumed.
@@ -763,7 +763,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
             onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
             style={{ width: '96px', accentColor: 'var(--primary)', cursor: 'ew-resize' }}
             aria-label="Timeline zoom level"
-            title="Adjust timeline zoom level (pinch on the tracks)"
+            title="Adjust timeline zoom level (pinch or Ctrl/Cmd + scroll on the tracks)"
           />
           <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"
