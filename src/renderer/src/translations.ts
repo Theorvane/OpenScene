@@ -1,5 +1,13 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Choose how to continue": { ko: "어떻게 진행할까요?", en: "Choose how to continue" },
+  "Close reply choices": { ko: "선택지 닫기", en: "Close reply choices" },
+  "Show reply choices": { ko: "선택지 다시 보기", en: "Show reply choices" },
+  "Your own answer": { ko: "직접 답변", en: "Your own answer" },
+  "Type your own answer…": { ko: "답변을 직접 입력하세요…", en: "Type your own answer\u2026" },
+  "Send answer": { ko: "답변 보내기", en: "Send answer" },
+  "Send or clear your draft, and finish pending work to answer here.": { ko: "작성 중인 메시지를 보내거나 비우고, 진행 중인 작업을 마치면 답변할 수 있습니다.", en: "Send or clear your draft, and finish pending work to answer here." },
+  "Skip": { ko: "건너뛰기", en: "Skip" },
   "Suggested replies": { ko: "추천 답변", en: "Suggested replies" },
   "Could not send this reply. Try again.": { ko: "답변을 보내지 못했습니다. 다시 시도해 주세요.", en: "Could not send this reply. Try again." },
   "Filter by provider": { ko: "제공자별 필터", en: "Filter by provider" },

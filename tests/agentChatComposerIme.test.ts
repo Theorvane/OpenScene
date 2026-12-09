@@ -57,6 +57,16 @@ it('sends only current question choices through ordinary chat and guards drafts,
   const first = () => host.querySelector<HTMLButtonElement>('.agent-chat-replies button')!;
   await render();
   expect(first().disabled).toBe(false);
+  const card = host.querySelector('.agent-chat-question')!;
+  const composer = host.querySelector('.agent-chat-panel__form')!;
+  expect(card.parentElement).toBe(composer.parentElement);
+  expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const skip = [...card.querySelectorAll('button')].find(button => button.textContent === '건너뛰기' || button.textContent === 'Skip')!;
+  await act(async () => skip.click());
+  expect(host.querySelector('.agent-chat-question')).toBeNull();
+  expect(fixture.send).not.toHaveBeenCalled();
+  await act(async () => host.querySelector<HTMLButtonElement>('.agent-chat-question-reopen button')!.click());
+  expect(first().disabled).toBe(false);
   const guards = [
     () => { fixture.input = 'My unsent preference'; },
     () => { fixture.busy = true; },

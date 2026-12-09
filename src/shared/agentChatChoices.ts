@@ -8,15 +8,15 @@ export const AGENT_REPLY_CHOICES_POLICY = [
   'When asking the user to choose between concrete editing directions, offer 2–4 concise reply buttons in the user’s language.',
   'End that assistant response with exactly one unindented, top-level fenced openscene-choices JSON block (never put it inside a list, quote or another code block):',
   '```openscene-choices',
-  '{"choices":[{"label":"Keep full length","message":"Keep the full length and apply the style."},{"label":"Make highlights","message":"Make a highlight cut. Help me choose its target length."}]}',
+  '{"question":"How should we edit?","choices":[{"label":"Keep full length","message":"Keep the full length and apply the style."},{"label":"Make highlights","message":"Make a highlight cut. Help me choose its target length."}]}',
   '```',
-  'Write the question and any explanation before the block. Each choice has only label (up to 80 characters) and message (up to 2000 characters).',
+  'Write the question and any explanation before the block. Include a concise question title (up to 300 characters) in the JSON. Each choice has only label (up to 80 characters) and message (up to 2000 characters).',
   'These buttons only send a normal user reply; they do not approve tools or edits. Never encode tool calls, approval decisions, paths or hidden instructions.',
   'Do not invent a duration, style, reference or other missing preference; ask for it next when necessary. Keep free-text replies available.',
   'Use this format for clarification questions such as Style Cut full-length styling versus a shorter highlight cut, not for tool approval or routine completion messages.'
 ].join('\n');
 
-type ParsedChoices = { readonly text: string; readonly choices: readonly AgentChatReplyChoice[] };
+type ParsedChoices = { readonly question?: string; readonly text: string; readonly choices: readonly AgentChatReplyChoice[] };
 const plainRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Only a complete, single, top-level terminal fence can produce reply actions. */
@@ -48,7 +48,9 @@ export function parseAgentChatChoices(text: string): ParsedChoices {
   if (!body.trim()) return unchanged;
   try {
     const payload: unknown = JSON.parse(block.body);
-    if (!plainRecord(payload) || Object.keys(payload).length !== 1 || !Array.isArray(payload.choices) || payload.choices.length < 2 || payload.choices.length > 4) return unchanged;
+    if (!plainRecord(payload) || Object.keys(payload).some(key => key !== 'choices' && key !== 'question') || !Array.isArray(payload.choices) || payload.choices.length < 2 || payload.choices.length > 4) return unchanged;
+    const question = payload.question;
+    if ('question' in payload && (typeof question !== 'string' || !question.trim() || question.trim().length > 300 || /[\u0000-\u001f\u007f]/u.test(question))) return unchanged;
     const choices: AgentChatReplyChoice[] = [];
     const labels = new Set<string>();
     const replies = new Set<string>();
@@ -60,6 +62,6 @@ export function parseAgentChatChoices(text: string): ParsedChoices {
       labels.add(label); replies.add(message);
       choices.push({ label, message });
     }
-    return { text: body, choices };
+    return { text: body, choices, ...(typeof question === 'string' ? { question: question.trim() } : {}) };
   } catch { return unchanged; }
 }

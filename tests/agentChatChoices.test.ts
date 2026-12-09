@@ -46,3 +46,11 @@ describe('assistant reply choice contract', () => {
     }
   });
 });
+
+it('accepts an optional concise question title while rejecting invalid titles', () => {
+  expect(parseAgentChatChoices(response({ question: '어느 길이로 편집할까요?', choices }))).toEqual({ text: '어떤 방식으로 편집할까요?', question: '어느 길이로 편집할까요?', choices });
+  for (const question of ['', 'x'.repeat(301), 'bad\nheading', 42]) {
+    const text = response({ question, choices });
+    expect(parseAgentChatChoices(text)).toEqual({ text, choices: [] });
+  }
+});
