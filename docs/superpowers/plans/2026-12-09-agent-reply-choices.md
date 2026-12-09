@@ -15,7 +15,7 @@
 - [x] Write failing renderer tests for reply selection, duplicate/disabled/stale/draft guards and normal Markdown.
 - [x] Implement shared themed controls and existing-send wiring; preserve history and approval boundaries.
 - [x] Run focused tests, root typecheck/tests/build and verify light/dark wrapping/focus with an offline fixture. Do not call a live model or mutate user projects.
-- [ ] Review final delta, push issue branch and create PR with fresh validation and platform limits. Do not touch external/opencut or unrelated branches.
+- [x] Review final delta, push issue branch and create PR with fresh validation and platform limits. Do not touch external/opencut or unrelated branches.
 
 ## Verification
 
@@ -25,3 +25,4 @@
 - Real message/shared Button markup with production CSS in an isolated Electron window: six light/dark combinations at 320/420/900px fit without overflow and retain native focusability. Light/dark screenshots inspected. Hidden-window checks do not establish visible OS keyboard focus or assistive technology behavior; shared native Button focus styles are retained.
 - No live model/provider request, user-project edit or runtime installation was performed. Native Windows/Linux visual behavior and real model adherence to the response format remain unverified locally; CI is required for platform checks. Existing plain-text assistant questions are preserved and are not guessed into choices retroactively.
 - Independent standards and specification reviews both identified indented list examples being treated as top-level actions. A new regression failed before correction; the action contract now requires a column-zero opening fence. Ordinary indented/nested Markdown examples stay unchanged. No approval bypass was identified.
+- Both independent axes re-reviewed the correction and found no remaining actionable blocker. Choice labels and submitted reply text are model-authored; instructions cannot guarantee semantic alignment, and clicking is not treated as tool approval. PR: https://github.com/Theorvane/OpenScene/pull/672. Platform CI must be assessed separately from local checks.
