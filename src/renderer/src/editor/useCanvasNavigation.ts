@@ -1,0 +1,144 @@
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+
+const MIN_ZOOM = .2;
+const MAX_ZOOM = 1.8;
+const NATIVE_CONTROL = 'input, textarea, select, button, label, summary, a, audio, video, [role="button"], [role="menuitem"], [role="listbox"], [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], [role="slider"], [role="combobox"]';
+
+type Input = {
+  viewport: RefObject<HTMLDivElement | null>;
+  zoom: number;
+  setZoom: (zoom: number) => void;
+  active: boolean;
+  fit: () => void;
+};
+
+/** View-only navigation. It never updates node positions or media timing. */
+export function useCanvasNavigation(input: Input) {
+  const latest = useRef(input);
+  latest.current = input;
+  const zoomRef = useRef(input.zoom);
+  const pending = useRef<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    zoomRef.current = input.zoom;
+    if (pending.current && input.viewport.current) {
+      input.viewport.current.scrollLeft = pending.current.left;
+      input.viewport.current.scrollTop = pending.current.top;
+      pending.current = null;
+    }
+  }, [input.zoom, input.viewport]);
+
+  const zoomTo = (requested: number, anchor?: { x: number; y: number }) => {
+    const element = latest.current.viewport.current;
+    if (!element || !Number.isFinite(requested)) return;
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested));
+    const previous = zoomRef.current;
+    if (next === previous) return;
+    const point = anchor ?? { x: element.clientWidth / 2, y: element.clientHeight / 2 };
+    const scroll = pending.current ?? { left: element.scrollLeft, top: element.scrollTop };
+    pending.current = { left: Math.max(0, (scroll.left + point.x) * next / previous - point.x), top: Math.max(0, (scroll.top + point.y) * next / previous - point.y) };
+    zoomRef.current = next;
+    latest.current.setZoom(next);
+  };
+  const zoomToRef = useRef(zoomTo);
+  zoomToRef.current = zoomTo;
+
+  useEffect(() => {
+    const element = input.viewport.current;
+    if (!element || !input.active) return;
+    let space = false;
+    let pan: { id: number; x: number; y: number; left: number; top: number } | null = null;
+    const nativeControl = (target: EventTarget | null) => target instanceof Element && !!target.closest(NATIVE_CONTROL);
+    const stop = () => {
+      const id = pan?.id;
+      pan = null;
+      delete element.dataset.panning;
+      if (id !== undefined && element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
+    };
+    const reset = () => { space = false; delete element.dataset.panReady; stop(); };
+    const wheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || nativeControl(event.target) || !event.deltaY || pan) return;
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
+      zoomToRef.current(zoomRef.current * Math.exp(-Math.max(-100, Math.min(100, pixels)) * .002), { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    };
+    const panBy = (x: number, y: number) => {
+      const current = pending.current ?? { left: element.scrollLeft, top: element.scrollTop };
+      const next = { left: Math.max(0, current.left + x), top: Math.max(0, current.top + y) };
+      element.scrollLeft = next.left; element.scrollTop = next.top;
+      if (pending.current) pending.current = next;
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || nativeControl(event.target) || event.target !== element) return;
+      let handled = true;
+      switch (event.key.toLowerCase()) {
+        case ' ': space = true; element.dataset.panReady = 'true'; break;
+        case '+': case '=': zoomToRef.current(zoomRef.current * 1.2); break;
+        case '-': case '_': zoomToRef.current(zoomRef.current / 1.2); break;
+        case '0': zoomToRef.current(1); break;
+        case 'f': latest.current.fit(); break;
+        case 'arrowleft': panBy(event.shiftKey ? -240 : -60, 0); break;
+        case 'arrowright': panBy(event.shiftKey ? 240 : 60, 0); break;
+        case 'arrowup': panBy(0, event.shiftKey ? -240 : -60); break;
+        case 'arrowdown': panBy(0, event.shiftKey ? 240 : 60); break;
+        case 'escape': reset(); break;
+        default: handled = false;
+      }
+      if (handled) { event.preventDefault(); event.stopPropagation(); }
+    };
+    const keyup = (event: KeyboardEvent) => { if (event.key === ' ') { space = false; delete element.dataset.panReady; stop(); } };
+    const down = (event: PointerEvent) => {
+      if (event.defaultPrevented || nativeControl(event.target)) return;
+      if (event.button !== 1 && !(event.button === 0 && space)) {
+        if (event.button === 0) element.focus({ preventScroll: true });
+        return;
+      }
+      event.preventDefault(); event.stopPropagation();
+      element.focus({ preventScroll: true });
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
+      element.dataset.panning = 'true';
+      element.setPointerCapture(event.pointerId);
+    };
+    const move = (event: PointerEvent) => {
+      if (!pan || pan.id !== event.pointerId) return;
+      event.preventDefault();
+      element.scrollLeft = pan.left - event.clientX + pan.x;
+      element.scrollTop = pan.top - event.clientY + pan.y;
+    };
+    const end = (event: PointerEvent) => { if (event.pointerId === pan?.id) stop(); };
+    const focusout = (event: FocusEvent) => { if (!(event.relatedTarget instanceof Node) || !element.contains(event.relatedTarget)) reset(); };
+    const auxiliary = (event: MouseEvent) => { if (event.button === 1 && !nativeControl(event.target)) event.preventDefault(); };
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('keydown', keydown);
+    element.addEventListener('pointerdown', down, true);
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerup', end);
+    element.addEventListener('pointercancel', end);
+    element.addEventListener('lostpointercapture', end);
+    element.addEventListener('focusout', focusout);
+    element.addEventListener('auxclick', auxiliary);
+    window.addEventListener('keyup', keyup);
+    window.addEventListener('blur', reset);
+    return () => {
+      reset(); pending.current = null;
+      element.removeEventListener('wheel', wheel);
+      element.removeEventListener('keydown', keydown);
+      element.removeEventListener('pointerdown', down, true);
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerup', end);
+      element.removeEventListener('pointercancel', end);
+      element.removeEventListener('lostpointercapture', end);
+      element.removeEventListener('focusout', focusout);
+      element.removeEventListener('auxclick', auxiliary);
+      window.removeEventListener('keyup', keyup);
+      window.removeEventListener('blur', reset);
+    };
+  }, [input.active, input.viewport]);
+  const resetView = (zoom: number) => {
+    zoomTo(zoom, { x: 0, y: 0 });
+    const element = latest.current.viewport.current;
+    if (element) { element.scrollLeft = 0; element.scrollTop = 0; }
+    if (pending.current) pending.current = { left: 0, top: 0 };
+  };
+  return { zoomTo, resetView };
+}
