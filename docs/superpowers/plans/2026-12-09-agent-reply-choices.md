@@ -21,6 +21,7 @@
 
 - Initial red: new parser module missing and the actual renderer had no reply buttons. New UI tests failed before implementation.
 - Focused graph/panel/renderer/parser/theme suite: 105 tests passed before the history round-trip regression was added.
-- Final root typecheck and production build passed. Root suite: 1,659 passed, 12 existing skips (284 files passed, 4 skipped).
+- Final root typecheck and production build passed. Root suite after review correction: 1,660 passed, 12 existing skips (284 files passed, 4 skipped).
 - Real message/shared Button markup with production CSS in an isolated Electron window: six light/dark combinations at 320/420/900px fit without overflow and retain native focusability. Light/dark screenshots inspected. Hidden-window checks do not establish visible OS keyboard focus or assistive technology behavior; shared native Button focus styles are retained.
 - No live model/provider request, user-project edit or runtime installation was performed. Native Windows/Linux visual behavior and real model adherence to the response format remain unverified locally; CI is required for platform checks. Existing plain-text assistant questions are preserved and are not guessed into choices retroactively.
+- Independent standards and specification reviews both identified indented list examples being treated as top-level actions. A new regression failed before correction; the action contract now requires a column-zero opening fence. Ordinary indented/nested Markdown examples stay unchanged. No approval bypass was identified.

@@ -37,4 +37,12 @@ describe('assistant reply choice contract', () => {
       expect(parseAgentChatChoices(text)).toEqual({ text, choices: [] });
     }
   });
+
+  it('never turns indented Markdown list examples into send actions', () => {
+    const payload = JSON.stringify({ choices });
+    for (const indent of [' ', '  ', '   ']) {
+      const text = `- Example only:\n\n${indent}\`\`\`openscene-choices\n${indent}${payload}\n${indent}\`\`\``;
+      expect(parseAgentChatChoices(text)).toEqual({ text, choices: [] });
+    }
+  });
 });

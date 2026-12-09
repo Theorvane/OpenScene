@@ -6,7 +6,7 @@ export interface AgentChatReplyChoice {
 
 export const AGENT_REPLY_CHOICES_POLICY = [
   'When asking the user to choose between concrete editing directions, offer 2–4 concise reply buttons in the user’s language.',
-  'End that assistant response with exactly one fenced openscene-choices JSON block:',
+  'End that assistant response with exactly one unindented, top-level fenced openscene-choices JSON block (never put it inside a list, quote or another code block):',
   '```openscene-choices',
   '{"choices":[{"label":"Keep full length","message":"Keep the full length and apply the style."},{"label":"Make highlights","message":"Make a highlight cut. Help me choose its target length."}]}',
   '```',
@@ -32,7 +32,9 @@ export function parseAgentChatChoices(text: string): ParsedChoices {
       const marker = fence[1]!;
       const kind = fence[2]!.trim();
       if (open === null) {
-        open = { marker: marker[0]!, size: marker.length, kind, start: offset, body: offset + line.length + 1 };
+        // Markdown allows indented fences inside lists. They are examples,
+        // never UI actions; the assistant contract must start at column zero.
+        open = { marker: marker[0]!, size: marker.length, kind: line.startsWith(marker) ? kind : '', start: offset, body: offset + line.length + 1 };
       } else if (marker[0] === open.marker && marker.length >= open.size && kind === '') {
         if (open.kind === 'openscene-choices') blocks.push({ start: open.start, body: text.slice(open.body, offset), end: offset + line.length });
         open = null;
