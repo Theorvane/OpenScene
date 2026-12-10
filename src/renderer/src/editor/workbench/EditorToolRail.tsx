@@ -5,18 +5,19 @@ import { useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'r
 import {
   getNextEditorDockTabId,
   type EditorDockNavigationKey,
-  type EditorLeftDockTabId
+  type EditorResourceTabId
 } from '../dockTabs';
 
-export type EditorToolRailProps = {
+export type EditorToolRailProps<TTabId extends EditorResourceTabId = EditorResourceTabId> = {
   readonly iconOnly?: boolean;
-  readonly activeTabId: EditorLeftDockTabId;
-  readonly onActiveTabChange: (tabId: EditorLeftDockTabId) => void;
+  readonly activeTabId: TTabId;
+  readonly onActiveTabChange: (tabId: TTabId) => void;
   readonly includeProject?: boolean;
+  readonly includeProperties?: boolean;
 };
 
 type ToolTabSpec = {
-  readonly id: EditorLeftDockTabId;
+  readonly id: EditorResourceTabId;
   readonly label: string;
   readonly icon: ReactNode;
 };
@@ -70,24 +71,46 @@ const TOOL_TABS: readonly ToolTabSpec[] = [
     id: 'effects',
     label: 'Effects',
     icon: railIcon(<path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3z" />)
+  },
+  {
+    id: 'properties',
+    label: 'Properties',
+    icon: railIcon(
+      <>
+        <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="10" cy="12" r="2" />
+        <circle cx="18" cy="17" r="2" />
+      </>
+    )
   }
 ];
 
 const NAVIGATION_KEYS = new Set<string>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
-export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject = true, iconOnly = false }: EditorToolRailProps): ReactElement {
+export function EditorToolRail<TTabId extends EditorResourceTabId = EditorResourceTabId>({
+  activeTabId,
+  onActiveTabChange,
+  includeProject = true,
+  includeProperties = false,
+  iconOnly = false
+}: EditorToolRailProps<TTabId>): ReactElement {
   const { t } = useI18n();
-  const visibleTabs = includeProject ? TOOL_TABS : TOOL_TABS.filter(tab => tab.id !== 'project');
-  const buttonRefs = useRef<Partial<Record<EditorLeftDockTabId, HTMLButtonElement | null>>>({});
+  const visibleTabs = TOOL_TABS.filter((tab) => {
+    if (!includeProject && tab.id === 'project') return false;
+    if (!includeProperties && tab.id === 'properties') return false;
+    return true;
+  });
+  const buttonRefs = useRef<Partial<Record<EditorResourceTabId, HTMLButtonElement | null>>>({});
 
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tabId: EditorLeftDockTabId): void => {
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tabId: EditorResourceTabId): void => {
     if (!NAVIGATION_KEYS.has(event.key)) return;
     event.preventDefault();
     const nextTabId = getNextEditorDockTabId({
       currentTabId: tabId,
       key: event.key as EditorDockNavigationKey,
       tabs: visibleTabs
-    }) as EditorLeftDockTabId;
+    }) as TTabId;
     if (nextTabId !== activeTabId) {
       onActiveTabChange(nextTabId);
     }
@@ -112,7 +135,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
             aria-controls="editor-tool-panel"
             tabIndex={isActive ? 0 : -1}
             className={`editor-tool-tab${isActive ? ' editor-tool-tab--active' : ''}`}
-            onClick={() => onActiveTabChange(tab.id)}
+            onClick={() => onActiveTabChange(tab.id as TTabId)}
             onKeyDown={(event) => onKeyDown(event, tab.id)}
           >
             {tab.icon}
@@ -129,7 +152,7 @@ export function EditorToolRail({ activeTabId, onActiveTabChange, includeProject 
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {visibleTabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => onActiveTabChange(tab.id)}>
+          {visibleTabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => onActiveTabChange(tab.id as TTabId)}>
             {tab.icon}<span>{t(tab.label)}</span>{tab.id === activeTabId && <span aria-hidden="true">?</span>}
           </DropdownMenuItem>)}
         </DropdownMenuContent>
