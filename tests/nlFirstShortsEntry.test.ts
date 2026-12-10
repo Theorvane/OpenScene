@@ -768,7 +768,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await clickButton('Render motion title', dialog);
     expect(comfyStart).toHaveBeenCalledWith({
       projectId: 'projectA', shotName: 'Opening credits', prompt: '', narration: '',
-      hyperframesTitle: { title: 'Opening credits', subtitle: '', durationSeconds: 4, format: 'landscape', theme: 'indigo' }
+      hyperframesTitle: { title: 'Opening credits', subtitle: '', durationSeconds: 4, format: 'landscape', theme: 'amber', design: 'editorial', accentColor: '#f4bb73', motion: 'subtle' }
     });
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });

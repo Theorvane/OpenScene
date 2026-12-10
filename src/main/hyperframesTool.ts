@@ -1,10 +1,12 @@
+import { hyperframesTitleSchema } from '../shared/motionTitleSchema';
+import { motionTitleComposition, type WebsiteTitle } from '../compositions/motionTitleComposition';
 import { spawnProcessTree } from './windowsProcessTree';
 import { writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
-import { HYPERFRAMES_FORMATS, HYPERFRAMES_THEMES, type HyperframesTitle } from '../shared/comfyShot';
+import { type HyperframesTitle } from '../shared/comfyShot';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ComfyShotService } from './comfyShotService';
 import type { ProjectStore } from './projectStore';
@@ -15,56 +17,9 @@ import { localProcesses } from './localProcesses';
 import { toolProgressReporter } from './agentToolProgress';
 
 const HYPERFRAMES_PACKAGE = 'hyperframes@0.10.10';
-export const hyperframesTitleSchema = z.strictObject({
-  title: z.string().trim().min(1).max(100),
-  subtitle: z.string().trim().max(140).optional(),
-  durationSeconds: z.number().int().min(2).max(15).default(4),
-  format: z.enum(HYPERFRAMES_FORMATS).default('landscape'),
-  theme: z.enum(HYPERFRAMES_THEMES).default('indigo')
-});
+export { hyperframesTitleSchema } from '../shared/motionTitleSchema';
+export { motionTitleComposition } from '../compositions/motionTitleComposition';
 const inputSchema = hyperframesTitleSchema.extend({ projectId: z.string().min(1).max(128) });
-
-const frames = { landscape: [1920, 1080], portrait: [1080, 1920], square: [1080, 1080] } as const;
-const palettes = { indigo: ['#15132d', '#a89aff'], amber: ['#271811', '#ffc16e'], mono: ['#16191e', '#e5eaf0'] } as const;
-const escapeText = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
-type WebsiteTitle = { readonly hostname: string; readonly coverFile?: 'cover.jpg' | 'cover.png' | 'cover.webp' };
-export function motionTitleComposition<T extends HyperframesTitle>(input: T, website?: WebsiteTitle): string {
-  const [width, height] = frames[input.format];
-  const [background, accent] = palettes[input.theme];
-  const duration = input.durationSeconds;
-  const cover = website?.coverFile ? `<img class="cover" src="${website.coverFile}" alt="">` : '';
-  const domain = website ? `<small>${escapeText(website.hostname)}</small>` : '';
-  return `<!doctype html>
-<html><head><meta charset="utf-8"><title>OpenScene Motion Title</title>
-<style>
-body{margin:0} #stage{width:${width}px;height:${height}px;overflow:hidden;box-sizing:border-box;display:grid;align-content:center;padding:10%;font-family:system-ui,sans-serif;color:#fff;background:radial-gradient(ellipse at 100% 0%,${background},#090a0e 75%)}
-#copy{width:100%;overflow-wrap:anywhere} #stage[data-cover]{padding:6% 9%}
-.cover{width:100%;height:${input.format === 'landscape' ? 360 : input.format === 'square' ? 370 : 670}px;object-fit:contain;object-position:left center;display:block;margin:0 0 4%}
-small{display:block;color:${accent};font-size:${input.format === 'portrait' ? 32 : 36}px;margin:3% 0 0}
-#stage[data-cover] h1{font-size:${input.format === 'landscape' ? 82 : 68}px} .accent{display:block;width:12%;height:7px;background:${accent};margin-bottom:4%}
-h1{margin:0;font-size:${input.format === 'landscape' ? 114 : 80}px;letter-spacing:-.045em;line-height:1.07}
-p{margin:3% 0 0;color:${accent};font-size:${input.format === 'landscape' ? 46 : 38}px;line-height:1.25}
-</style></head><body>
-<main id="stage"${cover ? ' data-cover' : ''} data-composition-id="openscene-title" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}">
-  <div id="copy" class="clip" data-start="0" data-duration="${duration}" data-track-index="0">${cover}<i class="accent"></i><h1>${escapeText(input.title)}</h1>${input.subtitle ? `<p>${escapeText(input.subtitle)}</p>` : ''}${domain}</div>
-</main>
-<script>
-const copy = document.querySelector('#copy');
-const applyFrame = (seconds) => {
-  const progress = Math.max(0, Math.min(1, seconds / 0.65));
-  const ease = 1 - Math.pow(1 - progress, 3);
-  copy.style.opacity = String(ease);
-  copy.style.translate = '0 ' + ((1 - ease) * 46) + 'px';
-};
-const timeline = { duration: () => ${duration}, totalDuration: () => ${duration}, pause: () => timeline,
-  seek: (seconds) => { applyFrame(seconds); return timeline; },
-  time: (seconds) => { applyFrame(seconds); return timeline; },
-  totalTime: (seconds) => { applyFrame(seconds); return timeline; } };
-window.__timelines = { 'openscene-title': timeline };
-applyFrame(0);
-</script></body></html>`;
-}
 
 export async function renderHyperframesTitle(
   directory: string, input: HyperframesTitle, ffmpegPath: string, signal: AbortSignal, onProgress: (percent: number) => void,
@@ -172,7 +127,7 @@ export function createHyperframesTool(
     }
   }, {
     name: 'renderHyperframesTitle',
-    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the requested saved edit in the current project family. Inspect getProjectEditTree/getProjectTimeline to resolve an explicit target; no tab switch is needed for verified related versions. First use may download the pinned CLI and its browser runtime. Requires approval. Use plain title and subtitle text only.',
+    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the requested saved edit in the current project family. Inspect getProjectEditTree/getProjectTimeline to resolve an explicit target; no tab switch is needed for verified related versions. First use may download the pinned CLI and its browser runtime. Requires approval. Supports editorial/minimal/classic designs, independent chapterNumber (1-999), hex accentColor and subtle/none motion. Use plain title/subtitle text, not HTML or CSS; keep subtitle separate from chapter number. New designs use a clean near-black background and white type. Rendering alone does not replace existing timeline cards.',
     schema: inputSchema
   });
 }
