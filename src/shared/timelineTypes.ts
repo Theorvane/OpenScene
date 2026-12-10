@@ -31,7 +31,9 @@ export const CLIP_EFFECT_RANGES = {
   saturation: { min: 0, max: 2 },
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
-  volumeDb: { min: -40, max: 0 }
+  volumeDb: { min: -40, max: 0 },
+  fadeInMs: { min: 0, max: 30000 },
+  fadeOutMs: { min: 0, max: 30000 }
 } as const;
 
 export const AUDIO_TRACK_MIX_RANGES = {
@@ -58,6 +60,9 @@ export type ClipEffects = {
    * questions rather than the same subtraction.
    */
   readonly speed?: number;
+  /** Played timeline milliseconds; absent/zero is neutral. */
+  readonly fadeInMs?: number;
+  readonly fadeOutMs?: number;
   /**
    * Colour, as three numbers that mean what every grading control means.
    *

@@ -43,3 +43,7 @@ it('keeps the clip bounds explicit when the video renderer isolates the timed el
   expect(html).toContain('#copy{width:1593.6px;height:896.4px;');
   expect(html).not.toContain('#copy{height:100%');
 });
+it('fades chapter copy independently from entrance movement without changing its duration',()=>{
+  const html=motionTitleComposition({title:'Fade test',chapterNumber:1,motion:'none',fadeInMs:500,fadeOutMs:500,durationSeconds:2,format:'landscape',theme:'amber'});
+  const {timeline,copy}=compositionState(html);expect(copy.style.opacity).toBe('0');timeline.seek(.25);expect(Number(copy.style.opacity)).toBe(.5);timeline.seek(1);expect(copy.style.opacity).toBe('1');timeline.seek(1.75);expect(Number(copy.style.opacity)).toBe(.5);timeline.seek(2);expect(copy.style.opacity).toBe('0');expect(timeline.duration()).toBe(2);
+});

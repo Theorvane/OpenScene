@@ -1,3 +1,4 @@
+import { clipFadeFactor } from '../../../shared/clipFades';
 import { clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
 import { dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
@@ -106,7 +107,8 @@ export function evaluateClipEffects(clip: PersistedTimelineClip, playheadMs: num
   for (const property of CLIP_EFFECT_PROPERTIES) {
     effects = effectsWithProperty(effects, property, keyframedPropertyValue(clip, property, playheadMs));
   }
-  return effects;
+  const fade = clipFadeFactor(clip, playheadMs);
+  return fade === 1 ? effects : { ...effects, opacity: effects.opacity * fade, volume: effects.volume * fade };
 }
 
 function activeClipFromTrack(track: TimelineTrack, playheadMs: number): PersistedTimelineClip | null {

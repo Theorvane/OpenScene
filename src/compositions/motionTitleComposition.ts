@@ -1,3 +1,4 @@
+import { fadeDurations } from '../shared/clipFades';
 import type { HyperframesTitle } from '../shared/comfyShot';
 const frames = { landscape: [1920, 1080], portrait: [1080, 1920], square: [1080, 1080] } as const;
 const palettes = { indigo: ['#15132d', '#a89aff'], amber: ['#271811', '#ffc16e'], mono: ['#16191e', '#e5eaf0'] } as const;
@@ -62,10 +63,11 @@ p{font-size:${subtitleSize}px;line-height:1.4;letter-spacing:-.015em;color:#aaae
 `,markup:`<main id="stage" data-design="${minimal?'minimal':'editorial'}" data-composition-id="openscene-title" data-start="0" data-duration="${input.durationSeconds}" data-width="${width}" data-height="${height}"><div id="copy" class="clip" data-start="0" data-duration="${input.durationSeconds}" data-track-index="0">${meta}<div class="title-body"><h1>${escapeText(input.title)}</h1>${input.subtitle?`<p>${escapeText(input.subtitle)}</p>`:''}</div><div class="chapter-footer" aria-hidden="true"><span class="chapter-rule"></span></div></div></main>`};
 }
 function timelineScript(input:HyperframesTitle):string{
+  const fades=fadeDurations(input.durationSeconds*1000,input);
   const classic=input.design==='classic';const entry=classic?.65:.18;const distance=classic?46:12;
   return `<script>
 const copy=document.querySelector('#copy');
-const applyFrame=(seconds)=>{const progress=Math.max(0,Math.min(1,seconds/${entry}));const ease=1-Math.pow(1-progress,3);copy.style.opacity=String(${input.motion==='none'?'1':classic?'ease':'.82+.18*ease'});copy.style.translate='0 '+(${input.motion==='none'?'0':`(1-ease)*${distance}`})+'px';};
+const applyFrame=(seconds)=>{const progress=Math.max(0,Math.min(1,seconds/${entry}));const ease=1-Math.pow(1-progress,3);const fade=Math.max(0,Math.min(1,${fades.fadeInMs?`seconds*1000/${fades.fadeInMs}`:'1'},${fades.fadeOutMs?`(${input.durationSeconds}-seconds)*1000/${fades.fadeOutMs}`:'1'}));copy.style.opacity=String(fade*(${input.motion==='none'?'1':classic?'ease':'.82+.18*ease'}));copy.style.translate='0 '+(${input.motion==='none'?'0':`(1-ease)*${distance}`})+'px';};
 const timeline={duration:()=>${input.durationSeconds},totalDuration:()=>${input.durationSeconds},pause:()=>timeline,seek:seconds=>{applyFrame(seconds);return timeline;},time:seconds=>{applyFrame(seconds);return timeline;},totalTime:seconds=>{applyFrame(seconds);return timeline;}};
 window.__timelines={'openscene-title':timeline};applyFrame(0);
 </script>`;

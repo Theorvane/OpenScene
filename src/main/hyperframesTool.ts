@@ -127,7 +127,7 @@ export function createHyperframesTool(
     }
   }, {
     name: 'renderHyperframesTitle',
-    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the requested saved edit in the current project family. Inspect getProjectEditTree/getProjectTimeline to resolve an explicit target; no tab switch is needed for verified related versions. First use may download the pinned CLI and its browser runtime. Requires approval. Supports editorial/minimal/classic designs, independent chapterNumber (1-999), hex accentColor and subtle/none motion. Use plain title/subtitle text, not HTML or CSS; keep subtitle separate from chapter number. New designs use a clean near-black background and white type. Rendering alone does not replace existing timeline cards.',
+    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the requested saved edit in the current project family. Inspect getProjectEditTree/getProjectTimeline to resolve an explicit target; no tab switch is needed for verified related versions. First use may download the pinned CLI and its browser runtime. Requires approval. Supports editorial/minimal/classic designs, independent chapterNumber (1-999), hex accentColor, subtle/none movement and independent fadeInMs/fadeOutMs (0-30000; proportionally fit to duration). Use plain title/subtitle text, not HTML or CSS; keep subtitle separate from chapter number. New designs use a clean near-black background and white type. Rendering alone does not replace existing timeline cards.',
     schema: inputSchema
   });
 }
