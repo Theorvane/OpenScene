@@ -1,3 +1,4 @@
+import { readUsageCommand } from './usageProcess';
 import { readCodexCliAccountKey, readCachedClaudeSubscriptionUsage, usageAccountKey } from './localSubscriptionUsage';
 import { spawnProcessTree } from './windowsProcessTree';
 import { execFile } from 'node:child_process';
@@ -99,7 +100,7 @@ export async function readCodexSubscriptionUsage():Promise<{windows:readonly Pro
 async function readClaudeUsage() {
   const usage = await readCachedClaudeSubscriptionUsage();
   if (usage !== null) return usage;
-  try { await run(localChatExecutable('claude-code'), ['--version'], {cwd:tmpdir(),timeout:2000,maxBuffer:16*1024,windowsHide:true}); return {windows:[]}; }
+  try { await readUsageCommand(localChatExecutable('claude-code'), ['--version'], 2000, 16*1024); return {windows:[]}; }
   catch { return null; }
 }
 

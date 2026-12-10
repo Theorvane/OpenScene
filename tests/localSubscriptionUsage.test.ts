@@ -45,3 +45,11 @@ it('reads only a bounded synthetic Codex auth file and rejects API-key mode iden
     await writeFile(join(directory,'huge.json'),'x'.repeat(300000));await expect(readUsageJson(join(directory,'huge.json'))).rejects.toThrow();
   }finally{vi.unstubAllEnvs();await rm(directory,{recursive:true,force:true});}
 });
+it('never caches account B quota under the account A credential captured before a switch',async()=>{
+  const {createClaudeUsageReader}=await import('../src/main/localSubscriptionUsage');
+  const a={accessToken:'token-a',accountId:'A'},b={accessToken:'token-b',accountId:'B'};let current=a,calls=0;
+  const read=async()=>{if(++calls===2)current=b;return current;};
+  const fetcher=vi.fn(async(_url:string|URL|Request,options?:RequestInit)=>new Response(JSON.stringify({five_hour:{utilization:(options?.headers as Record<string,string>).Authorization==='Bearer token-a'?10:73}})));
+  const reader=createClaudeUsageReader(read,fetcher);await reader();current=a;const again=await reader();
+  expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({Authorization:'Bearer token-a'});expect(again?.windows).not.toContainEqual(expect.objectContaining({usedPercent:73}));
+});

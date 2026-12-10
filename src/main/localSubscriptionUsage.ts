@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { readUsageCommand } from './usageProcess';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import type { ProviderQuotaWindow } from '../shared/providerUsage';
-const run=promisify(execFile);
 const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 export const usageAccountKey=(provider:string,id:string):string=>createHash('sha256').update(`${provider}:${id}`).digest('hex');
 /** Bounded reads only; never write, refresh or return local credentials over IPC. */
@@ -31,7 +29,7 @@ export async function readClaudeUsageCredential(options:CredentialReadOptions={}
   const directory=options.directory||process.env.CLAUDE_CONFIG_DIR||join(homedir(),'.claude');
   if((options.platform??process.platform)==='darwin'){
     try{const service='Claude Code-credentials'+((options.customDirectory??!!process.env.CLAUDE_CONFIG_DIR)?`-${createHash('sha256').update(directory).digest('hex').slice(0,8)}`:'');
-      const stdout=options.keychain?await options.keychain(service):(await run('/usr/bin/security',['find-generic-password','-s',service,'-w'],{timeout:5000,maxBuffer:256*1024,windowsHide:true})).stdout;
+      const stdout=options.keychain?await options.keychain(service):await readUsageCommand('/usr/bin/security',['find-generic-password','-s',service,'-w'],5000,256*1024);
       const parsed=parseClaudeUsageCredential(JSON.parse(stdout));if(parsed)return parsed;
     }catch{/* Locked/missing Keychain is unavailable; try the CLI's credential file. */}
   }
@@ -66,14 +64,18 @@ export async function readClaudeSubscriptionUsage(read:()=>Promise<ClaudeUsageCr
   }catch{return {windows:[]};}
 }
 
-let claudeCache: {identity:string;expires:number;value:ClaudeSubscriptionUsage|null}|undefined;
-let claudePending:Promise<ClaudeSubscriptionUsage|null>|undefined;
-export function readCachedClaudeSubscriptionUsage():Promise<ClaudeSubscriptionUsage|null>{
-  claudePending??=(async()=>{
-    const credential=await readClaudeUsageCredential();
-    const identity=credential?usageAccountKey('claude-cache',JSON.stringify(credential)):'';
-    if((credential?.expiresAt===undefined||credential.expiresAt>Date.now())&&claudeCache?.identity===identity&&claudeCache.expires>Date.now())return claudeCache.value;
-    const result=await readClaudeSubscriptionUsage(async()=>readClaudeUsageCredential());
-    claudeCache={identity,expires:Date.now()+60000,value:result};return result;
-  })().finally(()=>{claudePending=undefined;});return claudePending;
+export function createClaudeUsageReader(read:()=>Promise<ClaudeUsageCredential|null>=readClaudeUsageCredential,fetcher:typeof fetch=fetch){
+  let cache:{identity:string;expires:number;value:ClaudeSubscriptionUsage|null}|undefined;
+  let pending:Promise<ClaudeSubscriptionUsage|null>|undefined;
+  return ():Promise<ClaudeSubscriptionUsage|null>=>{
+    pending??=(async()=>{
+      const credential=await read();
+      const identity=credential?usageAccountKey('claude-cache',JSON.stringify(credential)):'';
+      if((credential?.expiresAt===undefined||credential.expiresAt>Date.now())&&cache?.identity===identity&&cache.expires>Date.now())return cache.value;
+      let initial=true;
+      const result=await readClaudeSubscriptionUsage(async()=>{if(initial){initial=false;return credential;}return read();},fetcher);
+      cache={identity,expires:Date.now()+60000,value:result};return result;
+    })().finally(()=>{pending=undefined;});return pending;
+  };
 }
+export const readCachedClaudeSubscriptionUsage=createClaudeUsageReader();
