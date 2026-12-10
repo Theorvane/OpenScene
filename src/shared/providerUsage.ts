@@ -8,6 +8,7 @@ export type ProviderQuotaWindow = {
   readonly resetsAt?: number;
 };
 export type CodexQuota = {
+  readonly accountKey?: string;
   readonly state: 'available' | 'unavailable';
   readonly windows: readonly ProviderQuotaWindow[];
 };
@@ -17,6 +18,7 @@ export type ProviderRecentRequest = {
 };
 export type ProviderUsageSnapshot = {
   readonly codex: CodexQuota | null;
+  readonly cliAccountKeys?: Partial<Record<LocalChatRuntime, string>>;
   readonly cliQuotas?: Partial<Record<LocalChatRuntime, readonly ProviderQuotaWindow[]>>;
   /** Latest completed request observed by this app process, keyed by connection. */
   readonly recentRequests: Readonly<Record<string, ProviderRecentRequest>>;
