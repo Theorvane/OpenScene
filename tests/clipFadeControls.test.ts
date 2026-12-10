@@ -9,6 +9,8 @@ it('commits seconds as milliseconds, exposes fitted durations and resets both ed
   try{
     await act(async()=>root.render(createElement(ClipFadeControls,{effects:{fadeInMs:500,fadeOutMs:500},durationMs:500,onChange:change,resetKey:'clip',disabled:false})));
     expect(host.textContent).toContain('0.250');
+    expect(host.querySelectorAll('.clip-fade-field__label')).toHaveLength(2);
+    expect(host.querySelector('.clip-fade-field__label')?.textContent).toBe('Fade in (s)');
     const field=host.querySelector<HTMLInputElement>('input[aria-label="Fade in (s)"]')!;
     await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'0.75');field.dispatchEvent(new Event('input',{bubbles:true}));});
     await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
