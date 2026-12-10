@@ -45,3 +45,14 @@ it('advertises fades to the agent and validates the complete edit batch before r
   const accepted=applyEditorOperations(timeline,[{action:'clip.effects',clipId:'clip',effects:{fadeInMs:750,fadeOutMs:250}}]);expect(accepted.success).toBe(true);
   const refused=applyEditorOperations(timeline,[{action:'clip.effects',clipId:'clip',effects:{fadeInMs:750}},{action:'clip.effects',clipId:'clip',effects:{fadeOutMs:-1}}]);expect(refused.success).toBe(false);expect(JSON.stringify(timeline)).toBe(original);
 });
+it('multiplies an existing keyframe curve by the fade envelope in preview',()=>{
+  const keys=[{timelineTimeMs:1000,property:'opacity' as const,value:0,interpolation:'linear' as const},{timelineTimeMs:5000,property:'opacity' as const,value:.8,interpolation:'linear' as const}];
+  const effects=evaluateClipEffects({...clip,keyframes:keys},1250);expect(effects.opacity).toBeCloseTo(.025);
+  expect(keys[0]?.value).toBe(0);expect(keys[1]?.value).toBe(.8);
+});
+it('preserves and composes adjacent transition opacity with clip fade opacity',async()=>{
+  const {buildProgramMonitorPreview}=await import('../src/renderer/src/editor/programMonitorPreview');
+  const first={...clip,effects:{...clip.effects,opacity:.6}};const second={...clip,id:'second',timelineStartMs:5000,sourceStartMs:0,sourceEndMs:2000,effects:DEFAULT_CLIP_EFFECTS};
+  const base=createInitialTimeline();const timeline={...base,tracks:base.tracks.map((track,index)=>index?track:{...track,clips:[first,second]}),transitions:[{fromClipId:'clip',toClipId:'second',type:'fade' as const,durationMs:500}]};
+  const preview=buildProgramMonitorPreview({timeline,assets:[],playheadMs:4875});expect(preview.primaryVisualLayer?.effects.opacity).toBeCloseTo(.6*.125*.5);expect(timeline.transitions).toHaveLength(1);
+});

@@ -33,8 +33,8 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     // carrying the key. Present but outside the range is refused, not clamped:
     // a rate this cannot render is a rate it must not claim to have.
     (effects.speed === undefined || isBounded(effects.speed, CLIP_EFFECT_RANGES.speed.min, CLIP_EFFECT_RANGES.speed.max)) &&
-    (effects.fadeInMs === undefined || isBounded(effects.fadeInMs, 0, 30000)) &&
-    (effects.fadeOutMs === undefined || isBounded(effects.fadeOutMs, 0, 30000)) &&
+    (effects.fadeInMs === undefined || isBounded(effects.fadeInMs, CLIP_EFFECT_RANGES.fadeInMs.min, CLIP_EFFECT_RANGES.fadeInMs.max)) &&
+    (effects.fadeOutMs === undefined || isBounded(effects.fadeOutMs, CLIP_EFFECT_RANGES.fadeOutMs.min, CLIP_EFFECT_RANGES.fadeOutMs.max)) &&
     // Absent is neutral, the same bargain speed strikes.
     (effects.brightness === undefined ||
       isBounded(effects.brightness, CLIP_EFFECT_RANGES.brightness.min, CLIP_EFFECT_RANGES.brightness.max)) &&

@@ -1,3 +1,4 @@
+import { CLIP_FADE_MAX_MS } from '../shared/timelineTypes';
 import { projectEditInput } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
@@ -507,8 +508,8 @@ export class OpenVideoMcpServer {
         positionY: z.number().finite().min(CLIP_EFFECT_RANGES.positionY.min).max(CLIP_EFFECT_RANGES.positionY.max).optional(),
         rotation: z.number().finite().min(CLIP_EFFECT_RANGES.rotation.min).max(CLIP_EFFECT_RANGES.rotation.max).optional(),
         volume: z.number().finite().min(CLIP_EFFECT_RANGES.volume.min).max(CLIP_EFFECT_RANGES.volume.max).optional(),
-        fadeInMs: z.number().int().min(0).max(30000).optional().describe('Fade-in in played timeline milliseconds; zero disables, scales with fade-out to fit short clips.'),
-        fadeOutMs: z.number().int().min(0).max(30000).optional().describe('Fade-out in played timeline milliseconds; zero disables.'),
+        fadeInMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Fade-in in played timeline milliseconds; zero disables, scales with fade-out to fit short clips.'),
+        fadeOutMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Fade-out in played timeline milliseconds; zero disables.'),
         speed: z.number().finite().min(CLIP_EFFECT_RANGES.speed.min).max(CLIP_EFFECT_RANGES.speed.max).optional()
           .describe('Playback rate. 2 is twice as fast and half as long on the timeline, so it can be refused for running into the next clip.'),
         brightness: z.number().finite().min(CLIP_EFFECT_RANGES.brightness.min).max(CLIP_EFFECT_RANGES.brightness.max).optional()

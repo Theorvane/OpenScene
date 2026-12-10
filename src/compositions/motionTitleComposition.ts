@@ -26,7 +26,7 @@ p{margin:3% 0 0;color:${accent};font-size:${input.format === 'landscape' ? 46 : 
 <main id="stage"${cover ? ' data-cover' : ''} data-composition-id="openscene-title" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}">
   <div id="copy" class="clip" data-start="0" data-duration="${duration}" data-track-index="0">${cover}${input.chapterNumber === undefined ? '' : `<small class="chapter-number">CHAPTER ${input.chapterNumber}</small>`}<i class="accent"></i><h1>${escapeText(input.title)}</h1>${input.subtitle ? `<p>${escapeText(input.subtitle)}</p>` : ''}${domain}</div>
 </main>
-${timelineScript({...input, design:'classic'})}</body></html>`;
+${timelineScript({...input, design:'classic'}, website!==undefined && input.fadeInMs===undefined && input.fadeOutMs===undefined)}</body></html>`;
 }
 
 export const MOTION_TITLE_FRAMES=frames;
@@ -62,12 +62,12 @@ p{font-size:${subtitleSize}px;line-height:1.4;letter-spacing:-.015em;color:#aaae
 #stage[data-design="minimal"] #copy{text-align:center}#stage[data-design="minimal"] .chapter-meta{justify-content:center}#stage[data-design="minimal"] .title-body{align-items:center}#stage[data-design="minimal"] h1{letter-spacing:-.045em}#stage[data-design="minimal"] .chapter-footer{justify-content:center}#stage[data-design="minimal"] .chapter-rule{width:64px;background:var(--accent)}#stage[data-design="minimal"] .chapter-rule:before{display:none}
 `,markup:`<main id="stage" data-design="${minimal?'minimal':'editorial'}" data-composition-id="openscene-title" data-start="0" data-duration="${input.durationSeconds}" data-width="${width}" data-height="${height}"><div id="copy" class="clip" data-start="0" data-duration="${input.durationSeconds}" data-track-index="0">${meta}<div class="title-body"><h1>${escapeText(input.title)}</h1>${input.subtitle?`<p>${escapeText(input.subtitle)}</p>`:''}</div><div class="chapter-footer" aria-hidden="true"><span class="chapter-rule"></span></div></div></main>`};
 }
-function timelineScript(input:HyperframesTitle):string{
+function timelineScript(input:HyperframesTitle,legacyOpacity=false):string{
   const fades=fadeDurations(input.durationSeconds*1000,input);
   const classic=input.design==='classic';const entry=classic?.65:.18;const distance=classic?46:12;
   return `<script>
 const copy=document.querySelector('#copy');
-const applyFrame=(seconds)=>{const progress=Math.max(0,Math.min(1,seconds/${entry}));const ease=1-Math.pow(1-progress,3);const fade=Math.max(0,Math.min(1,${fades.fadeInMs?`seconds*1000/${fades.fadeInMs}`:'1'},${fades.fadeOutMs?`(${input.durationSeconds}-seconds)*1000/${fades.fadeOutMs}`:'1'}));copy.style.opacity=String(fade*(${input.motion==='none'?'1':classic?'ease':'.82+.18*ease'}));copy.style.translate='0 '+(${input.motion==='none'?'0':`(1-ease)*${distance}`})+'px';};
+const applyFrame=(seconds)=>{const progress=Math.max(0,Math.min(1,seconds/${entry}));const ease=1-Math.pow(1-progress,3);const fade=Math.max(0,Math.min(1,${fades.fadeInMs?`seconds*1000/${fades.fadeInMs}`:'1'},${fades.fadeOutMs?`(${input.durationSeconds}-seconds)*1000/${fades.fadeOutMs}`:'1'}));copy.style.opacity=String(fade*(${legacyOpacity&&input.motion!=='none'?'ease':'1'}));copy.style.translate='0 '+(${input.motion==='none'?'0':`(1-ease)*${distance}`})+'px';};
 const timeline={duration:()=>${input.durationSeconds},totalDuration:()=>${input.durationSeconds},pause:()=>timeline,seek:seconds=>{applyFrame(seconds);return timeline;},time:seconds=>{applyFrame(seconds);return timeline;},totalTime:seconds=>{applyFrame(seconds);return timeline;}};
 window.__timelines={'openscene-title':timeline};applyFrame(0);
 </script>`;
