@@ -1,5 +1,17 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Card design":{"ko": "카드 디자인", "en": "Card design"},
+  "Editorial":{"ko": "에디토리얼", "en": "Editorial"},
+  "Minimal centered":{"ko": "미니멀 중앙 정렬", "en": "Minimal centered"},
+  "Classic":{"ko": "기존 스타일", "en": "Classic"},
+  "Chapter number":{"ko": "챕터 번호", "en": "Chapter number"},
+  "Accent color":{"ko": "포인트 색상", "en": "Accent color"},
+  "Motion":{"ko": "모션", "en": "Motion"},
+  "Subtle entrance":{"ko": "짧고 부드러운 등장", "en": "Subtle entrance"},
+  "No animation":{"ko": "애니메이션 없음", "en": "No animation"},
+  "Card preview":{"ko": "카드 미리보기", "en": "Card preview"},
+  "Your chapter title":{"ko": "챕터 제목", "en": "Your chapter title"},
+  "Static preview. New cards stay readable throughout the short transition; rendering requires approval.":{"ko": "정지 화면 미리보기입니다. 짧은 전환에서도 제목을 읽을 수 있도록 표시하며, 렌더링에는 승인이 필요합니다.", "en": "Static preview. New cards stay readable throughout the short transition; rendering requires approval."},
   "Claude subscription usage unavailable. Check Claude Code login and subscription access.": {ko:"Claude 구독 사용량을 확인할 수 없습니다. Claude Code 로그인과 구독 권한을 확인해 주세요.",en:"Claude subscription usage unavailable. Check Claude Code login and subscription access."},
   "Source script and voice": { ko: "원본 대본과 목소리", en: "Source script and voice" },
   "Voice generation APIs": {"ko": "음성 생성 API", "en": "Voice generation APIs"},

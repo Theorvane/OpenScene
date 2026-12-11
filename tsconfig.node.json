@@ -55,7 +55,7 @@
     "src/renderer/src/modelVisibilityPreferences.ts",
     "src/renderer/src/reasoningEffortPreferences.ts",
     "src/renderer/src/theme.ts",
-    "src/shared/**/*.ts",
+    "src/shared/**/*.ts", "src/compositions/**/*.ts",
     "mobile/src/lib/analytics.ts",
     "mobile/src/lib/timelineHandles.ts",
     "mobile/src/lib/chatMarkdown.ts",

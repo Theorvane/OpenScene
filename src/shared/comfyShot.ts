@@ -10,9 +10,15 @@ export const COMFY_SHOT_CHANNELS = {
 } as const;
 
 export const HYPERFRAMES_FORMATS = ['landscape', 'portrait', 'square'] as const;
+export const HYPERFRAMES_DESIGNS = ['editorial', 'minimal', 'classic'] as const;
+export const HYPERFRAMES_MOTIONS = ['subtle', 'none'] as const;
 export const HYPERFRAMES_THEMES = ['indigo', 'amber', 'mono'] as const;
 export type HyperframesTitle = {
   readonly title: string;
+  readonly design?: (typeof HYPERFRAMES_DESIGNS)[number] | undefined;
+  readonly chapterNumber?: number | undefined;
+  readonly accentColor?: string | undefined;
+  readonly motion?: (typeof HYPERFRAMES_MOTIONS)[number] | undefined;
   readonly subtitle?: string | undefined;
   readonly durationSeconds: number;
   readonly format: (typeof HYPERFRAMES_FORMATS)[number];
