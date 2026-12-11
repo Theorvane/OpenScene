@@ -2,6 +2,10 @@ import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgent
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
 
 export type AgentChatMessageRole = 'user' | 'assistant' | 'tool';
+export type AgentChatMessagePhase = 'commentary' | 'final_answer';
+export function isAgentChatMessagePhase(value: unknown): value is AgentChatMessagePhase {
+  return value === 'commentary' || value === 'final_answer';
+}
 export const CLAUDE_CODE_CHAT_MODEL_ID = 'local-cli:claude-code';
 export const AGY_CHAT_MODEL_ID = 'local-cli:agy';
 export const CODEX_CLI_CHAT_MODEL_ID = 'local-cli:codex';
@@ -25,6 +29,8 @@ export interface AgentChatDisplayMessage {
   readonly id: string;
   readonly role: AgentChatMessageRole;
   readonly text: string;
+  /** Preserve provider lifecycle when assistant history is replayed. */
+  readonly phase?: AgentChatMessagePhase | undefined;
   readonly toolName?: string | undefined;
   readonly durationMs?: number;
 }

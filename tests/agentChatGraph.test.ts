@@ -502,6 +502,8 @@ describe('agent chat graph', () => {
 
     // The transcript shown to the user never contains raw base64 frames.
     expect(JSON.stringify(result.messages)).not.toContain(jpegBase64);
+    expect(result.messages.filter(message => message.role === 'user')).toHaveLength(1);
+    expect(result.messages.some(message => message.text.includes('[OpenScene] Visual evidence'))).toBe(false);
     const toolMessage = result.messages.find((m) => m.role === 'tool');
     expect(toolMessage?.text).toContain('Sampled 2 frames');
     expect(result.messages.at(-1)?.text).toBe('The clip opens on a city skyline.');

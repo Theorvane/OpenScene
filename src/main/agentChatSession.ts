@@ -20,6 +20,8 @@ import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
+import { isAgentChatMessagePhase } from '../shared/agentChat';
+import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
   readonly approvalMode: AgentChatApprovalMode;
@@ -73,7 +75,7 @@ export class AgentChatSessionManager {
     try {
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
-        { messages: [...seed, new HumanMessage(input.text)] },
+        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0 },
         this.runnableConfig(input.conversationId, onProgress)
       );
       return await this.toTurnState(input.conversationId, result);
@@ -104,7 +106,9 @@ export class AgentChatSessionManager {
     const { AIMessage, HumanMessage } = await import('@langchain/core/messages');
     return restored
       .filter((message) => message.role !== 'tool' && message.text.trim().length > 0)
-      .map((message) => (message.role === 'user' ? new HumanMessage(message.text) : new AIMessage(message.text)));
+      .map((message) => (message.role === 'user' ? new HumanMessage(message.text) : new AIMessage({
+        content: isAgentChatMessagePhase(message.phase) ? [{ type: 'text', text: message.text, phase: message.phase }] : message.text
+      })));
   }
 
   async respondToApproval(input: AgentChatApprovalInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
@@ -362,7 +366,7 @@ function transcriptForSummary(messages: readonly BaseMessage[]): string {
     .map((message) => {
       const text = contentToText(message.content).trim();
       if (text.length === 0) return '';
-      const role = isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
+      const role = isInternalVisualEvidence(message) ? 'visual evidence' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
       // Tool payloads are the bulk of a long session and the least reusable.
       const body = role === 'tool' && text.length > 500 ? `${text.slice(0, 500)}\n[truncated]` : text;
       return `${role}: ${body}`;
@@ -392,6 +396,7 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
   const display: AgentChatDisplayMessage[] = [];
 
   messages.forEach((message, index) => {
+    if (isInternalVisualEvidence(message)) return;
     if (isHumanMessage(message)) {
       display.push({ id: `msg-${index}`, role: 'user', text: contentToText(message.content) });
       return;
@@ -399,7 +404,8 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
     if (isAiLike(message)) {
       const text = contentToText(message.content);
       if (text.trim().length > 0) {
-        display.push({ id: `msg-${index}`, role: 'assistant', text });
+        const phase = agentAssistantPhase(message);
+        display.push({ id: `msg-${index}`, role: 'assistant', text, ...(phase === undefined ? {} : { phase }) });
       }
       return;
     }
