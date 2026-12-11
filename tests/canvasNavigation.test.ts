@@ -10,10 +10,10 @@ let root: ReturnType<typeof createRoot>;
 let viewport: HTMLDivElement;
 let navigation: ReturnType<typeof useCanvasNavigation>;
 const fit = vi.fn();
-function Harness({ active = true }: { active?: boolean }) {
+function Harness({ active = true, surface = 'canvas', zoomRange }: { active?: boolean; surface?: 'canvas' | 'timeline'; zoomRange?: readonly [number, number] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
-  navigation = useCanvasNavigation({ viewport: ref, zoom, setZoom, active, fit });
+  navigation = useCanvasNavigation({ viewport: ref, zoom, setZoom, active, fit, surface, ...(zoomRange ? { zoomRange } : {}) });
   return createElement('div', { ref, tabIndex: 0, 'data-zoom': zoom },
     createElement('div', { 'data-node': true }, 'Node'), createElement('input'), createElement('button', null, 'Action'));
 }
@@ -54,6 +54,21 @@ describe('canvas navigation', () => {
     });
     expect(Number(viewport.dataset.zoom)).toBeCloseTo(1);
     expect(viewport.scrollLeft).toBeCloseTo(200 + 200 * (1 - Math.exp(-.2)));
+  });
+  it('zooms over ordinary buttons while retaining native input wheel behavior', async () => {
+    const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    await act(async () => viewport.querySelector('button')!.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true); expect(Number(viewport.dataset.zoom)).toBeGreaterThan(1);
+  });
+  it('uses timeline limits and preserves vertical track offset and editing keys', async () => {
+    await act(async () => root.render(createElement(Harness, { surface: 'timeline', zoomRange: [1, 5] })));
+    viewport.scrollTop = 100;
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 310, clientY: 220, cancelable: true })));
+    expect(viewport.scrollTop).toBe(100);
+    expect(key(viewport, ' ').defaultPrevented).toBe(false);
+    expect(key(viewport, 'ArrowRight').defaultPrevented).toBe(false);
+    await act(async () => navigation.zoomTo(100)); expect(Number(viewport.dataset.zoom)).toBe(5);
+    await act(async () => navigation.zoomTo(.1)); expect(Number(viewport.dataset.zoom)).toBe(1);
   });
   it('keeps horizontal scrolling and native controls untouched, but handles line and page wheel units', async () => {
     const horizontal = new WheelEvent('wheel', { deltaX: 80, bubbles: true, cancelable: true });

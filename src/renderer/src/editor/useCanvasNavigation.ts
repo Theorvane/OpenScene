@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from '
 
 const MIN_ZOOM = .2;
 const MAX_ZOOM = 1.8;
+const WHEEL_CONTROL = 'input, textarea, select, audio, video, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], [role="slider"], [role="combobox"], [role="listbox"]';
 const NATIVE_CONTROL = 'input, textarea, select, button, label, summary, a, audio, video, [role="button"], [role="menuitem"], [role="listbox"], [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], [role="slider"], [role="combobox"]';
 
 type Input = {
@@ -10,6 +11,8 @@ type Input = {
   setZoom: (zoom: number) => void;
   active: boolean;
   fit: () => void;
+  surface?: 'canvas' | 'timeline';
+  zoomRange?: readonly [number, number];
 };
 
 /** View-only navigation. It never updates node positions or media timing. */
@@ -32,12 +35,13 @@ export function useCanvasNavigation(input: Input) {
   const zoomTo = (requested: number, anchor?: { x: number; y: number }) => {
     const element = latest.current.viewport.current;
     if (!element || !Number.isFinite(requested)) return;
-    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested));
+    const [minimum, maximum] = latest.current.zoomRange ?? [MIN_ZOOM, MAX_ZOOM];
+    const next = Math.min(maximum, Math.max(minimum, requested));
     const previous = zoomRef.current;
     if (next === previous) return;
     const point = anchor ?? { x: element.clientWidth / 2, y: element.clientHeight / 2 };
     const scroll = pending.current ?? { left: element.scrollLeft, top: element.scrollTop };
-    pending.current = { left: Math.max(0, (scroll.left + point.x) * next / previous - point.x), top: Math.max(0, (scroll.top + point.y) * next / previous - point.y) };
+    pending.current = { left: Math.max(0, (scroll.left + point.x) * next / previous - point.x), top: latest.current.surface === 'timeline' ? scroll.top : Math.max(0, (scroll.top + point.y) * next / previous - point.y) };
     zoomRef.current = next;
     latest.current.setZoom(next);
     commitNavigation();
@@ -59,7 +63,7 @@ export function useCanvasNavigation(input: Input) {
     };
     const reset = () => { space = false; delete element.dataset.panReady; stop(); };
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || nativeControl(event.target) || !event.deltaY || pan) return;
+      if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || !event.deltaY || pan) return;
       event.preventDefault();
       const rect = element.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
@@ -75,7 +79,7 @@ export function useCanvasNavigation(input: Input) {
       if (pending.current) pending.current = next;
     };
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || nativeControl(event.target) || event.target !== element) return;
+      if (input.surface === 'timeline' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || nativeControl(event.target) || event.target !== element) return;
       let handled = true;
       switch (event.key.toLowerCase()) {
         case ' ': space = true; element.dataset.panReady = 'true'; break;
@@ -94,7 +98,7 @@ export function useCanvasNavigation(input: Input) {
     };
     const keyup = (event: KeyboardEvent) => { if (event.key === ' ') { space = false; delete element.dataset.panReady; stop(); } };
     const down = (event: PointerEvent) => {
-      if (event.defaultPrevented || nativeControl(event.target)) return;
+      if (input.surface === 'timeline' || event.defaultPrevented || nativeControl(event.target)) return;
       if (event.button !== 1 && !(event.button === 0 && space)) {
         if (event.button === 0) element.focus({ preventScroll: true });
         return;
@@ -139,12 +143,13 @@ export function useCanvasNavigation(input: Input) {
       window.removeEventListener('keyup', keyup);
       window.removeEventListener('blur', reset);
     };
-  }, [input.active, input.viewport]);
+  }, [input.active, input.viewport, input.surface]);
   const resetView = (zoom: number) => {
     zoomTo(zoom, { x: 0, y: 0 });
     const element = latest.current.viewport.current;
-    if (element) { element.scrollLeft = 0; element.scrollTop = 0; }
-    if (pending.current) pending.current = { left: 0, top: 0 };
+    const top = latest.current.surface === 'timeline' ? element?.scrollTop ?? 0 : 0;
+    if (element) { element.scrollLeft = 0; element.scrollTop = top; }
+    if (pending.current) pending.current = { left: 0, top };
   };
   return { zoomTo, resetView };
 }
