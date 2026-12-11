@@ -1,3 +1,4 @@
+import { useCanvasNavigation } from './useCanvasNavigation';
 import { useI18n } from '../i18n';
 import { Button, Input } from '../../components/ui';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
@@ -65,6 +66,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
   const storageKey = `openvideo-canvas-layout-${project.id}`;
   const [positions, setPositions] = useState<Positions>(() => readPositions(storageKey));
   const [zoom, setZoom] = useState(1);
+  const [showNavigationHelp, setShowNavigationHelp] = useState(false);
   const [fromId, setFromId] = useState<string | null>(null);
   const [toId, setToId] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<'blocks' | 'sources'>('blocks');
@@ -236,9 +238,9 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
     if (viewport.current === null) return;
     const right = Math.max(400, playbackRight, ...nodes.map(node => node.position.x + 280), ...visibleBlocks.map(block => block.position.x + 320), ...titleNodes.map(node => node.x + 260));
     const bottom = Math.max(300, mediaHeight, ...titleNodes.map(node => node.y + 110));
-    setZoom(Math.max(.2, Math.min(1.2, (viewport.current.clientWidth - 40) / right, (viewport.current.clientHeight - 40) / bottom)));
-    viewport.current.scrollTo({ left: 0, top: 0 });
+    navigation.resetView(Math.max(.2, Math.min(1.2, (viewport.current.clientWidth - 40) / right, (viewport.current.clientHeight - 40) / bottom)));
   };
+  const navigation = useCanvasNavigation({ viewport, zoom, setZoom, active, fit: fitView });
   const arrange = (mode: CanvasLayoutMode = 'flow', selected = false) => {
     try {
       const ids = [...selectedSources, ...selectedBlocks].filter(id => nodes.some(node => node.clip.id === id) || graph.blocks.some(block => block.id === id));
@@ -332,12 +334,21 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
         editor.redoTimeline(); setFromId(null); setToId(null); setNotice('Canvas edit restored.');
       }}>{t("Redo")}</Button></>}
       <Button size="sm" variant="default" type="button" disabled={locked} onClick={() => arrange()}>{t("Auto arrange")}</Button>
-      <Button size="sm" variant="default" type="button" onClick={fitView}>{t("Fit")}</Button>
-      <Button size="sm" variant="default" type="button" aria-label="Zoom out canvas" onClick={() => setZoom(Math.max(.2, zoom - .1))}>−</Button>
-      <Button size="sm" variant="default" type="button" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</Button>
-      <Button size="sm" variant="default" type="button" aria-label="Zoom in canvas" onClick={() => setZoom(Math.min(1.8, zoom + .1))}>+</Button>
+      <Button size="sm" variant="default" type="button" title="F" onClick={fitView}>{t("Fit")}</Button>
+      <Button size="sm" variant="default" type="button" aria-label={t("Zoom out canvas")} title="−" onClick={() => navigation.zoomTo(zoom / 1.2)}>−</Button>
+      <Button size="sm" variant="default" type="button" aria-label={t("Reset canvas zoom to 100%")} title="0" onClick={() => navigation.zoomTo(1)}>{Math.round(zoom * 100)}%</Button>
+      <Button size="sm" variant="default" type="button" aria-label={t("Zoom in canvas")} title="+" onClick={() => navigation.zoomTo(zoom * 1.2)}>+</Button>
+      <Button size="sm" variant="navigation" type="button" aria-expanded={showNavigationHelp} aria-controls={`canvas-navigation-help-${project.id}`} onClick={() => setShowNavigationHelp(value => !value)}>{t('Keyboard shortcuts')}</Button>
       {viewingWorkflow && <Button size="sm" variant="default" type="button" disabled={locked} title="Use the current timeline as fresh source ranges. This can be undone." onClick={() => { if (editor.applyEditingOperations([{ action: 'canvas.refreshSources' }])) setNotice('Inputs refreshed from the current timeline.'); }}>{t("Refresh inputs")}</Button>}
     </div>
+    {showNavigationHelp && <div className="canvas-navigation-help" id={`canvas-navigation-help-${project.id}`}>
+      <p>{t('Focus the canvas to use navigation shortcuts. Text fields and controls keep their own keys.')}</p>
+      <ul>
+        <li>{t('Scroll: zoom at cursor · Space + drag or middle-button drag: pan')}</li>
+        <li>{t('+ / −: zoom · 0: 100% · F: fit · Arrow keys: pan · Shift: faster pan')}</li>
+        <li>{t('Timeline defaults: Space play/pause · S split · Ctrl/Cmd + Z undo · Ctrl/Cmd + S save. Customize editor shortcuts in Settings.')}</li>
+      </ul>
+    </div>}
     <div className="canvas-layout-tools" role="group" aria-label="Node arrangement tools">
       <span>{selectedSources.length + selectedBlocks.length} nodes selected · empty selection uses all nodes</span>
       <select aria-label="Node arrangement" value={layoutMode} onChange={event => setLayoutMode(event.currentTarget.value as CanvasLayoutMode)}>
@@ -347,7 +358,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
       <Button size="sm" variant="default" type="button" disabled={locked} onClick={() => arrange(layoutMode, true)}>{t("Arrange nodes")}</Button>
       <Button size="sm" variant="default" type="button" onClick={() => { setSelectedSources([]); setSelectedBlocks([]); }}>{t("Clear node selection")}</Button>
     </div>
-    <div ref={viewport} className="video-canvas__scroll" tabIndex={0} aria-label="Scrollable canvas" onDragOver={event => {
+    <div ref={viewport} className="video-canvas__scroll" tabIndex={0} role="region" aria-label={t("Scrollable canvas")} aria-description={t("Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")} onDragOver={event => {
       if (!locked && (event.dataTransfer.types.includes(TIMELINE_MEDIA_DRAG_TYPE) || event.dataTransfer.types.includes(SUBTITLE_FILE_DRAG_TYPE))) {
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';

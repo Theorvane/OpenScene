@@ -1,5 +1,15 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Keyboard shortcuts": { ko: "단축키 안내", en: "Keyboard shortcuts" },
+  "Zoom out canvas": { ko: "캔버스 축소", en: "Zoom out canvas" },
+  "Zoom in canvas": { ko: "캔버스 확대", en: "Zoom in canvas" },
+  "Reset canvas zoom to 100%": { ko: "캔버스 배율 100%로 초기화", en: "Reset canvas zoom to 100%" },
+  "Scrollable canvas": { ko: "이동 가능한 캔버스", en: "Scrollable canvas" },
+  "Focus the canvas to use navigation shortcuts. Text fields and controls keep their own keys.": { ko: "캔버스를 클릭하거나 Tab으로 포커스를 두면 이동 단축키를 사용할 수 있습니다. 입력창과 컨트롤의 키 동작은 유지됩니다.", en: "Focus the canvas to use navigation shortcuts. Text fields and controls keep their own keys." },
+  "Scroll: zoom at cursor · Space + drag or middle-button drag: pan": { ko: "휠: 커서 기준 확대·축소 · 스페이스 + 드래그 또는 가운데 버튼 드래그: 이동", en: "Scroll: zoom at cursor · Space + drag or middle-button drag: pan" },
+  "+ / −: zoom · 0: 100% · F: fit · Arrow keys: pan · Shift: faster pan": { ko: "+ / −: 확대·축소 · 0: 100% · F: 화면 맞춤 · 방향키: 이동 · Shift: 빠르게 이동", en: "+ / −: zoom · 0: 100% · F: fit · Arrow keys: pan · Shift: faster pan" },
+  "Timeline defaults: Space play/pause · S split · Ctrl/Cmd + Z undo · Ctrl/Cmd + S save. Customize editor shortcuts in Settings.": { ko: "타임라인 기본 단축키: 스페이스 재생·일시정지 · S 분할 · Ctrl/Cmd + Z 실행 취소 · Ctrl/Cmd + S 저장. 설정에서 단축키를 변경할 수 있습니다.", en: "Timeline defaults: Space play/pause · S split · Ctrl/Cmd + Z undo · Ctrl/Cmd + S save. Customize editor shortcuts in Settings." },
+  "Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.": { ko: "휠로 확대·축소합니다. 스페이스와 드래그 또는 가운데 버튼 드래그로 이동합니다. 더하기와 빼기는 확대·축소, 0은 배율 초기화, F는 화면 맞춤, 방향키는 이동입니다.", en: "Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan." },
   "Choose how to continue": { ko: "어떻게 진행할까요?", en: "Choose how to continue" },
   "Close reply choices": { ko: "선택지 닫기", en: "Close reply choices" },
   "Show reply choices": { ko: "선택지 다시 보기", en: "Show reply choices" },
