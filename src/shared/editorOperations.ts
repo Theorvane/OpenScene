@@ -217,8 +217,9 @@ export function editingCapabilities() {
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear or hold. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
+      fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
-    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed'], animatedProperties: CLIP_EFFECT_PROPERTIES,
+    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'fadeInMs', 'fadeOutMs'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
     examples: [{ action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };

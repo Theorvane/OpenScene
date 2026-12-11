@@ -1,3 +1,4 @@
+import { ClipFadeControls } from './editor/ClipFadeControls';
 import { motionTitlePreview, MOTION_TITLE_ACCENTS, MOTION_TITLE_FRAMES } from '../../compositions/motionTitleComposition';
 import { useState, type ReactElement } from 'react';
 import { HYPERFRAMES_FORMATS, HYPERFRAMES_THEMES, HYPERFRAMES_DESIGNS, HYPERFRAMES_MOTIONS, type HyperframesTitle } from '../../shared/comfyShot';
@@ -23,8 +24,10 @@ export function HyperframesTitleDialog({ disabled, onRender }: {
   const [design, setDesign] = useState<NonNullable<HyperframesTitle['design']>>('editorial');
   const [chapter, setChapter] = useState('');
   const [accentColor, setAccent] = useState<string>(MOTION_TITLE_ACCENTS.amber);
+  const [fadeInMs,setFadeIn]=useState(0);
+  const [fadeOutMs,setFadeOut]=useState(0);
   const [motion, setMotion] = useState<NonNullable<HyperframesTitle['motion']>>('subtle');
-  const request: HyperframesTitle = {title:title.trim(),subtitle:subtitle.trim(),durationSeconds:Number(duration),format,theme,design,accentColor,motion,...(chapter?{chapterNumber:Number(chapter)}:{})};
+  const request: HyperframesTitle = {title:title.trim(),subtitle:subtitle.trim(),durationSeconds:Number(duration),format,theme,design,accentColor,motion,...(fadeInMs?{fadeInMs}:{}),...(fadeOutMs?{fadeOutMs}:{}),...(chapter?{chapterNumber:Number(chapter)}:{})};
   const preview = motionTitlePreview({...request,title:title.trim()||t('Your chapter title'),durationSeconds:Number(duration)||2});
   const [frameWidth,frameHeight]=MOTION_TITLE_FRAMES[format];
   return <Dialog open={open} onOpenChange={next => { if (!submitting) { setOpen(next); if (!next) setError(''); } }}>
@@ -68,9 +71,10 @@ export function HyperframesTitleDialog({ disabled, onRender }: {
           <div className="motion-title-dialog__options">
           <label>{t('Accent color')}<Input type="color" value={accentColor} onChange={event=>setAccent(event.target.value)} /></label>
           <label>{t('Motion')}<select className="os-ui-input" value={motion} onChange={event=>setMotion(event.target.value as typeof motion)}>
-            {HYPERFRAMES_MOTIONS.map(id=><option key={id} value={id}>{t(id==='subtle'?'Subtle entrance':'No animation')}</option>)}
+            {HYPERFRAMES_MOTIONS.map(id=><option key={id} value={id}>{t(id==='subtle'?'Subtle entrance':'No movement')}</option>)}
           </select></label>
           </div>
+          <ClipFadeControls effects={{fadeInMs,fadeOutMs}} durationMs={(Number(duration)||2)*1000} resetKey={format} disabled={submitting} onChange={next=>{if(next.fadeInMs!==undefined)setFadeIn(next.fadeInMs);if(next.fadeOutMs!==undefined)setFadeOut(next.fadeOutMs);}} />
           <small>{t('Static preview. New cards stay readable throughout the short transition; rendering requires approval.')}</small>
           {error && <p role="alert">{t(error)}</p>}
           <Button variant="primary" type="submit" disabled={!title.trim() || disabled}>{t('Render motion title')}</Button>

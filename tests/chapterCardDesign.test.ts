@@ -43,3 +43,17 @@ it('keeps the clip bounds explicit when the video renderer isolates the timed el
   expect(html).toContain('#copy{width:1593.6px;height:896.4px;');
   expect(html).not.toContain('#copy{height:100%');
 });
+it('fades chapter copy independently from entrance movement without changing its duration',()=>{
+  const html=motionTitleComposition({title:'Fade test',chapterNumber:1,motion:'none',fadeInMs:500,fadeOutMs:500,durationSeconds:2,format:'landscape',theme:'amber'});
+  const {timeline,copy}=compositionState(html);expect(copy.style.opacity).toBe('0');timeline.seek(.25);expect(Number(copy.style.opacity)).toBe(.5);timeline.seek(1);expect(copy.style.opacity).toBe('1');timeline.seek(1.75);expect(Number(copy.style.opacity)).toBe(.5);timeline.seek(2);expect(copy.style.opacity).toBe('0');expect(timeline.duration()).toBe(2);
+});
+it.each(['editorial','minimal','classic'] as const)('keeps %s movement independent from explicit fade opacity',design=>{
+  const input={title:'Independent',chapterNumber:1,motion:'subtle' as const,design,durationSeconds:2,format:'landscape' as const,theme:'amber' as const};
+  const plain=compositionState(motionTitleComposition({...input,fadeInMs:0,fadeOutMs:0}));expect(plain.copy.style.opacity).toBe('1');plain.timeline.seek(.1);expect(plain.copy.style.opacity).toBe('1');
+  const faded=compositionState(motionTitleComposition({...input,fadeInMs:500,fadeOutMs:500}));expect(faded.copy.style.opacity).toBe('0');faded.timeline.seek(.1);expect(Number(faded.copy.style.opacity)).toBeCloseTo(.2);faded.timeline.seek(1.9);expect(Number(faded.copy.style.opacity)).toBeCloseTo(.2);
+});
+it('retains the older website-cover entrance unless its caller explicitly sets fades',()=>{
+  const input={title:'Website',durationSeconds:2,format:'landscape' as const,theme:'amber' as const};
+  const legacy=compositionState(motionTitleComposition(input,{hostname:'example.com'}));expect(legacy.copy.style.opacity).toBe('0');legacy.timeline.seek(1);expect(legacy.copy.style.opacity).toBe('1');
+  const explicit=compositionState(motionTitleComposition({...input,fadeInMs:0,fadeOutMs:0},{hostname:'example.com'}));expect(explicit.copy.style.opacity).toBe('1');
+});

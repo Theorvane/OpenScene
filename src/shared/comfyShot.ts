@@ -19,6 +19,8 @@ export type HyperframesTitle = {
   readonly chapterNumber?: number | undefined;
   readonly accentColor?: string | undefined;
   readonly motion?: (typeof HYPERFRAMES_MOTIONS)[number] | undefined;
+  readonly fadeInMs?: number | undefined;
+  readonly fadeOutMs?: number | undefined;
   readonly subtitle?: string | undefined;
   readonly durationSeconds: number;
   readonly format: (typeof HYPERFRAMES_FORMATS)[number];

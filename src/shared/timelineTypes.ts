@@ -13,6 +13,7 @@ export const CLIP_EFFECT_PROPERTIES = ['opacity', 'scale', 'positionX', 'positio
 export const KEYFRAME_INTERPOLATIONS = ['linear'] as const;
 export const TRANSITION_TYPES = ['fade', 'crossfade', 'dipToBlack'] as const;
 
+export const CLIP_FADE_MAX_MS = 30000;
 export const CLIP_EFFECT_RANGES = {
   opacity: { min: 0, max: 1 },
   scale: { min: 0, max: 2 },
@@ -31,7 +32,9 @@ export const CLIP_EFFECT_RANGES = {
   saturation: { min: 0, max: 2 },
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
-  volumeDb: { min: -40, max: 0 }
+  volumeDb: { min: -40, max: 0 },
+  fadeInMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  fadeOutMs: { min: 0, max: CLIP_FADE_MAX_MS }
 } as const;
 
 export const AUDIO_TRACK_MIX_RANGES = {
@@ -58,6 +61,9 @@ export type ClipEffects = {
    * questions rather than the same subtraction.
    */
   readonly speed?: number;
+  /** Played timeline milliseconds; absent/zero is neutral. */
+  readonly fadeInMs?: number;
+  readonly fadeOutMs?: number;
   /**
    * Colour, as three numbers that mean what every grading control means.
    *

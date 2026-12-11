@@ -1,5 +1,12 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Fade in / out":{"ko": "페이드인 / 페이드아웃", "en": "Fade in / out"},
+  "Fade in (s)":{"ko": "페이드인 (초)", "en": "Fade in (s)"},
+  "Fade out (s)":{"ko": "페이드아웃 (초)", "en": "Fade out (s)"},
+  "Reset fades":{"ko": "페이드 초기화", "en": "Reset fades"},
+  "Applied fades: {in}s in · {out}s out":{"ko": "실제 적용: 시작 {in}초 · 끝 {out}초", "en": "Applied fades: {in}s in · {out}s out"},
+  "Zero disables a fade. Long fade windows fit the current clip length automatically.":{"ko": "0은 페이드를 끕니다. 긴 페이드 구간은 현재 클립 길이에 맞게 자동 조정됩니다.", "en": "Zero disables a fade. Long fade windows fit the current clip length automatically."},
+  "No movement":{"ko": "이동 모션 없음", "en": "No movement"},
   "Card design":{"ko": "카드 디자인", "en": "Card design"},
   "Editorial":{"ko": "에디토리얼", "en": "Editorial"},
   "Minimal centered":{"ko": "미니멀 중앙 정렬", "en": "Minimal centered"},

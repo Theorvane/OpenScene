@@ -1,3 +1,4 @@
+import { fadeDurations } from './clipFades';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
  * never runs anything, which is why it belongs in shared: the desktop hands the
@@ -8,7 +9,7 @@ import { layoutCaptionText } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
-import { clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
+import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
 import type {
   AudioTimelineTrack,
   PersistedTimelineClip,
@@ -118,6 +119,15 @@ function colourFilter(clip: PersistedTimelineClip): readonly string[] {
   ];
 }
 
+function clipFadeFilters(clip:PersistedTimelineClip,audio:boolean):readonly string[]{
+  const duration=clipDurationMs(clip),windows=fadeDurations(duration,clip.effects),offset=audio?0:clip.timelineStartMs;
+  const filter=audio?'afade':'fade',alpha=audio?'':':alpha=1';
+  return [
+    ...(windows.fadeInMs?[`${filter}=t=in:st=${seconds(offset)}:d=${seconds(windows.fadeInMs)}${alpha}`]:[]),
+    ...(windows.fadeOutMs?[`${filter}=t=out:st=${seconds(offset+duration-windows.fadeOutMs)}:d=${seconds(windows.fadeOutMs)}${alpha}`]:[])
+  ];
+}
+
 function videoFilter(
   clip: PersistedTimelineClip,
   inputIndex: number,
@@ -146,6 +156,7 @@ function videoFilter(
     // The transition ramps come after the clip's own opacity, so they scale it
     // rather than replace it: a clip held at 50% still dips to nothing.
     `colorchannelmixer=aa=${clip.effects.opacity}`,
+    ...clipFadeFilters(clip, false),
     ...fades
   ].join(',') + `[${outputLabel}]`;
 }
@@ -197,6 +208,7 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Rebuild from the output sample count before adding timeline silence.
     'asetpts=N/SR/TB',
     `volume=${clipOnlyGain(clip)}`,
+    ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
   ].join(',');
@@ -334,6 +346,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     ...tempoFilters(clipSpeed(clip)),
     'asetpts=N/SR/TB',
     `volume=${trackGain(track, clip)}`,
+    ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `pan=stereo|c0=${left}*c0|c1=${right}*c1`,
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
