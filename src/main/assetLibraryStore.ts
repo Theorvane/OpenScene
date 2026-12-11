@@ -93,7 +93,7 @@ export class AssetLibraryStore {
         return null;
       }
       const projectRealPath = await realpath(projectPath);
-      const file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
       try {
         const [fileStats, filePathStats, fileRealPath, projectAfterOpen] = await Promise.all([
           file.stat(),

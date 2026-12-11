@@ -81,7 +81,13 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const nextPreviewAttemptIdRef = useRef(0);
   const playbackRequestRevisionRef = useRef(0);
   const project = editor.project;
-  const previewState = project === null ? null : buildProgramMonitorPreview({ assets: project.assets, playheadMs: editor.playheadMs, timeline: project.timeline });
+  const previewState = project === null ? null : buildProgramMonitorPreview({
+    assets: project.assets,
+    frameHeight: frameSize.height > 0 ? frameSize.height : undefined,
+    frameWidth: frameSize.width > 0 ? frameSize.width : undefined,
+    playheadMs: editor.playheadMs,
+    timeline: project.timeline
+  });
   const primaryVisualLayer = previewState?.primaryVisualLayer ?? null;
   const primaryAudioLayer = previewState?.audioLayers[0];
   const asset = firstPreviewLayerAsset(primaryVisualLayer, primaryAudioLayer) ?? editor.selectedAsset;

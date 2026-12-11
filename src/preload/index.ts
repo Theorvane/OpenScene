@@ -1,3 +1,5 @@
+import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGenerationIpc';
+import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../shared/speechGeneration';
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
@@ -94,6 +96,14 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   saveExportFile(input: { readonly jobId: string; readonly name: string }): Promise<ApiResponse<{ saved: boolean }>>;
   importShotReference(input: ImportShotReferenceInput): Promise<ApiResponse<MediaAsset>>;
   generateReferenceImage(input: GenerateReferenceImageInput): Promise<ApiResponse<MediaAsset>>;
+  onSpeechSaved(listener: (projectId: string, asset: import('../shared/timelineTypes').MediaAsset) => void): () => void;
+  speechConnections(): Promise<ApiResponse<readonly SpeechConnection[]>>;
+  speechConfigure(input: SpeechConfigure): Promise<ApiResponse<readonly SpeechConnection[]>>;
+  speechVoices(input: { provider: SpeechProvider; connectionId: string }): Promise<ApiResponse<readonly SpeechVoice[]>>;
+  speechStart(input: SpeechStart): Promise<ApiResponse<SpeechJob>>;
+  speechGet(input: {projectId: string; jobId: string}): Promise<ApiResponse<SpeechJob>>;
+  speechCancel(input: {projectId: string; jobId: string}): Promise<ApiResponse<SpeechJob>>;
+  speechImport(input: {projectId: string; jobId: string}): Promise<ApiResponse<{projectId: string; asset: import('../shared/timelineTypes').MediaAsset}>>;
   listVideoGenerationConnections(): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
   configureVideoGeneration(input: ConfigureVideoGeneration): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
   getGoogleFlowStatus(): Promise<ApiResponse<GoogleFlowStatus>>;
@@ -242,6 +252,18 @@ const videoTool: VideoToolApi = {
   saveExportFile: input => ipcRenderer.invoke(PUBLISH_CHANNELS.saveFile, input),
   importShotReference: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.importReference, input),
   generateReferenceImage: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.generateImage, input),
+  onSpeechSaved: listener => {
+    const handler = (_event: IpcRendererEvent, payload: {projectId: string; asset: import('../shared/timelineTypes').MediaAsset}) => listener(payload.projectId, payload.asset);
+    ipcRenderer.on(SPEECH_SAVED_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(SPEECH_SAVED_CHANNEL, handler); };
+  },
+  speechConnections: () => ipcRenderer.invoke(SPEECH_CHANNELS.connections),
+  speechConfigure: input => ipcRenderer.invoke(SPEECH_CHANNELS.configure, input),
+  speechVoices: input => ipcRenderer.invoke(SPEECH_CHANNELS.voices, input),
+  speechStart: input => ipcRenderer.invoke(SPEECH_CHANNELS.start, input),
+  speechGet: input => ipcRenderer.invoke(SPEECH_CHANNELS.get, input),
+  speechCancel: input => ipcRenderer.invoke(SPEECH_CHANNELS.cancel, input),
+  speechImport: input => ipcRenderer.invoke(SPEECH_CHANNELS.import, input),
   listVideoGenerationConnections: () => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.providers),
   configureVideoGeneration: input => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.configure, input),
   getGoogleFlowStatus: () => ipcRenderer.invoke(GOOGLE_FLOW_CHANNELS.status),

@@ -33,7 +33,7 @@ describe('Edit Agent workspace wiring', () => {
     expect(panel).toContain('rows.map((row, index) => {');
     // Rendering lives in AgentChatMessageView: markdown for turns, a collapsed
     // status row for tool payloads.
-    expect(panel).toContain("if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message} />");
+    expect(panel).toContain("if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message}");
     expect(panel).toContain('row.messages.map(message => <li key={message.id}><AgentChatMessageView message={message} /></li>)');
     expect(panel).toContain('agent-chat-approval');
     expect(panel).not.toContain('Reset conversation');

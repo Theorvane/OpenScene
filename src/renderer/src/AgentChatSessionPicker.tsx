@@ -4,7 +4,7 @@ import { Button } from '../components/ui';
 import { SidebarIcon } from './SidebarIcon';
 import { useAgentChat } from './AgentChatContext';
 import { formatAgentChatTime } from './agentChatHistoryView';
-import { latestChatForVideoTab, localizedVideoTabLabel, type VideoChatTab, type VideoChatTreeNode } from './agentChatSessions';
+import { localizedVideoTabLabel, type VideoChatTab, type VideoChatTreeNode } from './agentChatSessions';
 import { useI18n } from './i18n';
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
 
 export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpenVideoChat, renderVideoActions }: Props): ReactElement {
   const { t } = useI18n();
-  const { sessions, historyEntries, activeProject, startNewSession, switchSession, isBusy, pendingApproval } = useAgentChat();
+  const { sessions, activeProject, startNewSession, switchSession, isBusy, pendingApproval } = useAgentChat();
   const disabled = busy || isBusy || pendingApproval !== null;
 
   if (videoChatTabs && onOpenVideoChat) {
@@ -32,7 +32,6 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
                 </details>
               </li>;
             }
-            const saved = latestChatForVideoTab(historyEntries ?? [], tab);
             const current = activeProject?.projectId === tab.projectId && activeProject.chatTab === tab.chatTab;
             return (
               <li key={`${tab.projectId}:${tab.chatTab}`}>
@@ -42,7 +41,6 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
                   disabled={disabled} onClick={() => onOpenVideoChat(tab)}>
                   <SidebarIcon name="video" />
                   <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}>{localizedVideoTabLabel(tab.label, t)}</span>
-                  {saved && <span className="desktop-project-sessions__title" title={saved.title}>{saved.title}</span>}
                 </Button>
                 {renderVideoActions?.(tab.projectId)}
                 </div>

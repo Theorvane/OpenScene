@@ -12,7 +12,16 @@ export const PROJECT_SCHEMA_VERSION = 4 as const;
 export const CLIP_EFFECT_PROPERTIES = ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume'] as const;
 export const KEYFRAME_INTERPOLATIONS = ['linear'] as const;
 export const TRANSITION_TYPES = ['fade', 'crossfade', 'dipToBlack'] as const;
+export const CLIP_EFFECT_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const;
+export const CLIP_MOTION_PRESETS = ['none', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'zoomIn', 'zoomOut', 'pop'] as const;
+export const CLIP_CONTINUOUS_MOTIONS = ['none', 'kenBurnsIn', 'kenBurnsOut', 'panLeft', 'panRight'] as const;
 
+export type EffectEasing = (typeof CLIP_EFFECT_EASINGS)[number];
+export type ClipMotionPreset = (typeof CLIP_MOTION_PRESETS)[number];
+export type ClipContinuousMotion = (typeof CLIP_CONTINUOUS_MOTIONS)[number];
+
+export const CLIP_FADE_MAX_MS = 30000;
+export const CLIP_MOTION_DEFAULT_MS = 600;
 export const CLIP_EFFECT_RANGES = {
   opacity: { min: 0, max: 1 },
   scale: { min: 0, max: 2 },
@@ -31,7 +40,11 @@ export const CLIP_EFFECT_RANGES = {
   saturation: { min: 0, max: 2 },
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
-  volumeDb: { min: -40, max: 0 }
+  volumeDb: { min: -40, max: 0 },
+  fadeInMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  fadeOutMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  motionInMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  motionOutMs: { min: 0, max: CLIP_FADE_MAX_MS }
 } as const;
 
 export const AUDIO_TRACK_MIX_RANGES = {
@@ -58,6 +71,17 @@ export type ClipEffects = {
    * questions rather than the same subtraction.
    */
   readonly speed?: number;
+  /** Played timeline milliseconds; absent/zero is neutral. */
+  readonly fadeInMs?: number;
+  readonly fadeOutMs?: number;
+  /** Easing curve shared by fades and motion effects; absent is linear. */
+  readonly easing?: EffectEasing;
+  /** Entrance/exit and continuous camera motion; absent/'none' is neutral. */
+  readonly motionIn?: ClipMotionPreset;
+  readonly motionInMs?: number;
+  readonly motionOut?: ClipMotionPreset;
+  readonly motionOutMs?: number;
+  readonly motionPreset?: ClipContinuousMotion;
   /**
    * Colour, as three numbers that mean what every grading control means.
    *

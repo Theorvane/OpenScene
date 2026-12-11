@@ -71,6 +71,9 @@ export type OpenOrInitializeFolderResult = {
   readonly created: boolean;
 };
 
+/** Main-only copy plan; tool inputs never contain media paths or metadata. */
+export type ProjectEditAssetCopy = { readonly asset: MediaAsset; readonly sourceProjectId: string; readonly sourceAssetId: string };
+
 export class ProjectStore {
   private readonly rootDirectory: string;
   private readonly locations: ProjectLocationRegistry | null;
@@ -244,7 +247,7 @@ export class ProjectStore {
     openAsset: (projectId: string, assetId: string) => Promise<FileHandle | null>,
     now = new Date(),
     editTimeline?: (source: LocalProjectSnapshot) => TimelineDocument,
-    copyOptions?: { readonly signal?: AbortSignal; readonly onProgress?: (percent: number) => void }
+    copyOptions?: { readonly signal?: AbortSignal; readonly onProgress?: (percent: number) => void; readonly extraAssets?: readonly ProjectEditAssetCopy[] }
   ): Promise<LocalProjectSnapshot> {
     const initial = await this.requireProject(projectId);
     const rootProjectId = initial.editVersion?.rootProjectId ?? initial.id;
@@ -252,9 +255,13 @@ export class ProjectStore {
       const create = async (): Promise<LocalProjectSnapshot> => {
         const source = await this.requireProject(projectId);
         copyOptions?.signal?.throwIfAborted();
-        const timeline = editTimeline ? editTimeline(source) : source.timeline;
+        const extraAssets = copyOptions?.extraAssets ?? [];
+        const assets = [...source.assets, ...extraAssets.map(copy => copy.asset)];
+        if (new Set(assets.map(asset => asset.id)).size !== assets.length || new Set(assets.map(asset => asset.projectRelativePath)).size !== assets.length) throw new ProjectStoreError('Imported media IDs and paths must be unique.');
+        if (extraAssets.length) assertAssetImportQuota({ selectedFileBytes: extraAssets.map(copy => copy.asset.byteLength), existingProjectBytes: source.assets.reduce((sum, asset) => sum + asset.byteLength, 0) }, DEFAULT_ASSET_IMPORT_LIMITS);
+        const timeline = editTimeline ? editTimeline({ ...source, assets }) : source.timeline;
         if (editTimeline) {
-          const invalid = findInvalidAssetRelation(timeline, source.assets);
+          const invalid = findInvalidAssetRelation(timeline, assets);
           if (invalid) throw new ProjectStoreError(invalidAssetRelationMessage(invalid));
         }
         const number = await this.nextEditVersionNumber(rootProjectId);
@@ -264,6 +271,7 @@ export class ProjectStore {
         const snapshot: LocalProjectSnapshot = {
           ...source,
           timeline,
+          assets,
           id,
           name: `편집 ${number}`,
           editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}) },
@@ -271,38 +279,41 @@ export class ProjectStore {
           updatedAt: timestamp
         };
 
+        if (!parsePersistedProject(snapshot, id)) throw new ProjectStoreError('The assembled edit contains invalid media or exceeds project limits.');
         await mkdir(directory, { mode: 0o700 });
         try {
-          const totalBytes = source.assets.reduce((total, asset) => total + asset.byteLength, 0);
+          const totalBytes = assets.reduce((total, asset) => total + asset.byteLength, 0);
           let copiedBytes = 0;
-          for (const asset of source.assets) {
+          for (const asset of assets) {
             const destination = projectAssetPathWithinDirectory(directory, asset.projectRelativePath);
             await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
-            const file = await openAsset(source.id, asset.id);
+            const imported = extraAssets.find(copy => copy.asset.id === asset.id);
+            const file = await openAsset(imported?.sourceProjectId ?? source.id, imported?.sourceAssetId ?? asset.id);
             if (file === null) throw new ProjectStoreError('A source asset is unavailable.');
             try {
               const sourceStream = file.createReadStream({ autoClose: false });
               const output = createWriteStream(destination, { flags: 'wx', mode: 0o600 });
               const options = copyOptions?.signal ? { signal: copyOptions.signal } : {};
-              if (copyOptions?.onProgress) {
-                const meter = new Transform({
-                  transform(chunk: Buffer, _encoding, callback) {
-                    copiedBytes += chunk.length;
-                    const percent = measuredToolPercent(copiedBytes, totalBytes);
-                    if (percent !== undefined) copyOptions.onProgress?.(percent);
-                    callback(null, chunk);
-                  }
-                });
-                await pipeline(sourceStream, meter, output, options);
-              } else {
-                await pipeline(sourceStream, output, options);
-              }
+              let fileBytes = 0;
+              const meter = new Transform({
+                transform(chunk: Buffer, _encoding, callback) {
+                  fileBytes += chunk.length;
+                  if (fileBytes > asset.byteLength) { callback(new ProjectStoreError('Source media changed while copying.')); return; }
+                  copiedBytes += chunk.length;
+                  const percent = measuredToolPercent(copiedBytes, totalBytes);
+                  if (percent !== undefined) copyOptions?.onProgress?.(percent);
+                  callback(null, chunk);
+                }
+              });
+              await pipeline(sourceStream, meter, output, options);
+              if (fileBytes !== asset.byteLength) throw new ProjectStoreError('Source media changed while copying.');
             } finally {
               await file.close();
             }
           }
           copyOptions?.signal?.throwIfAborted();
           await writeProjectSnapshotAtDirectory(directory, snapshot);
+          copyOptions?.signal?.throwIfAborted();
           return snapshot;
         } catch (error) {
           await rm(directory, { recursive: true, force: true });

@@ -112,6 +112,8 @@ export function ProjectSidebar(props: Props): ReactElement {
             const version = projectIndex.get(projectId);
             return version && (version.id !== project.id || props.onExportVideo || props.onOpenVideo) ? renderProjectMenu(version, version.id === project.id) : null;
           }} /> : project.id === props.activeProjectId && <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
+        {props.onOpenVideoChat && (project.id === props.activeProjectId || projectIndex.get(props.activeProjectId ?? '')?.editVersion?.rootProjectId === project.id) &&
+          <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
       </div>)}
       {props.projects.length === 0 && <p className="desktop-projects__empty">{t("프로젝트를 만들거나 폴더를 여세요.")}</p>}
     </div>

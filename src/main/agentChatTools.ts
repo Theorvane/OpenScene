@@ -40,6 +40,7 @@ import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
  */
 export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getProjectTimeline',
+  'getProjectEditTree',
   'watchProjectVideo',
   'getEditingCapabilities',
   'listAgentExtensions',
@@ -48,7 +49,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getShortsJob',
   'listShortsJobs',
   'getCanvasWorkflow',
-  GOOGLE_FLOW_STATUS_TOOL
+  GOOGLE_FLOW_STATUS_TOOL,
+  'getSpeechGenerationOptions'
 ]);
 
 /**
@@ -113,7 +115,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });
   const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
     name: 'saveProjectBrandStyle',
@@ -147,4 +149,4 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', GOOGLE_FLOW_VIDEO_TOOL]);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', 'generateProjectSpeech', GOOGLE_FLOW_VIDEO_TOOL]);
