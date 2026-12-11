@@ -773,6 +773,41 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('sizes the scaled shot canvas and Fit from actual node boxes, including later content growth', async () => {
+    const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
+    let outputHeight = 640;
+    const observers = new Set<() => void>();
+    Object.assign(globalThis, { ResizeObserver: class {
+      constructor(private readonly callback: () => void) { observers.add(callback); }
+      observe() {} unobserve() {} disconnect() { observers.delete(this.callback); }
+    } });
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains('shot-graph__output') ? outputHeight : this.classList.contains('shot-graph__node') ? 300 : 0;
+    });
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains('shot-graph__output') ? 300 : this.classList.contains('shot-graph__node') ? 260 : 0;
+    });
+    try {
+      await mountActualApp(); await selectSidebarProject('Project A');
+      await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
+      const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
+      const extent = container.querySelector<HTMLDivElement>('.shot-graph__extent')!;
+      const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
+      Object.defineProperties(canvas, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
+      canvas.scrollTo = vi.fn();
+      expect(Number.parseFloat(plane.style.height)).toBeGreaterThanOrEqual(28 + outputHeight + 24);
+      await clickButton('Fit', container.querySelector('.shot-graph__workbench')!);
+      expect(Number.parseFloat(extent.style.height)).toBeLessThanOrEqual(388);
+      const zoom = Number.parseFloat(extent.style.height) / Number.parseFloat(plane.style.height);
+      expect((28 + outputHeight) * zoom).toBeLessThan(Number.parseFloat(extent.style.height));
+      outputHeight = 820;
+      await act(async () => { for (const notify of [...observers]) notify(); });
+      expect(Number.parseFloat(plane.style.height)).toBeGreaterThanOrEqual(28 + outputHeight + 24);
+      expect(Number.parseFloat(extent.style.height)).toBeCloseTo(Number.parseFloat(plane.style.height) * zoom);
+      expect(comfyStart).not.toHaveBeenCalled();
+    } finally { heightSpy.mockRestore(); widthSpy.mockRestore(); }
+  });
+
   it('opens the node canvas directly and provides scene tools on the scene node', async () => {
     await mountActualApp();
     await selectSidebarProject('Project A');
