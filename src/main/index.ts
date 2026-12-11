@@ -8,9 +8,11 @@ import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
 import { VIDEO_GENERATION_CHANNELS } from '../shared/videoGeneration';
+import { GOOGLE_FLOW_CHANNELS } from '../shared/googleFlow';
 import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from './videoGenerationService';
 import { createHyperframesTool } from './hyperframesTool';
-import { registerInactiveGeneration } from './inactiveGeneration';
+import { GoogleFlowCliService } from './googleFlowCli';
+import { GOOGLE_FLOW_IMAGE_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GoogleFlowVideo } from './googleFlowVideo';
 import { createSubtitleExportTool } from './subtitleExportTool';
 import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
 import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
@@ -210,10 +212,11 @@ function notifyProjectTimelineChanged(projectId: string): void {
   }
 }
 
+const googleFlowCli = new GoogleFlowCliService(join(app.getPath('userData'), 'google-flow-settings.json'));
 const productionAssets = createProductionAssetService(projectStore, assetLibraryStore,
   join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'),
-  () => credentialStore.getCredentialValue('geminiApiKey'));
-const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore);
+  () => credentialStore.getCredentialValue('geminiApiKey'), googleFlowCli);
+const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore, undefined, undefined, googleFlowCli);
 const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async () => {
   const ffmpeg = await discoverFfmpeg();
   if (ffmpeg.kind === 'unavailable') throw new Error('Install FFmpeg and FFprobe in Settings to import a generated shot.');
@@ -477,6 +480,39 @@ async function installIpcHandlers(): Promise<void> {
     ? videoGeneration.connections() : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
   ipcMain.handle(VIDEO_GENERATION_CHANNELS.configure, (event, payload: unknown) => isWorkspaceSender(event)
     ? videoGeneration.configure(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
+  ipcMain.handle(GOOGLE_FLOW_CHANNELS.status, async event => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
+    try { return ok(await googleFlowCli.getStatus({ checkCredits: true })); }
+    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not check Google Flow status.'); }
+  });
+  ipcMain.handle(GOOGLE_FLOW_CHANNELS.install, async event => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
+    try { return ok(await googleFlowCli.install()); }
+    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not install gflow-cli.'); }
+  });
+  ipcMain.handle(GOOGLE_FLOW_CHANNELS.login, async event => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
+    try { return ok(await googleFlowCli.login()); }
+    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Google Flow sign-in did not complete.'); }
+  });
+  ipcMain.handle(GOOGLE_FLOW_CHANNELS.updateSettings, async (event, payload: unknown) => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
+    try {
+      await googleFlowCli.updateSettings(payload);
+      return ok(await googleFlowCli.getStatus({ checkCredits: true }));
+    } catch (error) {
+      return fail('INVALID_INPUT', error instanceof Error ? error.message : 'Could not save Google Flow settings.');
+    }
+  });
+  ipcMain.handle(IPC_CHANNELS.openGoogleFlowChrome, async event => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
+    try {
+      await googleFlowCli.login();
+      return ok(true);
+    } catch (error) {
+      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Google Flow Chrome sign-in could not be opened.');
+    }
+  });
   ipcMain.handle(COMFY_SHOT_CHANNELS.start, (event, payload: unknown) => isWorkspaceSender(event)
     ? comfyShots.start(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
   ipcMain.handle(COMFY_SHOT_CHANNELS.get, (_event, payload: unknown) => comfyShots.get(payload));
@@ -599,7 +635,7 @@ async function installIpcHandlers(): Promise<void> {
 
   const mcpServerInstance = new OpenVideoMcpServer();
   mcpServerInstance.setServices(projectStore, exportIpcService);
-  registerInactiveGeneration(ipcMain);
+  mcpServerInstance.setGoogleFlowVideo(new GoogleFlowVideo(projectStore, assetLibraryStore, notifyProjectTimelineChanged, googleFlowCli));
   mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
@@ -644,7 +680,7 @@ async function installIpcHandlers(): Promise<void> {
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'saveProjectBrandStyle']),
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);

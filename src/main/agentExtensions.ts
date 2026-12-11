@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { IPC_CHANNELS } from '../shared/ipc';
 import type { AgentExtensionSummary } from '../shared/agentExtensions';
 import styleCutSkill from '../../.agents/skills/style-cut/SKILL.md?raw';
+import googleFlowSkill from '../../.agents/skills/google-flow/SKILL.md?raw';
 import { FFMPEG_EDITING_WORKFLOW } from '../shared/ffmpegEditingWorkflow';
 import { fail, ok } from './ipcResponses';
 import { measuredToolPercent, toolProgressReporter } from './agentToolProgress';
@@ -47,6 +48,7 @@ function summaries(entries: Extensions): AgentExtensionSummary[] {
     { id: 'cozyclay', kind: 'skill', name: 'CozyClay', builtIn: true, description: 'Plan a scene and camera motion in the local CozyClay studio.' },
     { id: 'hyperframes', kind: 'skill', name: 'HyperFrames', builtIn: true, description: 'Render animated titles as child videos in the project.' },
     { id: 'style-cut', kind: 'skill', name: 'Style Cut', builtIn: true, description: 'Create an editable cut using brand guidelines and reference videos.' },
+    { id: 'google-flow', kind: 'skill', name: 'Google Flow', builtIn: true, description: 'Generate Veo 3.1 / Omni 1.2 videos and 0-credit Nano Banana images with Flow credits.' },
     ...entries.map(entry => entry.kind === 'mcp' ? entry : { kind: entry.kind, id: entry.id, name: entry.name })
   ];
 }
@@ -160,12 +162,13 @@ export function registerAgentExtensions(ipcMain: IpcMain, registryPath: string) 
       if (skillId === 'hyperframes') return 'Use renderHyperframesTitle for an animated intro, chapter card, or outro in the active project. Choose title text, optional second line, duration, frame format, and theme. After approval the local CLI renders an MP4 and saves an editable child under the project. Report the resulting edit only after the tool succeeds.';
       if (skillId === 'subtitles') return 'Use exportSpeechSubtitles on the referenced project audio or video. Use automatic language detection unless the spoken language is specified. The selected model proofreads subtitle text with the original timecodes preserved. The SRT is saved in the project folder and appears in the subtitles list. Report if proofreading was incomplete.';
       if (skillId === 'style-cut') return styleCutSkill;
+      if (skillId === 'google-flow') return googleFlowSkill;
       const skill = (await load()).find(entry => entry.id === skillId);
       if (skill?.kind !== 'skill') throw new Error('The skill is no longer installed.');
       return skill.instructions;
     }, {
       name: 'readEditingSkill', description: 'Read the instructions of a built-in or imported skill for the current video editing request.',
-      schema: z.object({ skillId: z.union([z.literal('autoclip'), z.literal('ffmpeg-skill'), z.literal('subtitles'), z.literal('hyperframes'), z.literal('cozyclay'), z.literal('style-cut'), id]) }).strict()
+      schema: z.object({ skillId: z.union([z.literal('autoclip'), z.literal('ffmpeg-skill'), z.literal('subtitles'), z.literal('hyperframes'), z.literal('cozyclay'), z.literal('style-cut'), z.literal('google-flow'), id]) }).strict()
     }),
     tool(async ({ serverId, serverName, cursor }, config) => connect(serverId, serverName, config?.signal, async (client, signal) =>
       boundedJson(await client.listTools(cursor ? { cursor } : undefined, { signal }))), {

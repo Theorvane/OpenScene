@@ -1,4 +1,5 @@
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
+import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
@@ -95,6 +96,10 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   generateReferenceImage(input: GenerateReferenceImageInput): Promise<ApiResponse<MediaAsset>>;
   listVideoGenerationConnections(): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
   configureVideoGeneration(input: ConfigureVideoGeneration): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
+  getGoogleFlowStatus(): Promise<ApiResponse<GoogleFlowStatus>>;
+  installGoogleFlow(): Promise<ApiResponse<GoogleFlowStatus>>;
+  loginGoogleFlow(): Promise<ApiResponse<GoogleFlowStatus>>;
+  updateGoogleFlowSettings(input: GoogleFlowSettingsUpdate): Promise<ApiResponse<GoogleFlowStatus>>;
   comfyStart(input: ComfyShotStart): Promise<ApiResponse<{ jobId: string }>>;
   comfyGet(input: ComfyShotJobRequest): Promise<ApiResponse<ComfyShotJob>>;
   comfyList(input: { readonly projectId: string }): Promise<ApiResponse<readonly ComfyShotJob[]>>;
@@ -239,6 +244,10 @@ const videoTool: VideoToolApi = {
   generateReferenceImage: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.generateImage, input),
   listVideoGenerationConnections: () => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.providers),
   configureVideoGeneration: input => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.configure, input),
+  getGoogleFlowStatus: () => ipcRenderer.invoke(GOOGLE_FLOW_CHANNELS.status),
+  installGoogleFlow: () => ipcRenderer.invoke(GOOGLE_FLOW_CHANNELS.install),
+  loginGoogleFlow: () => ipcRenderer.invoke(GOOGLE_FLOW_CHANNELS.login),
+  updateGoogleFlowSettings: input => ipcRenderer.invoke(GOOGLE_FLOW_CHANNELS.updateSettings, input),
   comfyStart: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.start, input),
   comfyGet: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.get, input),
   comfyList: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.list, input),

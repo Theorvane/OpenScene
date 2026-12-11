@@ -21,7 +21,8 @@ import { getLlmModel } from '../shared/llmModels';
 import { discoveredOllamaModel } from './ollamaDiscovery';
 
 export const EXISTING_FOOTAGE_EDIT_POLICY =
-  'Source-video generation, production boards and voice synthesis are inactive. Edit supplied media with the supported project tools. ' +
+  'Edit supplied media with the supported project tools by default. ' +
+  'When the user explicitly asks to generate videos or 0-credit reference images with Google Flow credits, read the built-in google-flow skill, check getGoogleFlowStatus first, and require per-call approval before calling generateGoogleFlowVideo or generateGoogleFlowImage. ' +
   'Existing-footage montages are local timeline edits. When a project already has imported video assets and the user asks for a montage, frag movie, highlight reel, or cut, work with those assets. ' +
   'Inspect relevant source clips with watchProjectVideo when their content is unclear, and use project/timeline tools to place and trim existing asset IDs. ' +
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
@@ -343,7 +344,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
           continue;
         }
-        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle') && (!activeProjectId || call.args?.projectId !== activeProjectId)) {
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'generateGoogleFlowVideo' || call.name === 'generateGoogleFlowImage') && (!activeProjectId || call.args?.projectId !== activeProjectId)) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
           continue;

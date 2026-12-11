@@ -30,6 +30,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   saveProjectBrandStyle: 'Save default project brand style',
   renderHyperframesTitle: 'Render a HyperFrames motion title',
   generateGoogleFlowVideo: 'Generate a Google Flow video',
+  generateGoogleFlowImage: 'Generate a Google Flow image (0 credits)',
   listMcpServerTools: 'Read MCP tool list',
   callMcpServerTool: 'Run MCP tool'
 };
@@ -252,9 +253,12 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and saves it as an editable child video. First use may download the CLI and its browser runtime.')}</p>
                 )}
                 {pendingApproval.toolName === 'generateGoogleFlowVideo' && (
-                  <p className="agent-chat-approval__description">{t(pendingApproval.args.backend === 'chrome'
-                    ? 'The signed-in Chrome session sends your prompt and any reference frame to Google Flow and may spend Flow credits.'
-                    : 'Google receives your prompt and any selected image or final video frame. Generation uses the connected Gemini API account and may incur charges.')}</p>
+                  <p className="agent-chat-approval__description">{t(pendingApproval.args.model === 'veo-lite-lp'
+                    ? 'The signed-in Google Flow session sends your prompt and any selected frames using Veo 3.1 Lite Lower Priority (0 credits on Ultra; other plans may spend Flow credits).'
+                    : 'The signed-in Google Flow session sends your prompt and any selected frames via gflow-cli and may spend Flow credits.')}</p>
+                )}
+                {pendingApproval.toolName === 'generateGoogleFlowImage' && (
+                  <p className="agent-chat-approval__description">{t('The signed-in Google Flow session generates a Nano Banana image via gflow-cli using 0 Flow credits (daily image quota).')}</p>
                 )}
                 {pendingApproval.toolName === 'createAutoClipShorts' && (
                   <p className="agent-chat-approval__description">{t("AutoClip uses the current timeline and its audio. It sends transcribed text to the selected model, adds child edits, and saves MP4s in the project folder.")}</p>
@@ -281,7 +285,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                     disabled={isBusy}
                     onClick={() => { const feedback = denialFeedback; setDenialFeedback(''); void respondToApproval('deny', feedback); }}
                   >{t("거절")}</Button>
-                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && pendingApproval.toolName !== 'saveProjectBrandStyle' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
+                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && pendingApproval.toolName !== 'generateGoogleFlowImage' && pendingApproval.toolName !== 'saveProjectBrandStyle' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
                     variant="ghost"
                     disabled={isBusy}
                     title={`Stop asking about ${pendingApproval.toolName} in this conversation`}

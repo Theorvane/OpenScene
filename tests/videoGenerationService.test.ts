@@ -1,7 +1,8 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VideoGenerationService, cloudVideoShotSchema } from '../src/main/videoGenerationService';
+import { VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
 import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
-import type { CloudVideoShot, VideoGenerationProviderId } from '../src/shared/videoGeneration';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
+import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
 
 function fixture() {
   const keys = new Map<string, string>();
@@ -16,7 +17,7 @@ function fixture() {
   const assets = { openPlaybackSource: vi.fn(async () => ({ file, mimeType: 'image/png', byteLength: 3 })) };
   const download = vi.fn(async () => 100);
   const service = new VideoGenerationService(store, assets as never, download, 0);
-  const connect = async (provider: VideoGenerationProviderId) => {
+  const connect = async (provider: VideoGenerationApiProviderId) => {
     const result = await service.configure({ kind: 'connect', provider, apiKey: 'fixture-key' });
     if (!result.ok) throw new Error(result.error.message);
     return result.value.find(item => item.provider === provider)!;
@@ -95,5 +96,60 @@ describe('video generation connections', () => {
     expect(fetch.mock.calls.filter(([, args]) => args?.method === 'POST')).toHaveLength(1);
     expect(onTaskId).toHaveBeenCalledWith('fixture-task');
     expect(download).toHaveBeenCalledWith('https://example.com/video.mp4', 'out.mp4', signal);
+  });
+
+  it('exposes authenticated Google Flow connections and routes google-flow renders through gflow-cli', async () => {
+    const { store, assets, file, download } = fixture();
+    const googleFlow = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        uvAvailable: true,
+        authenticated: true,
+        userEmail: 'ultra@example.com',
+        settings: DEFAULT_GOOGLE_FLOW_SETTINGS
+      })),
+      generateVideo: vi.fn(async () => ({ filePath: '/tmp/out.mp4', mediaId: 'flow-media-77' }))
+    };
+    const service = new VideoGenerationService(store, assets as never, download, 0, googleFlow);
+    expect(await service.connections()).toEqual({
+      ok: true,
+      value: [{ provider: 'google-flow', id: 'google-flow', label: 'ultra@example.com' }]
+    });
+
+    expect(() => validateCloudVideoShot({
+      provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite', format: 'landscape', durationSeconds: 5, approved: true
+    }, 'Unsupported 5s duration')).toThrow();
+    expect(() => validateCloudVideoShot({
+      provider: 'google-flow', connectionId: 'google-flow', model: 'omni-1.2', format: 'landscape', durationSeconds: 12,
+      referenceAssetId: 'start', endReferenceAssetId: 'end', approved: true
+    }, 'Exceeds 10s end-frame cap')).toThrow(/10 seconds/);
+
+    const progress = vi.fn();
+    const onTaskId = vi.fn();
+    await service.render('project', {
+      provider: 'google-flow',
+      connectionId: 'google-flow',
+      model: 'veo-lite-lp',
+      format: 'portrait',
+      durationSeconds: 8,
+      referenceAssetId: 'start-img',
+      endReferenceAssetId: 'end-img',
+      maxCredits: 5,
+      approved: true
+    }, 'Slow dolly zoom', '/tmp/out.mp4', new AbortController().signal, progress, onTaskId);
+
+    expect(googleFlow.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: 'Slow dolly zoom',
+      model: 'veo-lite-lp',
+      aspectRatio: '9:16',
+      durationSeconds: 8,
+      maxCredits: 5,
+      initialFramePath: expect.stringMatching(/first\.png$/),
+      endFramePath: expect.stringMatching(/end\.png$/),
+      outputFilePath: '/tmp/out.mp4'
+    }), expect.any(AbortSignal));
+    expect(onTaskId).toHaveBeenCalledWith('flow-media-77');
+    expect(progress).toHaveBeenCalledWith(100);
+    expect(file.close).toHaveBeenCalledTimes(2);
   });
 });
