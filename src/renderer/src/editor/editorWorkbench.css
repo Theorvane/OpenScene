@@ -279,6 +279,31 @@
 .inspector-panel > [role="tablist"] { flex-shrink: 0; }
 .inspector-panel__content { overscroll-behavior: contain; scrollbar-gutter: stable; }
 .clip-fades .property-group__heading { flex-wrap: wrap; }
-.clip-fade-field { display: grid; gap: var(--os-space-1); min-inline-size: 0; }
-.clip-fade-field__label { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
-.clip-fades .inspector-help { overflow-wrap: anywhere; }
+.clip-fade-field,
+.clip-motion-field { display: grid; gap: var(--os-space-1); min-inline-size: 0; }
+.clip-fade-field__label,
+.clip-motion-field__label { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
+.clip-fades .inspector-help,
+.clip-motion .inspector-help { overflow-wrap: anywhere; }
+.clip-motion .property-group__heading { flex-wrap: wrap; }
+.clip-easing-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--os-space-1); }
+.clip-easing-button {
+  min-inline-size: 0;
+  padding: var(--os-space-1) var(--os-space-2);
+  border: 1px solid var(--os-ui-border);
+  border-radius: var(--os-ui-radius-sm);
+  background: var(--os-ui-surface);
+  color: var(--os-ui-fg-muted);
+  font: inherit;
+  font-size: var(--os-font-size-xs);
+  cursor: pointer;
+}
+.clip-easing-button:hover:not(:disabled) { background: var(--os-ui-hover); color: var(--os-ui-fg); }
+.clip-easing-button[aria-pressed="true"] {
+  border-color: var(--os-ui-accent);
+  background: var(--os-ui-nav-selected);
+  color: var(--os-ui-fg);
+  font-weight: 600;
+}
+.clip-easing-button:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
+.clip-easing-button:disabled { opacity: 0.5; cursor: default; }

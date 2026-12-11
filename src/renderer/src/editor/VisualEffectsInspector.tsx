@@ -1,8 +1,10 @@
 import { useI18n } from '../i18n';
 import type { ReactElement } from 'react';
+import { clipDurationMs } from '../../../shared/timelineClipGeometry';
 import { selectedVisualEffect, VISUAL_EFFECT_PRESETS, visualEffectValues } from '../../../shared/visualEffectPresets';
 import { CLIP_EFFECT_RANGES, type ClipEffects } from '../../../shared/timelineTypes';
 import { NEUTRAL_COLOUR } from '../../../shared/clipColour';
+import { ClipMotionControls } from './ClipMotionControls';
 import { PropertyGroup, PropertyRow } from './InspectorControls';
 import type { TimelineEditorController } from './useTimelineEditor';
 
@@ -18,9 +20,19 @@ const NEUTRAL_ADJUSTMENTS = { ...NEUTRAL_COLOUR, blur: 0 };
 
 export function VisualEffectsInspector({ editor }: { readonly editor: TimelineEditorController }): ReactElement {
   const { t } = useI18n();
-  const effects: Partial<ClipEffects> = editor.selectedClip?.clip.effects ?? {};
+  const selectedClip = editor.selectedClip;
+  const effects: Partial<ClipEffects> = selectedClip?.clip.effects ?? {};
   const selected = selectedVisualEffect(effects);
   return <section aria-label="Visual effects">
+    {selectedClip && (
+      <ClipMotionControls
+        effects={effects}
+        durationMs={clipDurationMs(selectedClip.clip)}
+        onChange={editor.updateSelectedClipEffects}
+        resetKey={`${editor.project?.id}/${selectedClip.clip.id}`}
+        disabled={editor.isBusy}
+      />
+    )}
     <PropertyGroup title={t("Filters")} onReset={() => editor.updateSelectedClipEffects(visualEffectValues('original'))}>
       <p className="inspector-help">{t("Choose a look and adjust its strength for this clip.")}</p>
       <div className="effect-preset-grid" role="group" aria-label="Visual effect presets">
