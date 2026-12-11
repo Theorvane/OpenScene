@@ -356,7 +356,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
           <Button size="sm" aria-label={t('Zoom in')} disabled={zoom >= ZOOM_MAX}
             onClick={() => navigation.zoomTo(zoom * 1.2)}>+</Button>
         </div>
-        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} role="region" aria-label={t('Shot canvas')} aria-description={t("Scroll to zoom. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")}
+        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} role="region" aria-label={t('Shot canvas')} aria-description={t("Pinch or Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")}
           onKeyDown={event => { if (event.key === 'Escape') setPendingPort(null); }}>
           <div className="shot-graph__extent" style={{ width: width * zoom, height: height * zoom }}>
             <div ref={plane} className="video-canvas__plane shot-graph__plane" style={{ width, height, transform: `scale(${zoom})` }}>

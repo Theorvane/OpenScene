@@ -36,9 +36,45 @@ const pointer = (type: string, values = {}, target: Element = viewport) => {
   Object.defineProperty(event, 'pointerId', { value: 1 }); target.dispatchEvent(event); return event;
 };
 describe('canvas navigation', () => {
-  it('anchors repeated ordinary wheel zoom at the cursor and clamps large deltas', async () => {
+  it('leaves ordinary wheel and two-finger scrolling unzoomed', async () => {
+    for (const values of [{ deltaY: -100 }, { deltaX: 30, deltaY: -2 }, { deltaY: -10, metaKey: true }]) {
+      const event = new WheelEvent('wheel', { ...values, bubbles: true, cancelable: true });
+      await act(async () => viewport.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(Number(viewport.dataset.zoom)).toBe(1);
+  });
+  it.each(['ctrlKey', 'metaKey'])('zooms with %s primary drag without panning or starting node movement', async modifier => {
+    const node = viewport.querySelector('[data-node]')!; const nodeDown = vi.fn(); node.addEventListener('pointerdown', nodeDown);
     await act(async () => {
-      for (let i = 0; i < 2; i++) viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 310, clientY: 220, bubbles: true, cancelable: true }));
+      expect(pointer('pointerdown', { button: 0, clientX: 310, clientY: 220, [modifier]: true }, node).defaultPrevented).toBe(true);
+      pointer('pointermove', { clientX: 310, clientY: 120, [modifier]: true });
+    });
+    const zoom = Number(viewport.dataset.zoom);
+    expect(zoom).toBeGreaterThan(1); expect(nodeDown).not.toHaveBeenCalled();
+    expect((viewport.scrollLeft + 300) / zoom).toBeCloseTo(500);
+    expect((viewport.scrollTop + 200) / zoom).toBeCloseTo(300);
+    await act(async () => pointer('pointermove', { clientX: 310, clientY: 270, [modifier]: true }));
+    expect(Number(viewport.dataset.zoom)).toBeLessThan(1);
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: modifier === 'metaKey' ? 'Meta' : 'Control' }));
+    const stoppedZoom = viewport.dataset.zoom;
+    await act(async () => pointer('pointermove', { clientY: 100, [modifier]: true }));
+    expect(viewport.dataset.zoom).toBe(stoppedZoom); expect(viewport.dataset.zooming).toBeUndefined();
+  });
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'escape', 'modifier release'])('ends zoom drag on %s', async ending => {
+    pointer('pointerdown', { button: 0, clientX: 310, clientY: 220, ctrlKey: true });
+    await act(async () => pointer('pointermove', { clientY: 200, ctrlKey: true }));
+    if (ending === 'blur') window.dispatchEvent(new Event('blur'));
+    else if (ending === 'escape') key(viewport, 'Escape', { ctrlKey: true });
+    else if (ending === 'modifier release') pointer('pointermove', { clientY: 180 });
+    else pointer(ending);
+    const zoom = viewport.dataset.zoom;
+    await act(async () => pointer('pointermove', { clientY: 100, ctrlKey: true }));
+    expect(viewport.dataset.zoom).toBe(zoom); expect(viewport.dataset.zooming).toBeUndefined();
+  });
+  it('anchors repeated pinch zoom at the cursor and clamps large deltas', async () => {
+    await act(async () => {
+      for (let i = 0; i < 2; i++) viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, clientX: 310, clientY: 220, bubbles: true, cancelable: true }));
     });
     const zoom = Number(viewport.dataset.zoom);
     expect(zoom).toBeGreaterThan(1);
@@ -49,21 +85,21 @@ describe('canvas navigation', () => {
   });
   it('flushes changed anchors even when opposite wheel events return to the starting zoom', async () => {
     await act(async () => {
-      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 310, clientY: 220, cancelable: true }));
-      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: 110, clientY: 220, cancelable: true }));
+      viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, clientX: 310, clientY: 220, cancelable: true }));
+      viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 100, clientX: 110, clientY: 220, cancelable: true }));
     });
     expect(Number(viewport.dataset.zoom)).toBeCloseTo(1);
     expect(viewport.scrollLeft).toBeCloseTo(200 + 200 * (1 - Math.exp(-.2)));
   });
   it('zooms over ordinary buttons while retaining native input wheel behavior', async () => {
-    const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    const event = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
     await act(async () => viewport.querySelector('button')!.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(true); expect(Number(viewport.dataset.zoom)).toBeGreaterThan(1);
   });
   it('uses timeline limits and preserves vertical track offset and editing keys', async () => {
     await act(async () => root.render(createElement(Harness, { surface: 'timeline', zoomRange: [1, 5] })));
     viewport.scrollTop = 100;
-    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 310, clientY: 220, cancelable: true })));
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, clientX: 310, clientY: 220, cancelable: true })));
     expect(viewport.scrollTop).toBe(100);
     expect(key(viewport, ' ').defaultPrevented).toBe(false);
     expect(key(viewport, 'ArrowRight').defaultPrevented).toBe(false);
@@ -72,17 +108,17 @@ describe('canvas navigation', () => {
   });
   it('keeps horizontal scrolling and native controls untouched, but handles line and page wheel units', async () => {
     const horizontal = new WheelEvent('wheel', { deltaX: 80, bubbles: true, cancelable: true });
-    const inputWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    const inputWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: 100, bubbles: true, cancelable: true });
     await act(async () => { viewport.dispatchEvent(horizontal); viewport.querySelector('input')!.dispatchEvent(inputWheel); });
     expect(horizontal.defaultPrevented).toBe(false); expect(inputWheel.defaultPrevented).toBe(false);
     expect(Number(viewport.dataset.zoom)).toBe(1);
-    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, deltaMode: 1, cancelable: true })));
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -1, deltaMode: 1, cancelable: true })));
     expect(Number(viewport.dataset.zoom)).toBeGreaterThan(1);
-    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, deltaMode: 2, cancelable: true })));
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: 1, deltaMode: 2, cancelable: true })));
     expect(Number(viewport.dataset.zoom)).toBeLessThan(1);
   });
   it('preserves the horizontal component of diagonal wheel gestures while zooming vertically', async () => {
-    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 80, deltaY: -10, clientX: 310, clientY: 220, cancelable: true })));
+    await act(async () => viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaX: 80, deltaY: -10, clientX: 310, clientY: 220, cancelable: true })));
     const zoom = Number(viewport.dataset.zoom);
     expect((viewport.scrollLeft + 300) / zoom).toBeCloseTo(580);
   });
@@ -130,7 +166,7 @@ describe('canvas navigation', () => {
   it('removes listeners and panning when inactive, without consuming future keys or wheel', async () => {
     await act(async () => key(viewport, ' '));
     await act(async () => root.render(createElement(Harness, { active: false })));
-    const event = new WheelEvent('wheel', { deltaY: -100, cancelable: true }); viewport.dispatchEvent(event);
+    const event = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, cancelable: true }); viewport.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false); expect(key(viewport, '+').defaultPrevented).toBe(false);
     expect(viewport.dataset.panning).toBeUndefined();
   });
