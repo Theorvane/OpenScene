@@ -42,7 +42,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'planAutoClipEdit',
   'getShortsJob',
   'listShortsJobs',
-  'getCanvasWorkflow'
+  'getCanvasWorkflow',
+  'getSpeechGenerationOptions'
 ]);
 
 /**
@@ -126,4 +127,4 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts']);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', 'generateProjectSpeech']);

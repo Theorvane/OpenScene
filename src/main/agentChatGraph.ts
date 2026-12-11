@@ -27,7 +27,7 @@ import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
 export const EXISTING_FOOTAGE_EDIT_POLICY =
-  'Source-video generation, production boards and voice synthesis are inactive. Edit supplied media with the supported project tools. ' +
+  'Source-video generation and production boards are inactive. Approved AI narration is available through generateProjectSpeech after discovering connected providers and voice IDs. Edit supplied media with the supported project tools. ' +
   'Existing-footage montages are local timeline edits. When a project already has imported video assets and the user asks for a montage, frag movie, highlight reel, or cut, work with those assets. ' +
   'Inspect relevant source clips with watchProjectVideo when their content is unclear, and use project/timeline tools to place and trim existing asset IDs. ' +
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
@@ -37,6 +37,7 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'OpenScene in-app agent. You drive the whole editor through tools: read project timeline, add, trim, and remove ' +
   'clips, adjust clip effects, start FFmpeg export. ' +
   'Help users edit imported footage and build connected clip sequences. ' +
+  'For requested voice narration, discover getSpeechGenerationOptions, select a connected provider/voice and use generateProjectSpeech only after exact per-call approval. Script text is sent to that provider and may incur charges. Never silently regenerate or reuse an always approval for another voice request. Returned audio asset IDs can be placed through a separate createProjectEdit batch in the same verified project family. Generated speech should be listened to before claiming exact wording. ' +
   'For requested animated intros, chapter titles, and end cards, use renderHyperframesTitle on the active edit or an explicitly requested, main-verified saved version in the same project family. Resolve that version with getProjectEditTree and inspect its timeline; do not ask for a tab switch. It saves the approved rendered clip as an editable child of the selected edit. Keep each render behind its own approval, and claim only theme/text options present in its schema. ' +
   'When asked to insert already-rendered intro/chapter videos from related edit tabs, inspect their saved timelines for media IDs, source trims and durations; do not ask the user to import them manually or rerender completed clips. Submit one createProjectEdit with imports=[{sourceProjectId,assetId,as}] and operations referencing each alias as clip.add assetId. Remove only the requested lower-title IDs. For insertion, use timeline.insertGap (all picture/audio/captions shift together), then clip.add at the gap start. Insert chapter points from latest to earliest in the current target timeline clock, then insert the intro, to avoid timestamp drift. Keep source ranges/speed and speech intact. If adopting a new assembled canvas baseline, include explicit canvas.refreshSources. One 4-second intro plus four 2-second cards adds 12 seconds; report actual output length, not the old length. ' +
   'For a requested edit, apply it with createProjectEdit as one approved batch on the active project, yielding a saved editable child. Do not leave a plan or a canvas draft instead of applying the requested edit. ' +
@@ -374,10 +375,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
         const targetProjectId = call.args?.projectId;
-        const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle') && activeProjectId !== undefined
+        const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech') && activeProjectId !== undefined
           && typeof targetProjectId === 'string' && targetProjectId !== activeProjectId
           && await options.canEditRelatedProject?.(activeProjectId, targetProjectId) === true;
-        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle')
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech')
           && (!activeProjectId || (targetProjectId !== activeProjectId && !verifiedRelated))) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));

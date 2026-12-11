@@ -4,7 +4,7 @@
 
 OpenScene has an Electron, React, TypeScript and Vite desktop app over shared editing rules. Mobile support is deferred.
 
-The product edits supplied media through Timeline, a node Canvas and an editing agent over one saved project. Canvas workflows are applied to timeline tracks before review/export. Media generation, production boards and voice synthesis are not active product surfaces.
+The product edits supplied media through Timeline, a node Canvas and an editing agent over one saved project. Canvas workflows are applied to timeline tracks before review/export. Media generation and production boards are not active product surfaces. Voice synthesis is explicitly enabled by user decision (2026-12-09) through separately approved OpenAI and ElevenLabs API requests; keep keys and audio files in main and require consent for each paid generation.
 
 The desktop process boundary and shared core are organized as follows:
 
