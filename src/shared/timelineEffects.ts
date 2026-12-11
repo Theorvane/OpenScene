@@ -1,3 +1,4 @@
+import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
 import type { ClipEffects } from './timelineTypes';
 
@@ -15,6 +16,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'rotation' ||
       key === 'volume' ||
       key === 'speed' || key === 'fadeInMs' || key === 'fadeOutMs' ||
+      key === 'easing' || key === 'motionIn' || key === 'motionInMs' || key === 'motionOut' || key === 'motionOutMs' || key === 'motionPreset' ||
       key === 'brightness' ||
       key === 'contrast' ||
       key === 'saturation' || key === 'hue' || key === 'blur'
@@ -35,6 +37,12 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     (effects.speed === undefined || isBounded(effects.speed, CLIP_EFFECT_RANGES.speed.min, CLIP_EFFECT_RANGES.speed.max)) &&
     (effects.fadeInMs === undefined || isBounded(effects.fadeInMs, CLIP_EFFECT_RANGES.fadeInMs.min, CLIP_EFFECT_RANGES.fadeInMs.max)) &&
     (effects.fadeOutMs === undefined || isBounded(effects.fadeOutMs, CLIP_EFFECT_RANGES.fadeOutMs.min, CLIP_EFFECT_RANGES.fadeOutMs.max)) &&
+    (effects.easing === undefined || isEffectEasing(effects.easing)) &&
+    (effects.motionIn === undefined || isClipMotionPreset(effects.motionIn)) &&
+    (effects.motionInMs === undefined || isBounded(effects.motionInMs, CLIP_EFFECT_RANGES.motionInMs.min, CLIP_EFFECT_RANGES.motionInMs.max)) &&
+    (effects.motionOut === undefined || isClipMotionPreset(effects.motionOut)) &&
+    (effects.motionOutMs === undefined || isBounded(effects.motionOutMs, CLIP_EFFECT_RANGES.motionOutMs.min, CLIP_EFFECT_RANGES.motionOutMs.max)) &&
+    (effects.motionPreset === undefined || isClipContinuousMotion(effects.motionPreset)) &&
     // Absent is neutral, the same bargain speed strikes.
     (effects.brightness === undefined ||
       isBounded(effects.brightness, CLIP_EFFECT_RANGES.brightness.min, CLIP_EFFECT_RANGES.brightness.max)) &&
@@ -66,6 +74,12 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.speed ?? 1) === (right.speed ?? 1) &&
     (left.fadeInMs ?? 0) === (right.fadeInMs ?? 0) &&
     (left.fadeOutMs ?? 0) === (right.fadeOutMs ?? 0) &&
+    (left.easing ?? 'linear') === (right.easing ?? 'linear') &&
+    (left.motionIn ?? 'none') === (right.motionIn ?? 'none') &&
+    (left.motionInMs ?? 0) === (right.motionInMs ?? 0) &&
+    (left.motionOut ?? 'none') === (right.motionOut ?? 'none') &&
+    (left.motionOutMs ?? 0) === (right.motionOutMs ?? 0) &&
+    (left.motionPreset ?? 'none') === (right.motionPreset ?? 'none') &&
     (left.brightness ?? 0) === (right.brightness ?? 0) &&
     (left.contrast ?? 1) === (right.contrast ?? 1) &&
     (left.hue ?? 0) === (right.hue ?? 0) &&

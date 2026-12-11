@@ -1,5 +1,6 @@
 import { clipFadeFactor } from '../../../shared/clipFades';
-import { clipTimelineEndMs } from '../../../shared/timelineLogic';
+import { evaluateClipMotion } from '../../../shared/clipMotion';
+import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
 import { dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
@@ -108,7 +109,23 @@ export function evaluateClipEffects(clip: PersistedTimelineClip, playheadMs: num
     effects = effectsWithProperty(effects, property, keyframedPropertyValue(clip, property, playheadMs));
   }
   const fade = clipFadeFactor(clip, playheadMs);
-  return fade === 1 ? effects : { ...effects, opacity: effects.opacity * fade, volume: effects.volume * fade };
+  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects);
+  const isNeutral =
+    fade === 1 &&
+    motion.scaleMultiplier === 1 &&
+    motion.offsetX === 0 &&
+    motion.offsetY === 0 &&
+    motion.opacityMultiplier === 1;
+  return isNeutral
+    ? effects
+    : {
+        ...effects,
+        opacity: effects.opacity * fade * motion.opacityMultiplier,
+        volume: effects.volume * fade,
+        scale: effects.scale * motion.scaleMultiplier,
+        positionX: effects.positionX + motion.offsetX,
+        positionY: effects.positionY + motion.offsetY
+      };
 }
 
 function activeClipFromTrack(track: TimelineTrack, playheadMs: number): PersistedTimelineClip | null {

@@ -18,7 +18,16 @@ import { resolveTimelineTrackForAsset, trackAppendStartMs } from '../shared/time
 import { isValidClipEffects } from '../shared/timelineEffects';
 import { addTitle, removeTitle, updateTitle } from '../shared/timelineTitleLogic';
 import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from '../shared/timelineTransitionLogic';
-import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, type ClipEffects, type TimelineTrack } from '../shared/timelineTypes';
+import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from '../shared/clipMotion';
+import {
+  CLIP_CONTINUOUS_MOTIONS,
+  CLIP_EFFECT_EASINGS,
+  CLIP_EFFECT_RANGES,
+  CLIP_MOTION_PRESETS,
+  DEFAULT_CLIP_EFFECTS,
+  type ClipEffects,
+  type TimelineTrack
+} from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
@@ -510,6 +519,12 @@ export class OpenVideoMcpServer {
         volume: z.number().finite().min(CLIP_EFFECT_RANGES.volume.min).max(CLIP_EFFECT_RANGES.volume.max).optional(),
         fadeInMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Fade-in in played timeline milliseconds; zero disables, scales with fade-out to fit short clips.'),
         fadeOutMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Fade-out in played timeline milliseconds; zero disables.'),
+        easing: z.enum(CLIP_EFFECT_EASINGS).optional().describe('Easing curve for fades and motion effects: linear, easeIn, easeOut, or easeInOut.'),
+        motionIn: z.enum(CLIP_MOTION_PRESETS).optional().describe('Entrance motion effect: none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, or pop.'),
+        motionInMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Entrance motion duration in played timeline milliseconds; zero disables.'),
+        motionOut: z.enum(CLIP_MOTION_PRESETS).optional().describe('Exit motion effect: none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, or pop.'),
+        motionOutMs: z.number().int().min(0).max(CLIP_FADE_MAX_MS).optional().describe('Exit motion duration in played timeline milliseconds; zero disables.'),
+        motionPreset: z.enum(CLIP_CONTINUOUS_MOTIONS).optional().describe('Continuous camera motion across the clip: none, kenBurnsIn, kenBurnsOut, panLeft, or panRight.'),
         speed: z.number().finite().min(CLIP_EFFECT_RANGES.speed.min).max(CLIP_EFFECT_RANGES.speed.max).optional()
           .describe('Playback rate. 2 is twice as fast and half as long on the timeline, so it can be refused for running into the next clip.'),
         brightness: z.number().finite().min(CLIP_EFFECT_RANGES.brightness.min).max(CLIP_EFFECT_RANGES.brightness.max).optional()
@@ -523,11 +538,23 @@ export class OpenVideoMcpServer {
   })
   async updateClipEffects(params: { projectId: string; clipId: string; effects: Partial<ClipEffects> }) {
     if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
-    const entries = Object.entries(params.effects) as readonly [keyof ClipEffects, number][];
+    const entries = Object.entries(params.effects) as readonly [keyof ClipEffects, unknown][];
     if (entries.length === 0) return { success: false, error: 'At least one effect must be provided.' };
     for (const [property, value] of entries) {
+      if (property === 'easing') {
+        if (!isEffectEasing(value)) return { success: false, error: `easing must be one of ${CLIP_EFFECT_EASINGS.join(', ')}.` };
+        continue;
+      }
+      if (property === 'motionIn' || property === 'motionOut') {
+        if (!isClipMotionPreset(value)) return { success: false, error: `${property} must be one of ${CLIP_MOTION_PRESETS.join(', ')}.` };
+        continue;
+      }
+      if (property === 'motionPreset') {
+        if (!isClipContinuousMotion(value)) return { success: false, error: `motionPreset must be one of ${CLIP_CONTINUOUS_MOTIONS.join(', ')}.` };
+        continue;
+      }
       const range = CLIP_EFFECT_RANGES[property];
-      if (!Number.isFinite(value) || value < range.min || value > range.max) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {
         return { success: false, error: `${property} must be between ${range.min} and ${range.max}.` };
       }
     }
