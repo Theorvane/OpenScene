@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { contextPressure } from '../../shared/agentChatUsage';
 import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
+import { AgentChatQuestionCard } from './AgentChatQuestionCard';
+import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
 import type { OpenVideoResult } from './VideoResultActions';
@@ -101,6 +103,10 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const menuOpen = slashMatch !== null;
   const queueing = isBusy || isCancelling || pendingApproval !== null || queuedMessages.length > 0;
   const latestMessage = messages.at(-1);
+  const questionIdentity = useRef({ message: latestMessage, serial: 0 });
+  if (questionIdentity.current.message !== latestMessage) questionIdentity.current = { message: latestMessage, serial: questionIdentity.current.serial + 1 };
+  const question = useMemo(() => latestMessage?.role === 'assistant' ? parseAgentChatChoices(latestMessage.text) : null, [latestMessage]);
+  const [dismissedQuestion, setDismissedQuestion] = useState<AgentChatDisplayMessage | null>(null);
   const replyChoicesDisabled = queueing || !modelReady || status !== 'idle' || messageToSend.trim().length > 0;
   const replyScope = useRef({ latestMessage, disabled: replyChoicesDisabled });
   replyScope.current = { latestMessage, disabled: replyChoicesDisabled };
@@ -108,6 +114,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     if (replyScope.current.disabled || replyScope.current.latestMessage !== message) return;
     textareaRef.current?.focus();
     await sendMessage(text);
+    setDismissedQuestion(message);
   };
   const canSend = modelReady && messageToSend.trim().length > 0;
   const isMention = slashMatch?.trigger === '@';
@@ -218,8 +225,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
             <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
               {rows.map((row, index) => {
                 if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message}
-                  onChooseReply={row.message === latestMessage ? reply => chooseReply(row.message, reply) : undefined}
-                  replyChoicesDisabled={replyChoicesDisabled} />;
+                  />;
                 const running = toolRunning && index === rows.length - 1 ? activity : null;
                 return (
                   <section className="agent-chat-work" key={row.messages[0]?.id ?? 'active-work'} aria-label={t('Work log')}>
@@ -321,6 +327,17 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
             </span>
             <Button variant="ghost" disabled={isBusy} onClick={() => void compactConversation()}>{t("Compact")}</Button>
           </div>
+        )}
+
+        {question && question.choices.length > 0 && latestMessage && (
+          <>
+            {dismissedQuestion === latestMessage && <div className="agent-chat-question-reopen"><Button size="sm" variant="ghost" onClick={() => setDismissedQuestion(null)}>{t('Show reply choices')}</Button></div>}
+            <AgentChatQuestionCard hidden={dismissedQuestion === latestMessage} key={`${activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
+                question={question.question ?? t('Choose how to continue')}
+                choices={question.choices} disabled={replyChoicesDisabled}
+                onChoose={reply => chooseReply(latestMessage, reply)}
+                onDismiss={() => { setDismissedQuestion(latestMessage); textareaRef.current?.focus(); }} />
+          </>
         )}
 
         <form className="agent-chat-panel__form" onSubmit={submitMessage}>

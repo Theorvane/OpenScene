@@ -1,12 +1,11 @@
 import { useI18n } from './i18n';
-import { createContext, useContext, useRef, useState, type ReactElement } from 'react';
+import { createContext, useContext, type ReactElement } from 'react';
 
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
-import { parseAgentChatChoices, type AgentChatReplyChoice } from '../../shared/agentChatChoices';
-import { Button } from '../components/ui';
+import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
 import { describeAgentChatToolResult, savedVideoEditForTool } from './agentChatTranscript';
 import { extractRequestedShortsCards } from './editor/requestedShortsCard';
@@ -54,33 +53,7 @@ type AgentChatMessageViewProps = {
   readonly message: AgentChatDisplayMessage;
   readonly activeProjectId?: string | null;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
-  readonly onChooseReply?: ((reply: string) => Promise<void>) | undefined;
-  readonly replyChoicesDisabled?: boolean | undefined;
 };
-
-function AgentChatReplyChoices({ choices, disabled, onChoose }: {
-  readonly choices: readonly AgentChatReplyChoice[];
-  readonly disabled: boolean;
-  readonly onChoose: (reply: string) => Promise<void>;
-}): ReactElement {
-  const { t } = useI18n();
-  const inFlight = useRef(false);
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const choose = async (reply: string): Promise<void> => {
-    if (disabled || inFlight.current) return;
-    inFlight.current = true;
-    setSending(true); setFailed(false);
-    try { await onChoose(reply); }
-    catch { setFailed(true); }
-    finally { inFlight.current = false; setSending(false); }
-  };
-  return <div className="agent-chat-replies" role="group" aria-label={t('Suggested replies')}>
-    {choices.map(choice => <Button key={choice.label} size="sm" disabled={disabled || sending}
-      className="agent-chat-replies__choice" onClick={() => { void choose(choice.message); }}>{choice.label}</Button>)}
-    {failed && <p role="alert" className="agent-chat-replies__error">{t('Could not send this reply. Try again.')}</p>}
-  </div>;
-}
 
 /**
  * One transcript row. Assistant and user turns render the agent's markdown as
@@ -90,9 +63,7 @@ function AgentChatReplyChoices({ choices, disabled, onChoose }: {
 export function AgentChatMessageView({
   message,
   activeProjectId,
-  onOpenShortsReview,
-  onChooseReply,
-  replyChoicesDisabled = false
+  onOpenShortsReview
 }: AgentChatMessageViewProps): ReactElement {
   const { t } = useI18n();
   const shortsReviewScope = useContext(AgentChatShortsReviewContext);
@@ -175,8 +146,6 @@ export function AgentChatMessageView({
         {labels.map((label, index) => <span key={`${index}-${label}`} className="agent-chat-draft-tag"><span>{label}</span></span>)}
       </div>}
       {text && <AgentChatMarkdown text={text} />}
-      {onChooseReply && parsed.choices.length > 0 && <AgentChatReplyChoices choices={parsed.choices}
-        disabled={replyChoicesDisabled} onChoose={onChooseReply} />}
     </div>
   );
 }
