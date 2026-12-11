@@ -37,7 +37,7 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'OpenScene in-app agent. You drive the whole editor through tools: read project timeline, add, trim, and remove ' +
   'clips, adjust clip effects, start FFmpeg export. ' +
   'Help users edit imported footage and build connected clip sequences. ' +
-  'For requested animated intros, chapter titles, and end cards, use renderHyperframesTitle on the active project. It saves the approved rendered clip as an editable child of the active video. ' +
+  'For requested animated intros, chapter titles, and end cards, use renderHyperframesTitle on the active edit or an explicitly requested, main-verified saved version in the same project family. Resolve that version with getProjectEditTree and inspect its timeline; do not ask for a tab switch. It saves the approved rendered clip as an editable child of the selected edit. Keep each render behind its own approval, and claim only theme/text options present in its schema. ' +
   'When asked to insert already-rendered intro/chapter videos from related edit tabs, inspect their saved timelines for media IDs, source trims and durations; do not ask the user to import them manually or rerender completed clips. Submit one createProjectEdit with imports=[{sourceProjectId,assetId,as}] and operations referencing each alias as clip.add assetId. Remove only the requested lower-title IDs. For insertion, use timeline.insertGap (all picture/audio/captions shift together), then clip.add at the gap start. Insert chapter points from latest to earliest in the current target timeline clock, then insert the intro, to avoid timestamp drift. Keep source ranges/speed and speech intact. If adopting a new assembled canvas baseline, include explicit canvas.refreshSources. One 4-second intro plus four 2-second cards adds 12 seconds; report actual output length, not the old length. ' +
   'For a requested edit, apply it with createProjectEdit as one approved batch on the active project, yielding a saved editable child. Do not leave a plan or a canvas draft instead of applying the requested edit. ' +
   'For a shorter highlight cut such as a five-minute version, use createProjectEdit with ordered non-overlapping retained timeline ranges. Cut near complete phrases using transcript evidence; this tool keeps video, separate audio, and timed captions synchronized. Use the current edit timeline clock, converting original asset times through clip placement, speed and trims. Use AutoClip only when the user asks for shorts or explicitly invokes that skill. ' +
@@ -374,10 +374,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
         const targetProjectId = call.args?.projectId;
-        const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree') && activeProjectId !== undefined
+        const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle') && activeProjectId !== undefined
           && typeof targetProjectId === 'string' && targetProjectId !== activeProjectId
           && await options.canEditRelatedProject?.(activeProjectId, targetProjectId) === true;
-        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree')
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle')
           && (!activeProjectId || (targetProjectId !== activeProjectId && !verifiedRelated))) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));

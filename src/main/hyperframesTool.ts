@@ -9,6 +9,7 @@ import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ComfyShotService } from './comfyShotService';
 import type { ProjectStore } from './projectStore';
 import { setTimeout as delay } from 'node:timers/promises';
+import { areSavedProjectVersionsRelated } from './projectEditFamily';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { localProcesses } from './localProcesses';
 import { toolProgressReporter } from './agentToolProgress';
@@ -130,8 +131,13 @@ export function createHyperframesTool(
 ) {
   return tool(async (input, config) => {
     const context = config?.configurable?.editProjectContext;
-    const project = typeof context === 'string' ? parseEditAgentProjectContext(JSON.parse(context)) : null;
-    if (project?.projectId !== input.projectId) return { success: false, error: 'Open the project that will receive the motion title.' };
+    const project = (() => {
+      try { return typeof context === 'string' ? parseEditAgentProjectContext(JSON.parse(context)) : null; }
+      catch { return null; }
+    })();
+    if (!project || !await areSavedProjectVersionsRelated(projects, project.projectId, input.projectId)) {
+      return { success: false, error: 'Choose a saved edit in this project for the motion title.' };
+    }
     const signal = AbortSignal.any([AbortSignal.timeout(5 * 60_000), ...(config?.signal ? [config.signal] : [])]);
     const report = toolProgressReporter(config);
     signal.throwIfAborted();
@@ -166,7 +172,7 @@ export function createHyperframesTool(
     }
   }, {
     name: 'renderHyperframesTitle',
-    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the active project. First use may download the pinned CLI and its browser runtime. Requires approval. Use plain title and subtitle text only.',
+    description: 'Render an animated intro, chapter title, or end card with the local HyperFrames CLI and save it as an editable child of the requested saved edit in the current project family. Inspect getProjectEditTree/getProjectTimeline to resolve an explicit target; no tab switch is needed for verified related versions. First use may download the pinned CLI and its browser runtime. Requires approval. Use plain title and subtitle text only.',
     schema: inputSchema
   });
 }
