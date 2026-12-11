@@ -1,3 +1,5 @@
+import { fadeDurations } from './clipFades';
+import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
  * never runs anything, which is why it belongs in shared: the desktop hands the
@@ -8,7 +10,7 @@ import { layoutCaptionText } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
-import { clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
+import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
 import type {
   AudioTimelineTrack,
   PersistedTimelineClip,
@@ -118,23 +120,74 @@ function colourFilter(clip: PersistedTimelineClip): readonly string[] {
   ];
 }
 
+function videoAlphaFadeFilter(direction: 'in' | 'out', startMs: number, durationMs: number, easing: PersistedTimelineClip['effects']['easing']): string | null {
+  const durSec = seconds(durationMs);
+  if (durationMs <= 0 || durSec === '0') return null;
+  const startSec = seconds(startMs);
+  if (!easing || easing === 'linear') {
+    return `fade=t=${direction}:st=${startSec}:d=${durSec}:alpha=1`;
+  }
+  const endSec = seconds(startMs + durationMs);
+  const progress = direction === 'in' ? `(T-${startSec})/${durSec}` : `(${endSec}-T)/${durSec}`;
+  const eased = buildFfmpegEasingExpr(progress, easing);
+  const enable = direction === 'in' ? `lte(t,${endSec})` : `gte(t,${startSec})`;
+  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${eased}':enable='${enable}'`;
+}
+
+function clipFadeFilters(clip: PersistedTimelineClip, audio: boolean, popFadeInMs = 0, popFadeOutMs = 0): readonly string[] {
+  const duration = clipDurationMs(clip);
+  const windows = fadeDurations(duration, clip.effects);
+  const offset = audio ? 0 : clip.timelineStartMs;
+  const filters: string[] = [];
+  if (audio) {
+    const audioCurve = ffmpegAudioFadeCurve(clip.effects.easing);
+    const curve = audioCurve ? `:curve=${audioCurve}` : '';
+    const fadeInSec = seconds(windows.fadeInMs);
+    const fadeOutSec = seconds(windows.fadeOutMs);
+    if (windows.fadeInMs > 0 && fadeInSec !== '0') {
+      filters.push(`afade=t=in:st=${seconds(offset)}:d=${fadeInSec}${curve}`);
+    }
+    if (windows.fadeOutMs > 0 && fadeOutSec !== '0') {
+      filters.push(`afade=t=out:st=${seconds(offset + duration - windows.fadeOutMs)}:d=${fadeOutSec}${curve}`);
+    }
+    return filters;
+  }
+  const easing = clip.effects.easing;
+  const fadeIn = videoAlphaFadeFilter('in', offset, windows.fadeInMs, easing);
+  if (fadeIn) filters.push(fadeIn);
+  const fadeOut = videoAlphaFadeFilter('out', offset + duration - windows.fadeOutMs, windows.fadeOutMs, easing);
+  if (fadeOut) filters.push(fadeOut);
+  const popIn = videoAlphaFadeFilter('in', offset, popFadeInMs, easing);
+  if (popIn) filters.push(popIn);
+  const popOut = videoAlphaFadeFilter('out', offset + duration - popFadeOutMs, popFadeOutMs, easing);
+  if (popOut) filters.push(popOut);
+  return filters;
+}
+
 function videoFilter(
   clip: PersistedTimelineClip,
   inputIndex: number,
   outputLabel: string,
-  fades: readonly string[] = []
+  fades: readonly string[] = [],
+  motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 }
 ): string {
   const start = seconds(clip.sourceStartMs);
   const end = seconds(clip.sourceEndMs);
   const offset = seconds(clip.timelineStartMs);
   const speed = clipSpeed(clip);
   const rotation = Number((clip.effects.rotation * Math.PI / 180).toFixed(8));
+  const staticScaleFilter = motion.scaleExpr
+    ? null
+    : `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`;
+  const dynamicScaleFilter = motion.scaleExpr
+    ? `scale=w='max(2,trunc(iw*(${motion.scaleExpr})/2)*2)':h='max(2,trunc(ih*(${motion.scaleExpr})/2)*2)':eval=frame`
+    : null;
   return [
     `[${inputIndex}:v:0]trim=start=${start}:end=${end}`,
     // Retimed before it is offset, so the clip lands where the timeline says
     // rather than where its original length would have put it.
     `setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`,
-    `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`,
+    ...(staticScaleFilter ? [staticScaleFilter] : []),
     'format=rgba',
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     `rotate=${rotation}:fillcolor=black@0`,
@@ -146,7 +199,11 @@ function videoFilter(
     // The transition ramps come after the clip's own opacity, so they scale it
     // rather than replace it: a clip held at 50% still dips to nothing.
     `colorchannelmixer=aa=${clip.effects.opacity}`,
-    ...fades
+    ...clipFadeFilters(clip, false, motion.popFadeInMs, motion.popFadeOutMs),
+    ...fades,
+    // Dynamic frame-evaluated scaling runs last so upstream filters (rotate, eq, fade)
+    // keep a constant frame size while overlay handles per-frame overlay_w/overlay_h.
+    ...(dynamicScaleFilter ? [dynamicScaleFilter] : [])
   ].join(',') + `[${outputLabel}]`;
 }
 
@@ -197,6 +254,7 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Rebuild from the output sample count before adding timeline silence.
     'asetpts=N/SR/TB',
     `volume=${clipOnlyGain(clip)}`,
+    ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
   ].join(',');
@@ -334,6 +392,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     ...tempoFilters(clipSpeed(clip)),
     'asetpts=N/SR/TB',
     `volume=${trackGain(track, clip)}`,
+    ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `pan=stereo|c0=${left}*c0|c1=${right}*c1`,
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
@@ -403,11 +462,16 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   videoClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, transitionFades(clip, input.timeline.transitions)));
+    const motion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, transitionFades(clip, input.timeline.transitions), motion));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip);
-    const x = `(main_w-overlay_w)/2+${clip.effects.positionX}`;
-    const y = `(main_h-overlay_h)/2+${clip.effects.positionY}`;
+    const x = motion.offsetXExpr
+      ? `(main_w-overlay_w)/2+${clip.effects.positionX}+(${motion.offsetXExpr})`
+      : `(main_w-overlay_w)/2+${clip.effects.positionX}`;
+    const y = motion.offsetYExpr
+      ? `(main_h-overlay_h)/2+${clip.effects.positionY}+(${motion.offsetYExpr})`
+      : `(main_h-overlay_h)/2+${clip.effects.positionY}`;
     filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);
     currentVideoLabel = nextLabel;
   });

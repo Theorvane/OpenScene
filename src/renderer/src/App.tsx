@@ -108,15 +108,24 @@ export function App(): ReactElement {
   const activePage = APP_PAGE_BY_ID[activePageId];
   const activeProjectContext = useMemo<EditAgentProjectContext | null>(() => {
     if (editor.project === null) return null;
+    const claimedRoot = editor.project.editVersion?.rootProjectId;
+    const rootProjectId =
+      claimedRoot && editor.projects.some(project => project.id === claimedRoot)
+        ? claimedRoot
+        : editor.project.id;
 
     return {
       projectId: editor.project.id,
+      rootProjectId,
+      familyProjectIds: editor.projects
+        .filter(project => project.id === rootProjectId || project.editVersion?.rootProjectId === rootProjectId)
+        .map(project => project.id),
       chatTab: 'edit',
       name: editor.project.name,
       assetCount: editor.project.assets.length,
       trackCount: editor.project.timeline.tracks.length
     };
-  }, [editor.project]);
+  }, [editor.project, editor.projects]);
 
   const setPagePanelRef = useCallback((pageId: AppPageId) => (element: HTMLElement | null): void => {
     if (element === null) {

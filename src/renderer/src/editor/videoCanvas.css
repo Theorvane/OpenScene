@@ -206,3 +206,18 @@
 .canvas-layout-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--os-ui-border); font-size: var(--os-font-size-xs); }
 .canvas-layout-tools select { color: var(--os-ui-fg); background: var(--os-ui-canvas); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); padding: 5px 8px; font: inherit; }
 .video-function-node__output label { display: inline-flex; align-items: center; gap: 3px; font-size: var(--os-font-size-xs); }
+
+.canvas-navigation-help {
+  padding: 10px 14px;
+  max-height: 160px;
+  overflow: auto;
+  color: var(--os-ui-fg-muted);
+  background: var(--os-ui-surface);
+  font-size: var(--os-font-size-xs);
+}
+.canvas-navigation-help p { margin: 0 0 6px; }
+.canvas-navigation-help ul { margin: 0; padding-inline-start: 20px; }
+.video-canvas__scroll:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
+.video-canvas__scroll[data-pan-ready] { cursor: grab; }
+.video-canvas__scroll[data-panning], .video-canvas__scroll[data-panning] * { cursor: grabbing; user-select: none; }
+.video-canvas__scroll[data-zooming], .video-canvas__scroll[data-zooming] * { cursor: ns-resize; user-select: none; }

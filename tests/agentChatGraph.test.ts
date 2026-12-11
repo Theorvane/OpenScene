@@ -10,6 +10,7 @@ import {
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
+import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 
 const READ_ONLY_TOOL_NAME = 'getJobStatus';
 const MUTATING_TOOL_NAME = 'exportProjectVideo';
@@ -67,6 +68,23 @@ function buildFailingSession(firstReply: AIMessage, failure: Error): AgentChatSe
 }
 
 describe('agent chat graph', () => {
+  it('supplies structured clarification instructions and preserves the model choices through the real session without invoking tools', async () => {
+    let prompt = '';
+    const reply = 'Choose the cut length.\n\n```openscene-choices\n' + JSON.stringify({ choices: [
+      { label: 'Full length', message: 'Keep full length.' }, { label: 'Highlights', message: 'Help me choose a shorter duration.' }
+    ] }) + '\n```';
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools: fakeTools, mutatingToolNames: MUTATING_TOOL_NAMES,
+      createModel: () => ({ invoke: async messages => { prompt = String(messages[0]!.content); return new AIMessage(reply); } })
+    }));
+    const result = await session.sendMessage({ conversationId: 'choice-question', text: 'Use Style Cut', modelId: 'qwen2.5-coder' });
+    expect(prompt).toContain(AGENT_REPLY_CHOICES_POLICY);
+    expect(result.status).toBe('idle');
+    expect(result.pendingApproval).toBeNull();
+    expect(result.messages.at(-1)?.text).toBe(reply);
+    expect(result.messages.some(message => message.role === 'tool')).toBe(false);
+    expect(parseAgentChatChoices(result.messages.at(-1)!.text).choices).toHaveLength(2);
+  });
   it('requires a fresh approval for each brand-style save and refuses a different project', async () => {
     const name = 'saveProjectBrandStyle';
     const server = new OpenVideoMcpServer();
@@ -203,24 +221,50 @@ describe('agent chat graph', () => {
     expect(failed.messages[2]!.text).toBe('and now?');
   });
 
-  it('stops asking once the user allows a tool always, and carries a denial reason to the model', async () => {
-    const call = (id: string) => new AIMessage({
-      content: '',
-      tool_calls: [{ id, name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }]
+  it('stops asking once the user allows a scoped tool always, while keeping non-grouped exports per-call', async () => {
+    const editTool = tool(async ({ projectId }: { projectId: string }) => JSON.stringify({ success: true, projectId }), {
+      name: 'editProject',
+      description: 'Edit project timeline',
+      schema: z.object({ projectId: z.string() })
     });
-    const session = buildSession([call('call-1'), call('call-2'), call('call-3'), new AIMessage('Done.')]);
-
-    // First call asks, and "always" answers it.
-    const first = await session.sendMessage({ conversationId: 'c-perm', text: 'export it', modelId: 'qwen2.5-coder' });
+    const scopedBundle = buildAgentChatGraph({
+      tools: [...fakeTools, editTool],
+      mutatingToolNames: new Set([MUTATING_TOOL_NAME, 'editProject']),
+      createModel: scriptedModel([
+        new AIMessage({ content: '', tool_calls: [{ id: 'edit-1', name: 'editProject', args: { projectId: 'p1' } }] }),
+        new AIMessage({ content: '', tool_calls: [{ id: 'edit-2', name: 'editProject', args: { projectId: 'p1' } }] }),
+        new AIMessage('Edited.')
+      ])
+    });
+    const scopedSession = new AgentChatSessionManager(scopedBundle);
+    const activeProject = { projectId: 'p1', name: 'P1', assetCount: 1, trackCount: 1 };
+    const first = await scopedSession.sendMessage({ conversationId: 'c-perm', text: 'edit it', modelId: 'qwen2.5-coder', activeProject });
     expect(first.status).toBe('awaiting-approval');
-    const afterAlways = await session.respondToApproval({
+    expect(first.pendingApproval?.approvalGroup).toBe('timeline-edit');
+    const afterAlways = await scopedSession.respondToApproval({
       conversationId: 'c-perm',
       toolCallId: first.pendingApproval!.toolCallId,
       decision: 'always'
     });
-    // The next call of the same tool runs without another prompt.
     expect(afterAlways.status).not.toBe('awaiting-approval');
-    expect(afterAlways.messages.some((message) => message.role === 'tool' && message.toolName === MUTATING_TOOL_NAME)).toBe(true);
+    expect(afterAlways.messages.some((message) => message.role === 'tool' && message.toolName === 'editProject')).toBe(true);
+
+    // Non-grouped export tools fail closed: "always" only approves the current call.
+    const exportSession = buildSession([
+      new AIMessage({ content: '', tool_calls: [{ id: 'exp-1', name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }] }),
+      new AIMessage({ content: '', tool_calls: [{ id: 'exp-2', name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }] }),
+      new AIMessage('Done.')
+    ]);
+    const expFirst = await exportSession.sendMessage({ conversationId: 'c-exp', text: 'export it', modelId: 'qwen2.5-coder', activeProject });
+    expect(expFirst.status).toBe('awaiting-approval');
+    expect(expFirst.pendingApproval?.approvalGroup).toBeUndefined();
+    const expSecond = await exportSession.respondToApproval({
+      conversationId: 'c-exp',
+      toolCallId: expFirst.pendingApproval!.toolCallId,
+      decision: 'always'
+    });
+    expect(expSecond.status).toBe('awaiting-approval');
+    expect(expSecond.pendingApproval?.toolCallId).toBe('exp-2');
   });
 
   it('passes the denial reason back as a correction rather than a bare refusal', async () => {
@@ -484,6 +528,8 @@ describe('agent chat graph', () => {
 
     // The transcript shown to the user never contains raw base64 frames.
     expect(JSON.stringify(result.messages)).not.toContain(jpegBase64);
+    expect(result.messages.filter(message => message.role === 'user')).toHaveLength(1);
+    expect(result.messages.some(message => message.text.includes('[OpenScene] Visual evidence'))).toBe(false);
     const toolMessage = result.messages.find((m) => m.role === 'tool');
     expect(toolMessage?.text).toContain('Sampled 2 frames');
     expect(result.messages.at(-1)?.text).toBe('The clip opens on a city skyline.');

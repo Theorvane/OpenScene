@@ -1,3 +1,4 @@
+import { usageAccountKey, readUsageResponse } from './localSubscriptionUsage';
 import type { CodexQuota, ProviderQuotaWindow, ProviderRecentRequest } from '../shared/providerUsage';
 import type { LocalChatRuntime } from '../shared/agentChat';
 
@@ -21,15 +22,18 @@ export async function readCodexQuota(service: { acquireCredentials(): Promise<{ 
   const unavailable: CodexQuota = { state: 'unavailable', windows: [] };
   try {
     const credentials = await service.acquireCredentials();
-    const response = await fetchImpl('https://chatgpt.com/backend-api/wham/usage', {
-      headers: { Authorization: `Bearer ${credentials.accessToken}`, 'ChatGPT-Account-Id': credentials.accountId, Accept: 'application/json' },
-      redirect: 'error', signal: AbortSignal.timeout(10_000)
-    });
-    if (!response.ok) return unavailable;
-    const windows = parseCodexQuota(await response.json());
+    let windows: ProviderQuotaWindow[] = [];
+    try {
+      const response = await fetchImpl('https://chatgpt.com/backend-api/wham/usage', {
+        headers: { Authorization: `Bearer ${credentials.accessToken}`, 'ChatGPT-Account-Id': credentials.accountId, Accept: 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(10_000)
+      });
+      if (response.ok) windows = parseCodexQuota(await readUsageResponse(response));
+      else await response.body?.cancel();
+    } catch { /* Keep a verified identity for a same-account CLI fallback. */ }
     const current = await service.acquireCredentials();
     if (current.accountId !== credentials.accountId || current.accessToken !== credentials.accessToken) return unavailable;
-    return windows.length ? { state: 'available', windows } : unavailable;
+    return { state: windows.length ? 'available' : 'unavailable', windows, accountKey: usageAccountKey('codex', credentials.accountId) };
   } catch { return unavailable; }
 }
 

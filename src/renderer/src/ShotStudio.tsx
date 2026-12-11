@@ -1,3 +1,4 @@
+import { GenerateSpeechDialog } from './GenerateSpeechDialog';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import { parseShotNotes, type ShotNotes } from '../../shared/productionAssets';
 import type { ComfyShotJob, ComfyShotStart, HyperframesTitle } from '../../shared/comfyShot';
@@ -8,6 +9,7 @@ import { CloudVideoDialog } from './CloudVideoDialog';
 import { ProductionSequenceDialog } from './ProductionSequenceDialog';
 import { HyperframesTitleDialog } from './HyperframesTitleDialog';
 import { GenerateReferenceImage, ReferenceShotPicker } from './ProductionReferences';
+import { useCanvasNavigation } from './editor/useCanvasNavigation';
 import { useI18n } from './i18n';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 
@@ -147,21 +149,25 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   const [wires, setWires] = useState<readonly { id: Port; path: string }[]>([]);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
+  const [nodeSizes, setNodeSizes] = useState<Partial<Record<NodeId, { width: number; height: number }>>>({});
   const visiblePorts = order.flatMap(id => INPUTS.filter(port => port.id === id));
   const setLinks = (update: (current: readonly Port[]) => readonly Port[]): void =>
     setGraph(current => ({ ...current, links: update(current.links) }));
   const position = (id: NodeId): Point => moving?.id === id ? moving.point : graph.positions?.[id] ?? defaultPosition(id, order);
   const activeNodes = [...order, 'output' as const];
-  const width = Math.max(622, ...activeNodes.map(id => position(id).x + (id === 'output' ? 304 : 264)));
-  const height = Math.max(390, ...activeNodes.map(id => position(id).y + (id === 'output' ? 340 : 254)));
-  const zoom = manualZoom ?? Math.max(ZOOM_MIN, Math.min(1,
-    viewportWidth ? (viewportWidth - 12) / Math.max(622, ...activeNodes.map(id => (graph.positions?.[id] ?? defaultPosition(id, order)).x + (id === 'output' ? 304 : 264))) : 1));
+  const nodeWidth = (id: NodeId): number => nodeSizes[id]?.width ?? (id === 'output' ? 280 : 240);
+  const nodeHeight = (id: NodeId): number => nodeSizes[id]?.height ?? (id === 'output' ? 340 : 254);
+  const width = Math.max(622, ...activeNodes.map(id => position(id).x + nodeWidth(id) + 24));
+  const height = Math.max(390, ...activeNodes.map(id => position(id).y + nodeHeight(id) + 24));
+  const automaticZoom = Math.max(ZOOM_MIN, Math.min(1,
+    viewportWidth ? (viewportWidth - 12) / Math.max(622, ...activeNodes.map(id => (graph.positions?.[id] ?? defaultPosition(id, order)).x + nodeWidth(id) + 24)) : 1));
+  const zoom = manualZoom ?? automaticZoom;
   const fitView = (): void => {
     const element = viewport.current;
     if (!element) return;
-    setManualZoom(Math.max(ZOOM_MIN, Math.min(1, (element.clientWidth - 12) / width, (element.clientHeight - 12) / height)));
-    element.scrollTo({ left: 0, top: 0 });
+    navigation.resetView(Math.max(ZOOM_MIN, Math.min(1, (element.clientWidth - 12) / width, (element.clientHeight - 12) / height)));
   };
+  const navigation = useCanvasNavigation({ viewport, zoom, setZoom: setManualZoom, active: true, fit: fitView, zoomRange: [ZOOM_MIN, ZOOM_MAX] });
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -203,6 +209,13 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
     const canvas = plane.current;
     if (!canvas) return;
     const updateWires = (): void => {
+      // offset dimensions are unscaled border boxes; transformed rects would count zoom twice.
+      const sizes: Partial<Record<NodeId, { width: number; height: number }>> = {};
+      for (const id of NODE_IDS) {
+        const node = canvas.querySelector<HTMLElement>(`[data-shot-node="${id}"]`);
+        if (node && node.offsetWidth > 0 && node.offsetHeight > 0) sizes[id] = { width: node.offsetWidth, height: node.offsetHeight };
+      }
+      setNodeSizes(previous => NODE_IDS.every(id => previous[id]?.width === sizes[id]?.width && previous[id]?.height === sizes[id]?.height) ? previous : sizes);
       const origin = canvas.getBoundingClientRect();
       const center = (port: Element): Point => {
         const box = port.getBoundingClientRect();
@@ -339,19 +352,19 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
           <Button size="sm" onClick={() => setGraph(current => ({ ...current, positions: {} }))}>{t('Auto arrange')}</Button>
           <Button size="sm" onClick={fitView}>{t('Fit')}</Button>
           <Button size="sm" aria-label={t('Zoom out')} disabled={zoom <= ZOOM_MIN}
-            onClick={() => setManualZoom(Math.max(ZOOM_MIN, zoom - 0.1))}>{String.fromCharCode(8722)}</Button>
-          <Button size="sm" aria-label={t('Reset zoom')} onClick={() => setManualZoom(null)}>{Math.round(zoom * 100)}%</Button>
+            onClick={() => navigation.zoomTo(zoom / 1.2)}>{String.fromCharCode(8722)}</Button>
+          <Button size="sm" aria-label={t('Reset zoom')} onClick={() => { navigation.resetView(automaticZoom); setManualZoom(null); }}>{Math.round(zoom * 100)}%</Button>
           <Button size="sm" aria-label={t('Zoom in')} disabled={zoom >= ZOOM_MAX}
-            onClick={() => setManualZoom(Math.min(ZOOM_MAX, zoom + 0.1))}>+</Button>
+            onClick={() => navigation.zoomTo(zoom * 1.2)}>+</Button>
         </div>
-        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} aria-label={t('Shot canvas')}
+        <div ref={viewport} className="video-canvas__scroll shot-graph" tabIndex={0} role="region" aria-label={t('Shot canvas')} aria-description={t("Pinch or Ctrl/Cmd and scroll to zoom. Ctrl/Cmd and drag up to zoom in, down to zoom out. Space and drag or middle-button drag to pan. Plus and minus zoom, zero resets, F fits, arrow keys pan.")}
           onKeyDown={event => { if (event.key === 'Escape') setPendingPort(null); }}>
           <div className="shot-graph__extent" style={{ width: width * zoom, height: height * zoom }}>
             <div ref={plane} className="video-canvas__plane shot-graph__plane" style={{ width, height, transform: `scale(${zoom})` }}>
               <svg className="video-canvas__wires shot-graph__wires" aria-hidden="true">
                 {wires.map(wire => <path key={wire.id} d={wire.path} />)}
               </svg>
-              {visiblePorts.map(port => <article key={port.id} aria-label={t(port.label)} className={`shot-graph__node video-node${pendingPort === port.id ? ' video-node--selected' : ''}`}
+              {visiblePorts.map(port => <article key={port.id} data-shot-node={port.id} aria-label={t(port.label)} className={`shot-graph__node video-node${pendingPort === port.id ? ' video-node--selected' : ''}`}
                 style={{ left: position(port.id).x, top: position(port.id).y }}>
                 <header onPointerDown={event => startMove(event, port.id)} onPointerMove={move} onPointerUp={endMove} onPointerCancel={endMove}>
                   <h2>{t(port.label)}</h2>
@@ -373,6 +386,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
                   {port.id !== 'images' && <option value="">{t('None')}</option>}
                   {project.assets.filter(asset => asset.kind === port.kind).map(asset => <option value={asset.id} key={asset.id}>{asset.displayName}</option>)}
                 </select>
+                {port.id === 'audio' && <GenerateSpeechDialog editor={editor} onCreated={id => setGraph(current => ({ ...current, audio: id }))} />}
                 {port.id === 'scene' && <div className="production-studio__cards">
                   <ReferenceShotPicker editor={editor} onPick={id => setGraph(current => ({ ...current, scene: id }))} />
                   <SceneNodeTools />
@@ -396,7 +410,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
                   </Button>
                 </div>
               </article>)}
-            <article className="shot-graph__node video-node video-function-node shot-graph__output" aria-label={t('Generated shot')}
+            <article data-shot-node="output" className="shot-graph__node video-node video-function-node shot-graph__output" aria-label={t('Generated shot')}
               style={{ left: position('output').x, top: position('output').y }}>
               <header onPointerDown={event => startMove(event, 'output')} onPointerMove={move} onPointerUp={endMove} onPointerCancel={endMove}>
                 <strong>{t('Generated shot')}</strong>
