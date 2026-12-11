@@ -246,7 +246,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               })}
             </AgentChatShortsReviewContext.Provider>
 
-            {pendingApproval && !activity && (
+            {pendingApproval && !isBusy && !activity && (
               <section key={pendingApproval.toolCallId} className="agent-chat-approval" aria-labelledby="agent-chat-approval-title" aria-busy={isBusy}>
                 <header className="agent-chat-approval__header" role="status">
                   <span className="agent-chat-approval__icon" aria-hidden="true">
