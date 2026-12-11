@@ -194,7 +194,10 @@ export class AgentChatSessionManager {
       // with the summary followed by the untouched recent tail.
       await this.checkpointer.deleteThread(input.conversationId);
       const seeded = [new HumanMessage(`${COMPACTION_SUMMARY_PREFIX}\n\n${summary}`), ...recent];
-      await this.graph.updateState(config, { messages: seeded });
+      await this.graph.updateState(config, { messages: seeded,
+        approvedToolScopes: (snapshot.values as { approvedToolScopes?: string[] }).approvedToolScopes ?? [],
+        alwaysAllowedTools: (snapshot.values as { alwaysAllowedTools?: string[] }).alwaysAllowedTools ?? []
+      });
 
       const state = await this.graph.getState(config);
       const compacted = ((state.values as { messages?: BaseMessage[] } | undefined)?.messages ?? []) as BaseMessage[];

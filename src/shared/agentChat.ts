@@ -1,3 +1,4 @@
+import type { AgentApprovalGroup } from './agentApprovalGroups';
 import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
 
@@ -49,6 +50,8 @@ export type AgentChatToolProgress = {
 export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName: string };
 
 export interface AgentToolCallProposal {
+  /** Main-process validated eligibility; omitted for exact-action/spend tools. */
+  readonly approvalGroup?: AgentApprovalGroup;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
@@ -99,7 +102,7 @@ export interface AgentChatSendInput {
 }
 
 /**
- * `approve` runs the call once; `always` also stops asking for that tool for
+ * `approve` runs the call once; `always` allows a validated scoped capability (when advertised), otherwise that tool for
  * the rest of the conversation; `deny` refuses it and may carry feedback that
  * reaches the model as a correction instead of a bare refusal.
  */

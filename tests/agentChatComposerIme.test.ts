@@ -7,7 +7,7 @@ const draftModule = '../src/renderer/src/agentChatDraft.ts';
 const { readChatDraft } = await import(draftModule);
 
 const fixture = vi.hoisted(() => ({
-  send: vi.fn(), setInput: vi.fn(), input: undefined as string | undefined,
+  send: vi.fn(), respond: vi.fn(), setInput: vi.fn(), input: undefined as string | undefined,
   busy: false, activity: null as AgentChatToolActivity | null,
   messages: [] as AgentChatDisplayMessage[], ready: true,
   pending: null as AgentToolCallProposal | null, queue: [] as { id: string; text: string }[]
@@ -19,7 +19,7 @@ vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({
   activity: fixture.activity,
   interactionMode: 'project-tools', activeProject: null, sendMessage: fixture.send,
   queuedMessages: fixture.queue,
-  changeInteractionMode: vi.fn(), respondToApproval: vi.fn(), resetConversation: vi.fn(), compactConversation: vi.fn()
+  changeInteractionMode: vi.fn(), respondToApproval: fixture.respond, resetConversation: vi.fn(), compactConversation: vi.fn()
 }) }));
 vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => null }));
 vi.mock('../src/renderer/src/AgentChatSessionPicker', () => ({ AgentChatSessionPicker: () => null }));
@@ -34,6 +34,7 @@ afterEach(() => {
   act(() => cleanup?.());
   cleanup = undefined;
   fixture.send.mockClear();
+  fixture.respond.mockClear();
   fixture.setInput.mockClear();
   fixture.input = undefined;
   fixture.busy = false;
@@ -204,4 +205,20 @@ it('skips general loading and keeps measured tool progress', async () => {
   fixture.activity = { toolName: 'exportSpeechSubtitles', stage: 'transcribing', percent: 35 };
   await act(async () => root.render(createElement(AgentChatPanel)));
   expect(host.querySelector('progress')?.value).toBe(35);
+});
+
+it('defaults eligible approval to scoped reuse while retaining one-call approval', async () => {
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  fixture.pending = { toolCallId: 'speech-1', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  const primary = host.querySelector<HTMLButtonElement>('.agent-chat-approval__actions .os-ui-button--primary')!;
+  expect(primary.textContent).toMatch(/음성 전사 허용|Allow transcription/);
+  await act(async () => primary.click());
+  expect(fixture.respond).toHaveBeenCalledWith('always');
+  const once = [...host.querySelectorAll<HTMLButtonElement>('.agent-chat-approval__actions button')].find(b => /한 번 승인|Approve once/.test(b.textContent ?? ''))!;
+  await act(async () => once.click());
+  expect(fixture.respond).toHaveBeenCalledWith('approve');
 });

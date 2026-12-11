@@ -62,6 +62,9 @@ Map source timecodes into the selected clip's timeline placement, source range a
 
 The main process resolves project/asset IDs to authorized files. Credentials, executable paths and FFmpeg arguments stay in main. Only explicitly classified read-only tools run without the mutation gate; edits, exports and transcript inspection follow approval rules. Saving pending UI changes before agent execution keeps the tool's project current; saved mutations refresh the editor.
 
+For transcription and timeline-edit capabilities, the approval card defaults to allowing similar actions in the same in-memory conversation, active project and selected model/auth/endpoint scope. This includes multiple transcription ranges in one response. “Approve once” still authorizes only the pending call; a denial creates no grant. Exports, external MCP calls, provider-billed and exact-action tools keep their separate approval rules. Compaction retains in-memory grants; resetting the conversation or restarting the app clears them, and persisted message history cannot recreate them.
+
+
 The selected model may receive project context, sampled frames and transcripts for the authorized operation. Local media processing does not make an external provider request local. Report the active provider's limits and charges accurately.
 
 ## Desktop export
