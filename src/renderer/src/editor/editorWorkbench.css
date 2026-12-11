@@ -213,3 +213,72 @@
 .timeline-panel .timeline-track-button[data-insert] { inline-size: auto; padding-inline: var(--os-space-1); }
 .timeline-track-button[data-tone="danger"][aria-pressed="true"] { color: var(--os-ui-danger); background: var(--os-ui-danger-bg); }
 .timeline-track-button[data-tone="warning"][aria-pressed="true"] { color: var(--os-ui-warn); background: var(--os-ui-warn-bg); }
+
+/* In compact desktop windows, Properties moves into the right resource sidebar
+   so the center workbench stays a bounded monitor + timeline grid without
+   overflowing into a tall flex column. */
+@container (max-width: 1100px) {
+  .desktop-shell .os-editor-workbench.os-editor-workbench--unified.os-editor-workbench--left-hidden:is(.os-editor-workbench--inspector-hidden, .os-editor-workbench--inspector-floating, .os-editor-workbench--inspector-in-sidebar):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    display: grid;
+    overflow-y: hidden;
+    grid-template-areas: "header" "program" "splitter" "timeline";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      0
+      minmax(0, var(--editor-program-percent, 58fr))
+      0
+      minmax(100px, var(--editor-timeline-percent, 42fr));
+  }
+
+  .desktop-shell .os-editor-workbench.os-editor-workbench--unified.os-editor-workbench--left-hidden:not(.os-editor-workbench--inspector-hidden):not(.os-editor-workbench--inspector-floating):not(.os-editor-workbench--inspector-in-sidebar):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    display: grid;
+    overflow-y: hidden;
+    grid-template-areas: "header" "program" "splitter" "timeline" "inspector";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      auto
+      minmax(0, var(--editor-program-percent, 58fr))
+      0
+      minmax(100px, var(--editor-timeline-percent, 42fr))
+      clamp(140px, 40%, 240px);
+  }
+}
+
+@media (max-width: 1120px) {
+  .desktop-shell .os-editor-workbench.os-editor-workbench--unified.os-editor-workbench--left-hidden:is(.os-editor-workbench--inspector-hidden, .os-editor-workbench--inspector-floating, .os-editor-workbench--inspector-in-sidebar):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    display: grid;
+    overflow-y: hidden;
+    grid-template-areas: "header" "program" "splitter" "timeline";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      0
+      minmax(0, var(--editor-program-percent, 58fr))
+      0
+      minmax(100px, var(--editor-timeline-percent, 42fr));
+  }
+}
+
+/* Retained tool-dock layouts also need an explicit fifth Properties row. */
+@container (max-width: 900px) {
+  .desktop-shell .os-editor-workbench.os-editor-workbench--tools-right:not(.os-editor-workbench--inspector-hidden):not(.os-editor-workbench--inspector-floating):not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) {
+    grid-template-rows:
+      auto
+      minmax(0, var(--editor-program-percent, 58fr))
+      0
+      minmax(100px, var(--editor-timeline-percent, 42fr))
+      clamp(140px, 40%, 240px);
+  }
+
+  .os-editor-workbench--tools-right > .os-editor-workbench__inspector {
+    max-block-size: none;
+    overflow: hidden;
+  }
+}
+
+.inspector-panel > .panel-heading,
+.inspector-panel > [role="tablist"] { flex-shrink: 0; }
+.inspector-panel__content { overscroll-behavior: contain; scrollbar-gutter: stable; }
+.clip-fades .property-group__heading { flex-wrap: wrap; }
+.clip-fade-field { display: grid; gap: var(--os-space-1); min-inline-size: 0; }
+.clip-fade-field__label { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
+.clip-fades .inspector-help { overflow-wrap: anywhere; }

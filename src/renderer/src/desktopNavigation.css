@@ -87,7 +87,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-block-end: 1px solid var(--os-ui-border);
 }
-.desktop-resource-sidebar :is(.asset-bin, .title-tool-panel) {
+.desktop-resource-sidebar :is(.asset-bin, .title-tool-panel, .inspector-panel) {
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -562,4 +562,8 @@
 @container resource-tools (width < 170px) {
   .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
   .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
+}
+@container resource-tools (width < 204px) {
+  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
+  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
 }

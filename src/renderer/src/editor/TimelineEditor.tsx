@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type Rea
 import { EditorWorkbenchShell } from './workbench/EditorWorkbenchShell';
 
 import { AssetMetadataProbeHost } from './AssetMetadataProbeHost';
-import { EDITOR_INSPECTOR_DOCK_TAB_IDS, getDefaultEditorDockTabs, getDefaultEditorLeftDockTabId } from './dockTabs';
+import { EDITOR_INSPECTOR_DOCK_TAB_IDS, getDefaultEditorLeftDockTabId, getDefaultInspectorTabId, getInspectorTabDefinitions } from './dockTabs';
 import type { EditorLeftDockTabId } from './dockTabs';
+import { useCompactInspectorHost } from './compactInspectorHost';
 import { EditorFloatingPanelFrame } from './EditorFloatingPanelFrame';
 import {
   bringEditorFloatingPanelToFront,
@@ -40,7 +41,6 @@ import { useAgentChat } from '../AgentChatContext';
 import { WorkspaceShell } from '../../components/workspace';
 import { Button } from '../../components/ui';
 import '../../styles/workspace-shell.css';
-import type { TabDefinition } from '../ui';
 import { VideoConnectionCanvas } from './VideoConnectionCanvas';
 import './videoCanvas.css';
 import './editorWorkbench.css';
@@ -64,29 +64,6 @@ type TimelineEditorProps = {
   readonly onSelectProject?: (projectId: string) => void;
 };
 
-const INSPECTOR_TAB_LABELS: Readonly<Record<InspectorTabId, string>> = {
-  asset: 'Asset',
-  selection: 'Selection'
-};
-
-function getInspectorTabs(editor: TimelineEditorController): readonly TabDefinition<InspectorTabId>[] {
-  const dockTabs = editor.project === null ? null : getDefaultEditorDockTabs(editor.project).inspector;
-
-  return EDITOR_INSPECTOR_DOCK_TAB_IDS.map((tabId) => {
-    const dockTab = dockTabs?.find((tab) => tab.id === tabId);
-    const label = tabId === 'selection' ? 'Clip' : dockTab?.label ?? INSPECTOR_TAB_LABELS[tabId];
-    // Without a project there is nothing to inspect at all.
-    const disabled = editor.project === null ? true : dockTab?.disabled === true;
-
-    return disabled ? { id: tabId, label, disabled: true } : { id: tabId, label };
-  });
-}
-
-type InspectorIdentityInput = {
-  readonly selectedAssetId: string;
-  readonly selectedClipId: string;
-};
-
 type EditorWorkspaceStyle = CSSProperties & {
   readonly '--editor-left-dock-width': string;
   readonly '--editor-inspector-width': string;
@@ -106,11 +83,6 @@ type FloatingPanelRenderInput = {
   readonly floatingPanel: EditorFloatingPanel;
   readonly panelId: EditorFloatingPanelId;
 };
-
-function getDefaultInspectorTabId({ selectedAssetId, selectedClipId }: InspectorIdentityInput): InspectorTabId {
-  if (selectedAssetId.length > 0 && selectedClipId.length === 0) return 'asset';
-  return 'selection';
-}
 
 export function TimelineEditor({ sourcePreview, preferProgramPreview = false, onSourcePreviewChange, editorView: controlledView, onEditorViewChange, active = true, useDesktopChrome = false, editor, onProjectSettings, onOpenSettings, onProjects, onSelectProject }: TimelineEditorProps): ReactElement {
   const { t } = useI18n();
@@ -149,6 +121,8 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
   const [inspectorTabId, setInspectorTabId] = useState<InspectorTabId>('selection');
   const { layoutPreference, updateLayoutPreference } = useEditorLayoutPreference();
   const { shortcutPreferences } = useEditorShortcutPreference();
+  const { inspectorInRightSidebar, toggleCompactInspector } = useCompactInspectorHost();
+  const hostInspectorInSidebar = useDesktopChrome && !fullStageMode && inspectorInRightSidebar;
   const selectEditorView = (view: EditorViewMode): void => {
     if (view === 'timeline') setInspectingSource(false);
     setLocalView(view);
@@ -159,7 +133,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
       // The selected view remains usable when browser storage is unavailable.
     }
   };
-  const inspectorTabs = getInspectorTabs(editor);
+  const inspectorTabs = getInspectorTabDefinitions(editor.project);
   const projectIdentity = editor.project?.id ?? '';
   const selectedAssetIdentity = editor.selectedAsset?.id ?? '';
   const selectedClipIdentity = editor.selectedClip?.clip.id ?? '';
@@ -190,7 +164,8 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
     shortsMode ? 'os-editor-workbench--shorts' : null,
     fullStageMode || useDesktopChrome || !layoutPreference.leftDockVisible ? null : 'os-editor-workbench--tools-right',
     fullStageMode || useDesktopChrome || !layoutPreference.leftDockVisible ? 'os-editor-workbench--left-hidden' : null,
-    layoutPreference.inspectorVisible ? null : 'os-editor-workbench--inspector-hidden',
+    layoutPreference.inspectorVisible && !hostInspectorInSidebar ? null : 'os-editor-workbench--inspector-hidden',
+    hostInspectorInSidebar ? 'os-editor-workbench--inspector-in-sidebar' : null,
     `os-editor-workbench--inspector-${layoutPreference.inspectorPlacement}`
   ].filter((className): className is string => className !== null).join(' ');
 
@@ -203,13 +178,19 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
   const workspaceProjects = editor.projects.map((project) => ({ id: project.id, name: project.name, updatedAtLabel: project.updatedAt }));
 
   const inspectorPanel = <InspectorPanel activeTabId={inspectorTabId} editor={editor} tabs={inspectorTabs} onActiveTabChange={setInspectorTabId} />;
-  const dockedInspectorVisible = layoutPreference.inspectorVisible && layoutPreference.inspectorPlacement !== 'floating';
+  const dockedInspectorVisible = !hostInspectorInSidebar && layoutPreference.inspectorVisible && layoutPreference.inspectorPlacement !== 'floating';
   const floatingProjectVisible = layoutPreference.floatingPanels.project.floating;
   const floatingProgramVisible = layoutPreference.floatingPanels.program.floating;
   const floatingInspectorVisible = layoutPreference.inspectorVisible && layoutPreference.floatingPanels.inspector.floating;
   const floatingExportVisible = layoutPreference.floatingPanels.export.floating;
   const resetLayout = (): void => updateLayoutPreference(() => resetEditorLayoutPreference());
-  const toggleInspector = (): void => updateLayoutPreference(toggleEditorInspector);
+  const toggleInspector = (): void => {
+    if (hostInspectorInSidebar) {
+      toggleCompactInspector();
+      return;
+    }
+    updateLayoutPreference(toggleEditorInspector);
+  };
   const toggleLeftDock = (): void => updateLayoutPreference(toggleEditorLeftDock);
   const setFloatingPanelMode = (panelId: EditorFloatingPanelId, floating: boolean): void => {
     updateLayoutPreference((currentPreference) => setEditorFloatingPanelMode(currentPreference, panelId, floating));
@@ -365,7 +346,7 @@ export function TimelineEditor({ sourcePreview, preferProgramPreview = false, on
 
       inspector={!fullStageMode && dockedInspectorVisible ? inspectorPanel : null}
 
-      inspectorSplitter={fullStageMode ? null : <EditorInspectorSplitter
+      inspectorSplitter={fullStageMode || hostInspectorInSidebar ? null : <EditorInspectorSplitter
         inspectorPlacement={layoutPreference.inspectorPlacement}
         inspectorVisible={layoutPreference.inspectorVisible}
         inspectorWidth={layoutPreference.inspectorWidth}

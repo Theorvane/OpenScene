@@ -9,6 +9,8 @@ export const EDITOR_LEFT_DOCK_TAB_IDS = LEFT_DOCK_TAB_IDS;
 export const EDITOR_INSPECTOR_DOCK_TAB_IDS = INSPECTOR_DOCK_TAB_IDS;
 
 export type EditorLeftDockTabId = (typeof LEFT_DOCK_TAB_IDS)[number];
+export type EditorResourceTabId = EditorLeftDockTabId | 'properties';
+export type EditorInspectorTabId = (typeof INSPECTOR_DOCK_TAB_IDS)[number];
 export type EditorDockTabId = (typeof LEFT_DOCK_TAB_IDS)[number] | (typeof INSPECTOR_DOCK_TAB_IDS)[number];
 
 type EditorLeftDockIdentityInput = {
@@ -86,6 +88,36 @@ export function getDefaultEditorDockTabs(project: LocalProjectSnapshot): EditorD
 export function getDefaultEditorLeftDockTabId({ hasProject, selectedAssetId }: EditorLeftDockIdentityInput): EditorLeftDockTabId {
   if (selectedAssetId.length > 0) return 'media';
   return hasProject ? 'media' : 'project';
+}
+
+const INSPECTOR_TAB_LABELS: Readonly<Record<EditorInspectorTabId, string>> = {
+  asset: 'Asset',
+  selection: 'Selection'
+};
+
+export function getInspectorTabDefinitions(
+  project: LocalProjectSnapshot | null
+): readonly { readonly id: EditorInspectorTabId; readonly label: string; readonly disabled?: boolean }[] {
+  const dockTabs = project === null ? null : getDefaultEditorDockTabs(project).inspector;
+
+  return INSPECTOR_DOCK_TAB_IDS.map((tabId) => {
+    const dockTab = dockTabs?.find((tab) => tab.id === tabId);
+    const label = tabId === 'selection' ? 'Clip' : dockTab?.label ?? INSPECTOR_TAB_LABELS[tabId];
+    const disabled = project === null ? true : dockTab?.disabled === true;
+
+    return disabled ? { id: tabId, label, disabled: true } : { id: tabId, label };
+  });
+}
+
+export function getDefaultInspectorTabId({
+  selectedAssetId,
+  selectedClipId
+}: {
+  readonly selectedAssetId: string;
+  readonly selectedClipId: string;
+}): EditorInspectorTabId {
+  if (selectedAssetId.length > 0 && selectedClipId.length === 0) return 'asset';
+  return 'selection';
 }
 
 export function getNextEditorDockTabId({ currentTabId, key, tabs }: EditorDockNavigationInput): string {
