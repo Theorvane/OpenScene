@@ -65,8 +65,8 @@ export function useCanvasNavigation(input: Input) {
     };
     const reset = () => { space = false; delete element.dataset.panReady; stop(); };
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || !event.ctrlKey || !event.deltaY || pan || zoomDrag) return;
-      // Chromium reports trackpad pinch as a Ctrl-marked wheel event.
+      if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || (!event.ctrlKey && !event.metaKey) || !event.deltaY || pan || zoomDrag) return;
+      // Chromium reports trackpad pinch as Ctrl-marked wheel; Command also enables zoom.
       // The DOM API cannot reliably distinguish physical Ctrl+wheel from pinch.
       event.preventDefault();
       const rect = element.getBoundingClientRect();

@@ -37,12 +37,17 @@ const pointer = (type: string, values = {}, target: Element = viewport) => {
 };
 describe('canvas navigation', () => {
   it('leaves ordinary wheel and two-finger scrolling unzoomed', async () => {
-    for (const values of [{ deltaY: -100 }, { deltaX: 30, deltaY: -2 }, { deltaY: -10, metaKey: true }]) {
+    for (const values of [{ deltaY: -100 }, { deltaX: 30, deltaY: -2 }, { deltaY: -10, altKey: true }]) {
       const event = new WheelEvent('wheel', { ...values, bubbles: true, cancelable: true });
       await act(async () => viewport.dispatchEvent(event));
       expect(event.defaultPrevented).toBe(false);
     }
     expect(Number(viewport.dataset.zoom)).toBe(1);
+  });
+  it.each(['ctrlKey', 'metaKey'])('recognizes %s wheel zoom consistently', async modifier => {
+    const event = new WheelEvent('wheel', { deltaY: -100, [modifier]: true, bubbles: true, cancelable: true });
+    await act(async () => viewport.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true); expect(Number(viewport.dataset.zoom)).toBeGreaterThan(1);
   });
   it.each(['ctrlKey', 'metaKey'])('zooms with %s primary drag without panning or starting node movement', async modifier => {
     const node = viewport.querySelector('[data-node]')!; const nodeDown = vi.fn(); node.addEventListener('pointerdown', nodeDown);

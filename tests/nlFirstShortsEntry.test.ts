@@ -807,13 +807,17 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const plain = new WheelEvent('wheel', { deltaY: -100, cancelable: true, bubbles: true });
     await act(async () => viewport.dispatchEvent(plain));
     expect(plain.defaultPrevented).toBe(false); expect(plane.style.transform).toBe(before);
+    const commandWheel = new WheelEvent('wheel', { deltaY: -100, metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => viewport.dispatchEvent(commandWheel));
+    expect(commandWheel.defaultPrevented).toBe(true); expect(plane.style.transform).not.toBe(before);
+    const beforeDrag = plane.style.transform;
     const dispatch = (type: string, y: number) => {
       const event = new MouseEvent(type, { button: 0, clientX: 200, clientY: y, metaKey: true, bubbles: true, cancelable: true });
       Object.defineProperty(event, 'pointerId', { value: 1 });
       (type === 'pointerdown' ? viewport.querySelector('article header') ?? viewport : viewport).dispatchEvent(event);
     };
     await act(async () => { dispatch('pointerdown', 200); dispatch('pointermove', 180); dispatch('pointerup', 180); });
-    expect(plane.style.transform).not.toBe(before);
+    expect(plane.style.transform).not.toBe(beforeDrag);
     expect(bridge.saveTimeline).not.toHaveBeenCalled(); expect(comfyStart).not.toHaveBeenCalled();
   });
 
