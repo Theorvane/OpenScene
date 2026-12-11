@@ -34,7 +34,7 @@ const SETTINGS_SECTIONS = [
   { id: 'publishing', group: 'Workspace', title: 'Publishing Accounts', description: 'Connect YouTube, TikTok, or Instagram to deliver exported videos.' },
   { id: 'providers', group: 'AI', title: 'AI Provider Accounts', description: 'Connect OpenAI, Anthropic, other AI providers, and Ollama.' },
   { id: 'speech-generation', group: 'AI', title: 'Voice generation APIs', description: 'Connect OpenAI and ElevenLabs to create narration.' },
-  { id: 'video-generation', group: 'AI', title: 'Video generation APIs', description: 'Connect Seedance, Runway, and Luma for the generation canvas.' },
+  { id: 'video-generation', group: 'AI', title: 'Video generation APIs', description: 'Connect Google Flow (Flow credits), Seedance, Runway, and Luma for the generation canvas.' },
   { id: 'agent-extensions', group: 'AI', title: 'Agent Extensions', description: 'Import editing skills and register MCP servers.' },
   { id: 'edit-agent', group: 'AI', title: 'Edit Agent', description: 'Model choice shared by every editing view.' },
   { id: 'shortcuts', group: 'Workspace', title: 'Shortcuts', description: 'Timeline editor keyboard shortcut remapping.' },

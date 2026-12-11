@@ -1,52 +1,103 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import {
-  VIDEO_GENERATION_FORMATS, VIDEO_GENERATION_PROVIDERS, VIDEO_GENERATION_PROVIDER_IDS,
-  type VideoGenerationConnection, type CloudVideoShot, type VideoGenerationProviderId
+  GOOGLE_FLOW_VIDEO_MODEL_IDS,
+  GOOGLE_FLOW_VIDEO_RESOLUTIONS,
+  type GoogleFlowVideoModelId
+} from '../shared/googleFlow';
+import {
+  VIDEO_GENERATION_API_PROVIDER_IDS,
+  VIDEO_GENERATION_FORMATS,
+  VIDEO_GENERATION_PROVIDERS,
+  VIDEO_GENERATION_PROVIDER_IDS,
+  type CloudVideoShot,
+  type VideoGenerationApiProviderId,
+  type VideoGenerationConnection
 } from '../shared/videoGeneration';
 import type { ApiResponse } from '../shared/models';
 import type { AssetLibraryStore } from './assetLibraryStore';
 import type { CredentialStore } from './credentialStore';
+import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
 import { fail, ok } from './ipcResponses';
 import { downloadCloudVideoResult } from './reaGenerationDownload';
 
 const providerSchema = z.enum(VIDEO_GENERATION_PROVIDER_IDS);
+const apiProviderSchema = z.enum(VIDEO_GENERATION_API_PROVIDER_IDS);
 const credential = z.object({ id: z.uuid(), label: z.string().min(1).max(80), apiKey: z.string().min(1).max(4096) });
 const configureSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('connect'), provider: providerSchema, label: z.string().trim().max(80).optional(),
+  z.strictObject({ kind: z.literal('connect'), provider: apiProviderSchema, label: z.string().trim().max(80).optional(),
     apiKey: z.string().trim().min(1).max(4096).regex(/^[\x21-\x7e]+$/u) }),
-  z.strictObject({ kind: z.literal('disconnect'), provider: providerSchema })
+  z.strictObject({ kind: z.literal('disconnect'), provider: apiProviderSchema })
 ]);
+
 export const cloudVideoShotSchema = z.strictObject({
-  provider: providerSchema, connectionId: z.uuid(), model: z.string().min(1).max(128), format: z.enum(VIDEO_GENERATION_FORMATS),
-  durationSeconds: z.number().int().min(2).max(30), referenceAssetId: z.string().regex(/^[\w-]{1,128}$/u).optional(), approved: z.literal(true)
-});
+  provider: providerSchema,
+  connectionId: z.string().min(1).max(128),
+  model: z.string().min(1).max(128),
+  format: z.enum(VIDEO_GENERATION_FORMATS),
+  durationSeconds: z.number().int().min(2).max(30),
+  referenceAssetId: z.string().regex(/^[\w-]{1,128}$/u).optional(),
+  endReferenceAssetId: z.string().regex(/^[\w-]{1,128}$/u).optional(),
+  resolution: z.enum(GOOGLE_FLOW_VIDEO_RESOLUTIONS).optional(),
+  maxCredits: z.number().int().min(1).max(10000).optional(),
+  approved: z.literal(true)
+}).refine(
+  data => data.provider === 'google-flow' ? data.connectionId === 'google-flow' : z.uuid().safeParse(data.connectionId).success,
+  'Invalid video generation connection.'
+);
+
 export const VIDEO_GENERATION_CREDENTIAL_PREFIX = '@video-generation/';
-const START_ENDPOINTS = {
+const START_ENDPOINTS: Record<VideoGenerationApiProviderId, string> = {
   byteplus: 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks',
   runway: 'https://api.dev.runwayml.com/v1',
   luma: 'https://api.lumalabs.ai/dream-machine/v1/generations'
-} as const;
+};
 const taskId = z.string().regex(/^[\w-]{1,128}$/u);
 const task = z.object({ id: taskId });
 const maxImageBytes = 3_750_000;
+const maxFlowImageBytes = 10 * 1024 * 1024;
 
 export class CloudVideoError extends Error {}
 
 export function validateCloudVideoShot(input: CloudVideoShot, prompt: string): void {
   const model = VIDEO_GENERATION_PROVIDERS[input.provider].models.find(item => item.id === input.model);
-  if (!model || input.durationSeconds < model.minSeconds || input.durationSeconds > model.maxSeconds ||
-    (input.referenceAssetId && !model.firstFrame)) throw new CloudVideoError('Choose settings supported by the selected video model.');
-  if (!prompt.trim() || prompt.length > 1000) throw new CloudVideoError('Enter a prompt between 1 and 1000 characters.');
+  if (!model) throw new CloudVideoError('Choose settings supported by the selected video model.');
+  const validDuration = model.allowedSeconds
+    ? model.allowedSeconds.includes(input.durationSeconds)
+    : input.durationSeconds >= model.minSeconds && input.durationSeconds <= model.maxSeconds;
+  if (!validDuration || (input.referenceAssetId && !model.firstFrame)) {
+    throw new CloudVideoError('Choose settings supported by the selected video model.');
+  }
+  if (input.endReferenceAssetId) {
+    if (!model.endFrame || !input.referenceAssetId) {
+      throw new CloudVideoError('Choose a first-frame image when selecting an end-frame image.');
+    }
+    if (model.maxEndFrameSeconds !== undefined && input.durationSeconds > model.maxEndFrameSeconds) {
+      throw new CloudVideoError(`End-frame animation supports up to ${model.maxEndFrameSeconds} seconds for ${model.label}.`);
+    }
+  }
+  if (input.resolution !== undefined && (!model.resolutions || !model.resolutions.includes(input.resolution))) {
+    throw new CloudVideoError('Choose a resolution supported by the selected video model.');
+  }
+  if (input.maxCredits !== undefined && !model.supportsMaxCredits) {
+    throw new CloudVideoError('Credit caps are supported for Google Flow only.');
+  }
+  const maxPromptLength = input.provider === 'google-flow' ? 4000 : 1000;
+  if (!prompt.trim() || prompt.length > maxPromptLength) {
+    throw new CloudVideoError(`Enter a prompt between 1 and ${maxPromptLength} characters.`);
+  }
 }
 
-function taskUrl(provider: VideoGenerationProviderId, id: string): string {
+function taskUrl(provider: VideoGenerationApiProviderId, id: string): string {
   return provider === 'runway' ? `${START_ENDPOINTS.runway}/tasks/${id}` : `${START_ENDPOINTS[provider]}/${id}`;
 }
 
-function createRequest(input: CloudVideoShot, prompt: string, image?: string): { url: string; body: object } {
-  const { provider, format, model, durationSeconds } = input;
+function createRequest(provider: VideoGenerationApiProviderId, input: CloudVideoShot, prompt: string, image?: string): { url: string; body: object } {
+  const { format, model, durationSeconds } = input;
   const ratio = format === 'portrait' ? '9:16' : '16:9';
   if (provider === 'byteplus') return { url: START_ENDPOINTS.byteplus, body: {
     model, duration: durationSeconds, resolution: '720p', ratio: image && model.includes('2-5-') ? 'adaptive' : ratio,
@@ -59,7 +110,7 @@ function createRequest(input: CloudVideoShot, prompt: string, image?: string): {
   return { url: START_ENDPOINTS.luma + '/video', body: { model, prompt, duration: `${durationSeconds}s`, resolution: '720p', aspect_ratio: ratio } };
 }
 
-async function requestJson<T>(url: string, provider: VideoGenerationProviderId, apiKey: string, schema: z.ZodType<T>,
+async function requestJson<T>(url: string, provider: VideoGenerationApiProviderId, apiKey: string, schema: z.ZodType<T>,
   signal: AbortSignal, body?: object): Promise<T> {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   let response: Response;
@@ -111,7 +162,7 @@ const arkStatus = z.object({ status: z.enum(['queued', 'running', 'succeeded', '
 const lumaStatus = z.object({ state: z.enum(['queued', 'dreaming', 'completed', 'failed']),
   assets: z.object({ video: z.string().nullish() }).nullish() });
 
-async function readStatus(url: string, provider: VideoGenerationProviderId, apiKey: string, signal: AbortSignal) {
+async function readStatus(url: string, provider: VideoGenerationApiProviderId, apiKey: string, signal: AbortSignal) {
   if (provider === 'runway') {
     const result = await requestJson(url, provider, apiKey, runwayStatus, signal);
     return { running: ['PENDING', 'THROTTLED', 'RUNNING'].includes(result.status),
@@ -129,23 +180,40 @@ async function readStatus(url: string, provider: VideoGenerationProviderId, apiK
 }
 
 export class VideoGenerationService {
-  constructor(private readonly store: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
+  constructor(
+    private readonly store: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
     private readonly assets: Pick<AssetLibraryStore, 'openPlaybackSource'>,
     private readonly download = downloadCloudVideoResult,
-    private readonly pollIntervalMs = 5000) {}
+    private readonly pollIntervalMs = 5000,
+    private readonly googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateVideo'>
+  ) {}
 
-  private async credentialFor(provider: VideoGenerationProviderId) {
+  private async credentialFor(provider: VideoGenerationApiProviderId) {
     const raw = await this.store.getCredentialValue(VIDEO_GENERATION_CREDENTIAL_PREFIX + provider);
     return raw ? credential.parse(JSON.parse(raw)) : null;
   }
 
   async connections(): Promise<ApiResponse<readonly VideoGenerationConnection[]>> {
     try {
-      const connections = await Promise.all(VIDEO_GENERATION_PROVIDER_IDS.map(async provider => {
+      const apiConnections = await Promise.all(VIDEO_GENERATION_API_PROVIDER_IDS.map(async provider => {
         const saved = await this.credentialFor(provider);
         return saved ? { provider, id: saved.id, label: saved.label } : null;
       }));
-      return ok(connections.filter(item => item !== null));
+      const list: VideoGenerationConnection[] = [];
+      if (this.googleFlow) {
+        const flowStatus = await this.googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+        if (flowStatus?.installed && flowStatus.authenticated) {
+          list.push({
+            provider: 'google-flow',
+            id: 'google-flow',
+            label: flowStatus.userEmail || 'Chrome Flow session'
+          });
+        }
+      }
+      for (const item of apiConnections) {
+        if (item !== null) list.push(item);
+      }
+      return ok(list);
     } catch {
       return fail('UNKNOWN_ERROR', 'Could not load video generation connections.');
     }
@@ -181,20 +249,85 @@ export class VideoGenerationService {
     }
   }
 
+  private async exportFlowFrame(projectId: string, assetId: string, directory: string, stem: string, signal: AbortSignal): Promise<string> {
+    const asset = await this.assets.openPlaybackSource(projectId, assetId);
+    if (!asset) throw new CloudVideoError('Choose a frame image from this project.');
+    try {
+      const extensions: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+      const extension = extensions[asset.mimeType];
+      if (!extension || asset.byteLength <= 0 || asset.byteLength > maxFlowImageBytes) {
+        throw new CloudVideoError('Choose a JPEG, PNG, or WebP frame image up to 10 MB.');
+      }
+      const bytes = await asset.file.readFile({ signal });
+      if (bytes.length !== asset.byteLength) throw new CloudVideoError('The frame image could not be read.');
+      const target = join(directory, `${stem}${extension}`);
+      await writeFile(target, bytes, { signal });
+      return target;
+    } finally {
+      await asset.file.close();
+    }
+  }
+
   async render(projectId: string, input: CloudVideoShot, prompt: string, output: string, signal: AbortSignal,
     progress: (percent: number) => void, onTaskId: (id: string) => void): Promise<void> {
     validateCloudVideoShot(input, prompt);
-    const saved = await this.credentialFor(input.provider);
+    if (input.provider === 'google-flow') {
+      if (!this.googleFlow || input.connectionId !== 'google-flow') {
+        throw new CloudVideoError('Sign in to Google Flow in Settings → Video generation APIs and try again.');
+      }
+      let frameDir: string | undefined;
+      try {
+        let initialFramePath: string | undefined;
+        let endFramePath: string | undefined;
+        if (input.referenceAssetId || input.endReferenceAssetId) {
+          frameDir = await mkdtemp(join(tmpdir(), 'openscene-flow-frames-'));
+          if (input.referenceAssetId) {
+            initialFramePath = await this.exportFlowFrame(projectId, input.referenceAssetId, frameDir, 'first', signal);
+          }
+          if (input.endReferenceAssetId) {
+            endFramePath = await this.exportFlowFrame(projectId, input.endReferenceAssetId, frameDir, 'end', signal);
+          }
+        }
+        const model = GOOGLE_FLOW_VIDEO_MODEL_IDS.includes(input.model as GoogleFlowVideoModelId)
+          ? input.model as GoogleFlowVideoModelId
+          : 'veo-lite';
+        const result = await this.googleFlow.generateVideo({
+          prompt,
+          model,
+          aspectRatio: input.format === 'portrait' ? '9:16' : '16:9',
+          durationSeconds: input.durationSeconds,
+          ...(input.resolution ? { resolution: input.resolution } : {}),
+          ...(initialFramePath ? { initialFramePath } : {}),
+          ...(endFramePath ? { endFramePath } : {}),
+          ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
+          outputDirectory: dirname(output),
+          outputFilePath: output
+        }, signal);
+        if (result.mediaId) onTaskId(result.mediaId);
+        progress(100);
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof CloudVideoError) throw error;
+        if (error instanceof GoogleFlowError) throw new CloudVideoError(error.message);
+        throw new CloudVideoError('Google Flow could not finish generating the video.');
+      } finally {
+        if (frameDir) await rm(frameDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+
+    const apiProvider: VideoGenerationApiProviderId = input.provider;
+    const saved = await this.credentialFor(apiProvider);
     if (!saved || saved.id !== input.connectionId) throw new CloudVideoError('Refresh the video generation connection and try again.');
     const image = input.referenceAssetId ? await this.firstFrame(projectId, input.referenceAssetId, signal) : undefined;
-    const start = createRequest(input, prompt, image);
+    const start = createRequest(apiProvider, input, prompt, image);
     signal.throwIfAborted();
-    const { id } = await requestJson(start.url, input.provider, saved.apiKey, task, signal, start.body);
+    const { id } = await requestJson(start.url, apiProvider, saved.apiKey, task, signal, start.body);
     onTaskId(id);
-    const url = taskUrl(input.provider, id);
+    const url = taskUrl(apiProvider, id);
     for (;;) {
       await delay(this.pollIntervalMs, undefined, { signal });
-      const status = await readStatus(url, input.provider, saved.apiKey, signal);
+      const status = await readStatus(url, apiProvider, saved.apiKey, signal);
       if (status.progress !== undefined) progress(status.progress);
       if (status.running) continue;
       if (!status.video) throw new CloudVideoError('The provider did not finish the video. Check the task in its dashboard.');

@@ -1,3 +1,5 @@
+import type { GoogleFlowImageAspect, GoogleFlowImageModelId } from './googleFlow';
+
 export const PRODUCTION_ASSET_CHANNELS = {
   importReference: 'production:import-reference',
   generateImage: 'production:generate-image'
@@ -17,7 +19,15 @@ export const SHORTS_STYLE_REFERENCES = [
 
 export type ShotReferenceId = (typeof SHOT_REFERENCES)[number]['id'];
 export type ImportShotReferenceInput = { readonly projectId: string; readonly referenceId: ShotReferenceId };
-export type GenerateReferenceImageInput = { readonly projectId: string; readonly prompt: string };
+export type ReferenceImageProvider = 'gemini' | 'google-flow';
+export type GenerateReferenceImageInput = {
+  readonly projectId: string;
+  readonly prompt: string;
+  readonly provider?: ReferenceImageProvider;
+  readonly model?: GoogleFlowImageModelId;
+  readonly aspectRatio?: GoogleFlowImageAspect;
+  readonly referenceAssetIds?: readonly string[];
+};
 
 export type ShotCharacter = { readonly name: string; readonly description: string; readonly imageAssetId?: string | undefined };
 export type ShotNotes = { readonly description: string; readonly characters: readonly ShotCharacter[] };

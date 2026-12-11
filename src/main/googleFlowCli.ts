@@ -1,0 +1,734 @@
+import { constants } from 'node:fs';
+import { access, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { dirname, isAbsolute, join, posix, relative, sep, win32 } from 'node:path';
+import { homedir } from 'node:os';
+import { z } from 'zod';
+import {
+  DEFAULT_GOOGLE_FLOW_SETTINGS,
+  GOOGLE_FLOW_BROWSER_VISIBILITIES,
+  GOOGLE_FLOW_IMAGE_ASPECTS,
+  GOOGLE_FLOW_IMAGE_MODEL_IDS,
+  GOOGLE_FLOW_VIDEO_MODEL_IDS,
+  GOOGLE_FLOW_VIDEO_RESOLUTIONS,
+  type GoogleFlowImageAspect,
+  type GoogleFlowImageModelId,
+  type GoogleFlowSettings,
+  type GoogleFlowSettingsUpdate,
+  type GoogleFlowStatus,
+  type GoogleFlowVideoModelId,
+  type GoogleFlowVideoResolution
+} from '../shared/googleFlow';
+import { extractFlowProjectId } from './googleFlowChrome';
+import { localProcesses } from './localProcesses';
+import { spawnProcessTree } from './windowsProcessTree';
+
+const PROFILE_REGEX = /^[A-Za-z0-9_-]{1,64}$/u;
+const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const DEFAULT_STATUS_TIMEOUT_MS = 45_000;
+const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60_000;
+const DEFAULT_INSTALL_TIMEOUT_MS = 15 * 60_000;
+const DEFAULT_GENERATION_TIMEOUT_MS = 15 * 60_000;
+
+export const GFLOW_INSTALL_HINT =
+  'Install uv (https://docs.astral.sh/uv/) and run `uv tool install gflow-cli` and `uv tool run --from gflow-cli playwright install chromium`.';
+
+const settingsFileSchema = z.object({
+  profile: z.string().regex(PROFILE_REGEX).default('default'),
+  browserVisibility: z.enum(GOOGLE_FLOW_BROWSER_VISIBILITIES).default('auto'),
+  projectId: z.string().optional(),
+  maxCredits: z.number().int().min(1).max(10000).optional()
+});
+
+export const googleFlowSettingsUpdateSchema = z.strictObject({
+  profile: z.string().trim().regex(PROFILE_REGEX).optional(),
+  browserVisibility: z.enum(GOOGLE_FLOW_BROWSER_VISIBILITIES).optional(),
+  projectId: z.string().trim().max(512).nullable().optional(),
+  maxCredits: z.number().int().min(1).max(10000).nullable().optional()
+});
+
+export type GflowCommandResult = {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+};
+
+export type GflowCommandRunner = (input: {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs: number;
+}) => Promise<GflowCommandResult>;
+
+export type GflowVideoGenerateRequest = {
+  readonly prompt: string;
+  readonly model: GoogleFlowVideoModelId;
+  readonly aspectRatio: '16:9' | '9:16';
+  readonly durationSeconds?: number;
+  readonly resolution?: GoogleFlowVideoResolution;
+  readonly initialFramePath?: string;
+  readonly endFramePath?: string;
+  readonly referenceImagePaths?: readonly string[];
+  readonly projectId?: string;
+  readonly maxCredits?: number;
+  readonly outputDirectory: string;
+  readonly outputFilePath?: string;
+};
+
+export type GflowImageGenerateRequest = {
+  readonly prompt: string;
+  readonly model: GoogleFlowImageModelId;
+  readonly aspectRatio: GoogleFlowImageAspect;
+  readonly referenceImagePaths?: readonly string[];
+  readonly projectId?: string;
+  readonly outputDirectory: string;
+  readonly outputFilePath?: string;
+};
+
+export type GflowErrorDetails = {
+  readonly message: string;
+  readonly charged?: 'yes' | 'no' | 'maybe';
+  readonly nextAction?: string;
+  readonly exitCode?: number | null;
+};
+
+export class GoogleFlowError extends Error {
+  readonly charged?: 'yes' | 'no' | 'maybe';
+  readonly nextAction?: string;
+  readonly exitCode?: number | null;
+
+  constructor(details: GflowErrorDetails) {
+    super(details.message);
+    this.name = 'GoogleFlowError';
+    if (details.charged !== undefined) this.charged = details.charged;
+    if (details.nextAction !== undefined) this.nextAction = details.nextAction;
+    if (details.exitCode !== undefined) this.exitCode = details.exitCode;
+  }
+}
+
+export function buildGflowVideoArgs(input: GflowVideoGenerateRequest, settings: GoogleFlowSettings, outputPath: string): string[] {
+  if (!GOOGLE_FLOW_VIDEO_MODEL_IDS.includes(input.model)) {
+    throw new GoogleFlowError({ message: 'Choose a supported Google Flow video model.' });
+  }
+  if (input.endFramePath && !input.initialFramePath) {
+    throw new GoogleFlowError({ message: 'Choose a first-frame image when providing an end-frame image.' });
+  }
+  if (input.initialFramePath && input.referenceImagePaths?.length) {
+    throw new GoogleFlowError({ message: 'Choose either frame images or reference images, not both.' });
+  }
+  const args: string[] = [
+    'video', 'generate', input.prompt,
+    '--model', input.model,
+    '--aspect', input.aspectRatio
+  ];
+  if (input.durationSeconds !== undefined) {
+    args.push('--duration', String(input.durationSeconds));
+  }
+  if (input.resolution !== undefined && input.model === 'omni-1.2' && GOOGLE_FLOW_VIDEO_RESOLUTIONS.includes(input.resolution)) {
+    args.push('--resolution', input.resolution);
+  }
+  if (input.initialFramePath) {
+    args.push('--initial-frame', input.initialFramePath);
+  }
+  if (input.endFramePath) {
+    args.push('--end-frame', input.endFramePath);
+  }
+  for (const refPath of input.referenceImagePaths ?? []) {
+    args.push('--ref', refPath);
+  }
+  const projectId = input.projectId ?? settings.projectId;
+  if (projectId) {
+    args.push('--project', projectId);
+  }
+  const maxCredits = input.maxCredits ?? settings.maxCredits;
+  if (maxCredits !== undefined) {
+    args.push('--max-credits', String(maxCredits));
+  }
+  args.push(
+    '--browser-visibility', settings.browserVisibility,
+    '--profile', settings.profile,
+    '--out-file', outputPath,
+    '-o', 'json'
+  );
+  return args;
+}
+
+export function buildGflowImageArgs(input: GflowImageGenerateRequest, settings: GoogleFlowSettings, outputPath: string): string[] {
+  if (!GOOGLE_FLOW_IMAGE_MODEL_IDS.includes(input.model)) {
+    throw new GoogleFlowError({ message: 'Choose a supported Google Flow image model.' });
+  }
+  if (!GOOGLE_FLOW_IMAGE_ASPECTS.includes(input.aspectRatio)) {
+    throw new GoogleFlowError({ message: 'Choose a supported aspect ratio.' });
+  }
+  const args: string[] = [
+    'image', 'generate', input.prompt,
+    '--model', input.model,
+    '--aspect', input.aspectRatio
+  ];
+  for (const refPath of input.referenceImagePaths ?? []) {
+    args.push('--ref', refPath);
+  }
+  const projectId = input.projectId ?? settings.projectId;
+  if (projectId) {
+    args.push('--project', projectId);
+  }
+  args.push(
+    '--browser-visibility', settings.browserVisibility,
+    '--profile', settings.profile,
+    '--out-file', outputPath,
+    '-o', 'json'
+  );
+  return args;
+}
+
+export function parseGflowJson(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch { /* Look for trailing JSON object in mixed stdout/log lines. */ }
+  const lines = trimmed.split(/\r?\n/u);
+  for (let start = lines.length - 1; start >= 0; start -= 1) {
+    const candidate = lines.slice(start).join('\n').trim();
+    if (!candidate.startsWith('{')) continue;
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch { /* Continue scanning upward. */ }
+  }
+  return null;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export function parseGflowError(result: GflowCommandResult, fallback: string): GoogleFlowError {
+  const payload = parseGflowJson(result.stdout) ?? parseGflowJson(result.stderr);
+  const nested = typeof payload?.error === 'object' && payload.error !== null && !Array.isArray(payload.error)
+    ? payload.error as Record<string, unknown> : undefined;
+  const source = nested ?? payload;
+  const rawCharged = asString(source?.charged ?? payload?.charged);
+  const charged = rawCharged === 'yes' || rawCharged === 'no' || rawCharged === 'maybe' ? rawCharged : undefined;
+  const nextAction = asString(source?.next_action ?? payload?.next_action);
+  const detail = asString(source?.message) ?? asString(source?.detail) ?? asString(payload?.detail) ?? asString(payload?.message);
+  const hint = asString(source?.remediation_hint) ?? asString(payload?.remediation_hint);
+  const stderrLine = result.stderr.trim().split(/\r?\n/u).map(line => line.trim()).filter(Boolean).pop();
+
+  const parts: string[] = [];
+  if (detail) parts.push(detail);
+  else if (stderrLine && stderrLine.length <= 300) parts.push(stderrLine);
+  else parts.push(fallback);
+
+  if (hint && !parts[0]?.includes(hint)) parts.push(hint);
+  if (charged === 'yes') parts.push('Flow credits were charged for this request.');
+  else if (charged === 'maybe') parts.push('Flow credits may have been charged; check your Google Flow project before retrying.');
+  else if (nextAction === 'reauth') parts.push('Sign in to Google Flow again in Settings.');
+  else if (nextAction === 'reconcile') parts.push('Check your Google Flow project before retrying to avoid spending credits twice.');
+
+  return new GoogleFlowError({
+    message: parts.join(' ').slice(0, 800),
+    ...(charged ? { charged } : {}),
+    ...(nextAction ? { nextAction } : {}),
+    exitCode: result.exitCode
+  });
+}
+
+function candidateExecutableNames(base: string, platform: NodeJS.Platform): readonly string[] {
+  return platform === 'win32' ? [`${base}.exe`, `${base}.cmd`, base] : [base];
+}
+
+export function candidateBinaryDirectories(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): readonly string[] {
+  const pathImpl = platform === 'win32' ? win32 : posix;
+  const sepChar = platform === 'win32' ? ';' : ':';
+  const pathDirs = (env.PATH ?? '').split(sepChar).filter(dir => dir.length > 0 && pathImpl.isAbsolute(dir));
+  const extra = platform === 'win32'
+    ? [
+      env.USERPROFILE ? pathImpl.join(env.USERPROFILE, '.local', 'bin') : undefined,
+      env.LOCALAPPDATA ? pathImpl.join(env.LOCALAPPDATA, 'uv', 'tools', 'gflow-cli', 'Scripts') : undefined,
+      env.USERPROFILE ? pathImpl.join(env.USERPROFILE, '.cargo', 'bin') : undefined,
+      env.LOCALAPPDATA ? pathImpl.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links') : undefined
+    ]
+    : [
+      pathImpl.join(home, '.local', 'bin'),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      pathImpl.join(home, '.cargo', 'bin')
+    ];
+  return [...new Set([...pathDirs, ...extra.filter((dir): dir is string => Boolean(dir && pathImpl.isAbsolute(dir)))])];
+}
+
+async function isExecutableFile(filePath: string, platform: NodeJS.Platform): Promise<boolean> {
+  try {
+    await access(filePath, platform === 'win32' ? constants.F_OK : constants.X_OK);
+    const stat = await lstat(filePath);
+    return stat.isFile() || stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export async function discoverExecutable(
+  baseName: string,
+  envOverrideKey: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): Promise<string | undefined> {
+  const configured = env[envOverrideKey]?.trim();
+  if (configured && isAbsolute(configured) && await isExecutableFile(configured, platform)) {
+    return configured;
+  }
+  const names = candidateExecutableNames(baseName, platform);
+  for (const directory of candidateBinaryDirectories(env, platform, home)) {
+    for (const name of names) {
+      const candidate = join(directory, name);
+      if (await isExecutableFile(candidate, platform)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+export const defaultGflowRunner: GflowCommandRunner = async ({ executable, args, env, signal, timeoutMs }) => {
+  localProcesses.assertAvailable();
+  const windows = process.platform === 'win32';
+  const child = localProcesses.launch(() => windows
+    ? spawnProcessTree(executable, [...args], { windowsHide: true, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn(executable, [...args], { detached: true, windowsHide: true, env, stdio: ['pipe', 'pipe', 'pipe'] }), true);
+  child.stdin.end();
+  child.stdin.on('error', () => undefined);
+
+  return await new Promise<GflowCommandResult>((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    let totalBytes = 0;
+    let settled = false;
+    let failure: Error | undefined;
+
+    const finish = (callback: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      callback();
+    };
+
+    const terminate = (reason: Error): void => {
+      failure ??= reason;
+      void localProcesses.terminate(child).catch(() => undefined);
+    };
+
+    const onAbort = (): void => {
+      terminate(new GoogleFlowError({ message: 'Google Flow request was canceled.', charged: 'maybe', nextAction: 'reconcile' }));
+    };
+
+    if (signal?.aborted) {
+      onAbort();
+    } else {
+      signal?.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      terminate(new GoogleFlowError({
+        message: 'Google Flow timed out while waiting for the result.',
+        charged: 'maybe',
+        nextAction: 'reconcile'
+      }));
+    }, timeoutMs);
+
+    const append = (chunk: Buffer, target: 'stdout' | 'stderr'): void => {
+      totalBytes += chunk.byteLength;
+      if (totalBytes > MAX_OUTPUT_BYTES) {
+        terminate(new GoogleFlowError({ message: 'Google Flow returned more output than supported.' }));
+        return;
+      }
+      const text = chunk.toString('utf8');
+      if (target === 'stdout') stdout += text;
+      else stderr += text;
+    };
+
+    child.stdout.on('data', (chunk: Buffer) => append(chunk, 'stdout'));
+    child.stderr.on('data', (chunk: Buffer) => append(chunk, 'stderr'));
+    child.once('error', error => finish(() => reject(error)));
+    child.once('close', exitCode => finish(() => {
+      if (failure) reject(failure);
+      else resolve({ exitCode, stdout, stderr });
+    }));
+  });
+};
+
+async function verifyContainedFile(directory: string, filePath: string): Promise<string> {
+  const safeDirectory = await realpath(directory);
+  const safePath = await realpath(filePath);
+  const rel = relative(safeDirectory, safePath);
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+    throw new GoogleFlowError({ message: 'Google Flow returned a file outside its output folder.' });
+  }
+  const stat = await lstat(safePath);
+  if (!stat.isFile() || stat.size <= 0) {
+    throw new GoogleFlowError({ message: 'Google Flow returned an empty output file.' });
+  }
+  return safePath;
+}
+
+function extractOutputFileFromPayload(payload: Record<string, unknown> | null): string | undefined {
+  if (!payload) return undefined;
+  const direct = asString(payload.out_file) ?? asString(payload.output_path) ?? asString(payload.file) ?? asString(payload.path);
+  if (direct) return direct;
+  const files = payload.files;
+  if (Array.isArray(files)) {
+    const first = files.find((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    if (first) return first.trim();
+  }
+  const images = payload.images;
+  if (Array.isArray(images)) {
+    for (const item of images) {
+      if (typeof item === 'object' && item !== null) {
+        const file = asString((item as Record<string, unknown>).path ?? (item as Record<string, unknown>).file);
+        if (file) return file;
+      }
+    }
+  }
+  return undefined;
+}
+
+export class GoogleFlowCliService {
+  private readonly activeProfiles = new Set<string>();
+  private installing = false;
+  private cachedSettings: GoogleFlowSettings | undefined;
+  private pendingSettingsWrite: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly settingsPath: string,
+    private readonly runner: GflowCommandRunner = defaultGflowRunner,
+    private readonly findGflow: () => Promise<string | undefined> = () => discoverExecutable('gflow', 'GFLOW_EXECUTABLE_PATH'),
+    private readonly findUv: () => Promise<string | undefined> = () => discoverExecutable('uv', 'UV_EXECUTABLE_PATH'),
+    private readonly baseEnv: Readonly<Record<string, string | undefined>> = process.env
+  ) {}
+
+  private buildEnv(settings: GoogleFlowSettings): Record<string, string | undefined> {
+    return {
+      ...this.baseEnv,
+      DO_NOT_TRACK: '1',
+      GFLOW_CLI_TELEMETRY: '0',
+      GFLOW_CLI_BROWSER_VISIBILITY: settings.browserVisibility,
+      GFLOW_CLI_EXIT_CODES: '2'
+    };
+  }
+
+  async getSettings(): Promise<GoogleFlowSettings> {
+    if (this.cachedSettings) return this.cachedSettings;
+    try {
+      const raw = JSON.parse(await readFile(this.settingsPath, 'utf8'));
+      const parsed = settingsFileSchema.parse(raw);
+      const projectId = parsed.projectId ? extractFlowProjectId(parsed.projectId) : undefined;
+      this.cachedSettings = {
+        profile: parsed.profile,
+        browserVisibility: parsed.browserVisibility,
+        ...(projectId ? { projectId } : {}),
+        ...(parsed.maxCredits !== undefined ? { maxCredits: parsed.maxCredits } : {})
+      };
+      return this.cachedSettings;
+    } catch {
+      this.cachedSettings = { ...DEFAULT_GOOGLE_FLOW_SETTINGS };
+      return this.cachedSettings;
+    }
+  }
+
+  async updateSettings(rawInput: unknown): Promise<GoogleFlowSettings> {
+    const parsed = googleFlowSettingsUpdateSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new GoogleFlowError({ message: 'Enter valid Google Flow settings.' });
+    }
+    const update: GoogleFlowSettingsUpdate = parsed.data;
+    let nextProjectId: string | undefined | null = update.projectId;
+    if (typeof update.projectId === 'string') {
+      if (update.projectId.length === 0) {
+        nextProjectId = null;
+      } else {
+        const extracted = extractFlowProjectId(update.projectId);
+        if (!extracted) {
+          throw new GoogleFlowError({ message: 'Enter a valid Google Flow project URL or UUID, or leave it blank.' });
+        }
+        nextProjectId = extracted;
+      }
+    }
+
+    const write = this.pendingSettingsWrite.then(async () => {
+      const current = await this.getSettings();
+      const next: GoogleFlowSettings = {
+        profile: update.profile ?? current.profile,
+        browserVisibility: update.browserVisibility ?? current.browserVisibility,
+        ...(nextProjectId === null ? {} : nextProjectId !== undefined ? { projectId: nextProjectId } : current.projectId ? { projectId: current.projectId } : {}),
+        ...(update.maxCredits === null ? {} : update.maxCredits !== undefined ? { maxCredits: update.maxCredits } : current.maxCredits !== undefined ? { maxCredits: current.maxCredits } : {})
+      };
+      await mkdir(dirname(this.settingsPath), { recursive: true });
+      const temporary = `${this.settingsPath}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(next, null, 2), { flag: 'wx', mode: 0o600 });
+        await rename(temporary, this.settingsPath);
+      } finally {
+        await rm(temporary, { force: true }).catch(() => undefined);
+      }
+      this.cachedSettings = next;
+      return next;
+    });
+    this.pendingSettingsWrite = write.catch(() => undefined);
+    return write;
+  }
+
+  private async withProfileLock<T>(profile: string, work: () => Promise<T>): Promise<T> {
+    if (this.activeProfiles.has(profile)) {
+      throw new GoogleFlowError({
+        message: 'Another Google Flow action is already running on this profile. Wait for it to finish before starting a new one.',
+        charged: 'no',
+        nextAction: 'wait'
+      });
+    }
+    this.activeProfiles.add(profile);
+    try {
+      return await work();
+    } finally {
+      this.activeProfiles.delete(profile);
+    }
+  }
+
+  async getStatus(options: { readonly checkCredits?: boolean; readonly signal?: AbortSignal } = {}): Promise<GoogleFlowStatus> {
+    const settings = await this.getSettings();
+    const [gflow, uv] = await Promise.all([this.findGflow(), this.findUv()]);
+    if (!gflow) {
+      return {
+        installed: false,
+        uvAvailable: Boolean(uv),
+        authenticated: false,
+        settings,
+        message: uv
+          ? 'Install gflow-cli to generate videos and 0-credit Nano Banana images with your Google Flow account.'
+          : GFLOW_INSTALL_HINT
+      };
+    }
+
+    if (this.activeProfiles.has(settings.profile)) {
+      return {
+        installed: true,
+        uvAvailable: Boolean(uv),
+        authenticated: true,
+        settings,
+        message: 'A Google Flow action is currently running on this profile.'
+      };
+    }
+
+    const env = this.buildEnv(settings);
+    const authResult = await this.runner({
+      executable: gflow,
+      args: ['auth', 'status', '--profile', settings.profile, '--json'],
+      env,
+      ...(options.signal ? { signal: options.signal } : {}),
+      timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
+    }).catch(() => ({ exitCode: 1, stdout: '', stderr: '' }));
+
+    const authJson = parseGflowJson(authResult.stdout);
+    const authStatusText = asString(authJson?.status);
+    const authenticated = authResult.exitCode === 0 && (
+      authStatusText === undefined || authStatusText === 'authenticated' || authStatusText === 'ok' || authJson?.authenticated === true
+    );
+    const userEmail = asString(authJson?.user_email) ?? asString(authJson?.email);
+
+    if (!authenticated) {
+      const authError = parseGflowError(authResult, 'Sign in to Google Flow with Chrome to use your Flow credits.');
+      return {
+        installed: true,
+        uvAvailable: Boolean(uv),
+        authenticated: false,
+        settings,
+        message: authError.message
+      };
+    }
+
+    let credits: number | null | undefined;
+    let creditsError: string | undefined;
+    if (options.checkCredits !== false) {
+      const creditsResult = await this.runner({
+        executable: gflow,
+        args: ['credits', 'user', '--profile', settings.profile, '--json'],
+        env,
+        ...(options.signal ? { signal: options.signal } : {}),
+        timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
+      }).catch(() => null);
+      if (creditsResult && creditsResult.exitCode === 0) {
+        const creditsJson = parseGflowJson(creditsResult.stdout);
+        credits = asNumber(creditsJson?.credits) ?? asNumber(creditsJson?.balance) ?? null;
+      } else if (creditsResult) {
+        creditsError = parseGflowError(creditsResult, 'Could not read the current Flow credit balance.').message;
+      }
+    }
+
+    return {
+      installed: true,
+      uvAvailable: Boolean(uv),
+      authenticated: true,
+      ...(userEmail ? { userEmail } : {}),
+      ...(credits !== undefined ? { credits } : {}),
+      ...(creditsError ? { creditsError } : {}),
+      settings
+    };
+  }
+
+  async install(signal?: AbortSignal): Promise<GoogleFlowStatus> {
+    if (this.installing) {
+      throw new GoogleFlowError({ message: 'Google Flow installation is already running.' });
+    }
+    this.installing = true;
+    try {
+      const uv = await this.findUv();
+      if (!uv) {
+        throw new GoogleFlowError({ message: GFLOW_INSTALL_HINT });
+      }
+      const settings = await this.getSettings();
+      const env = this.buildEnv(settings);
+      const installResult = await this.runner({
+        executable: uv,
+        args: ['tool', 'install', '--upgrade', 'gflow-cli'],
+        env,
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS
+      });
+      if (installResult.exitCode !== 0) {
+        throw parseGflowError(installResult, 'Could not install gflow-cli with uv.');
+      }
+      const browserResult = await this.runner({
+        executable: uv,
+        args: ['tool', 'run', '--from', 'gflow-cli', 'playwright', 'install', 'chromium'],
+        env,
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS
+      });
+      if (browserResult.exitCode !== 0) {
+        throw parseGflowError(browserResult, 'gflow-cli was installed, but Playwright Chromium could not be downloaded.');
+      }
+      return await this.getStatus({ checkCredits: false, ...(signal ? { signal } : {}) });
+    } finally {
+      this.installing = false;
+    }
+  }
+
+  async login(signal?: AbortSignal): Promise<GoogleFlowStatus> {
+    const gflow = await this.findGflow();
+    if (!gflow) {
+      throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs first.' });
+    }
+    const settings = await this.getSettings();
+    return await this.withProfileLock(settings.profile, async () => {
+      const result = await this.runner({
+        executable: gflow,
+        args: ['auth', 'login', '--browser', 'chrome', '--profile', settings.profile],
+        env: this.buildEnv(settings),
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_LOGIN_TIMEOUT_MS
+      });
+      if (result.exitCode !== 0) {
+        throw parseGflowError(result, 'Google Flow Chrome sign-in did not complete.');
+      }
+      return await this.getStatus({ checkCredits: true, ...(signal ? { signal } : {}) });
+    });
+  }
+
+  async generateVideo(input: GflowVideoGenerateRequest, signal?: AbortSignal): Promise<{
+    readonly filePath: string;
+    readonly mediaId?: string;
+    readonly projectId?: string;
+  }> {
+    const gflow = await this.findGflow();
+    if (!gflow) {
+      throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating with Google Flow.' });
+    }
+    const settings = await this.getSettings();
+    const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-${randomUUID()}.mp4`);
+    const args = buildGflowVideoArgs(input, settings, targetPath);
+
+    return await this.withProfileLock(settings.profile, async () => {
+      const result = await this.runner({
+        executable: gflow,
+        args,
+        env: this.buildEnv(settings),
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS
+      });
+      if (result.exitCode !== 0) {
+        throw parseGflowError(result, 'Google Flow could not generate the video.');
+      }
+      const payload = parseGflowJson(result.stdout);
+      const candidatePath = await lstat(targetPath).then(() => targetPath, () => extractOutputFileFromPayload(payload));
+      if (!candidatePath) {
+        throw new GoogleFlowError({
+          message: 'Google Flow completed without saving an MP4 file.',
+          charged: 'maybe',
+          nextAction: 'reconcile'
+        });
+      }
+      const filePath = await verifyContainedFile(input.outputDirectory, candidatePath);
+      const mediaId = asString(payload?.media_id) ?? asString(payload?.mediaId);
+      const projectId = asString(payload?.project_id) ?? asString(payload?.projectId);
+      return {
+        filePath,
+        ...(mediaId ? { mediaId } : {}),
+        ...(projectId ? { projectId } : {})
+      };
+    });
+  }
+
+  async generateImage(input: GflowImageGenerateRequest, signal?: AbortSignal): Promise<{
+    readonly filePath: string;
+    readonly mediaId?: string;
+    readonly projectId?: string;
+  }> {
+    const gflow = await this.findGflow();
+    if (!gflow) {
+      throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating images with Google Flow.' });
+    }
+    const settings = await this.getSettings();
+    const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-image-${randomUUID()}.png`);
+    const args = buildGflowImageArgs(input, settings, targetPath);
+
+    return await this.withProfileLock(settings.profile, async () => {
+      const result = await this.runner({
+        executable: gflow,
+        args,
+        env: this.buildEnv(settings),
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS
+      });
+      if (result.exitCode !== 0) {
+        throw parseGflowError(result, 'Google Flow could not generate the image.');
+      }
+      const payload = parseGflowJson(result.stdout);
+      const candidatePath = await lstat(targetPath).then(() => targetPath, () => extractOutputFileFromPayload(payload));
+      if (!candidatePath) {
+        throw new GoogleFlowError({ message: 'Google Flow completed without saving an image file.' });
+      }
+      const filePath = await verifyContainedFile(input.outputDirectory, candidatePath);
+      const mediaId = asString(payload?.media_id) ?? asString(payload?.mediaId);
+      const projectId = asString(payload?.project_id) ?? asString(payload?.projectId);
+      return {
+        filePath,
+        ...(mediaId ? { mediaId } : {}),
+        ...(projectId ? { projectId } : {})
+      };
+    });
+  }
+}
