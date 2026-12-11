@@ -1,3 +1,4 @@
+import { ExportDelivery } from './ExportDelivery';
 import { useI18n } from '../i18n';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 
@@ -20,6 +21,7 @@ import { getExportActionState, getExportStatusView } from './exportUiState';
 
 type ExportPanelProps = {
   readonly editor: TimelineEditorController;
+  readonly onOpenPublishing?: (() => void) | undefined;
   readonly dialog?: {
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
@@ -37,9 +39,15 @@ function getActionStatus(responseMessage: string): StatusMessage {
  * preferences live. A storage that refuses to answer is the default, not an
  * error: the worst that costs is exporting the shape the footage already is.
  */
-export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement {
+export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelProps): ReactElement {
   const { t } = useI18n();
-  const [job, setJob] = useState<LocalExportJob | null>(null);
+  const project = editor.project;
+  const [jobs, setJobs] = useState<ReadonlyMap<string, LocalExportJob>>(() => new Map());
+  const job = project ? jobs.get(project.id) ?? null : null;
+  const setJob = useCallback((updated: LocalExportJob) => {
+    setJobs(current => new Map(current).set(updated.projectId, updated));
+  }, []);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -47,7 +55,6 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
   const [isRevealing, setIsRevealing] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState('');
   const [actionStatus, setActionStatus] = useState<StatusMessage | null>(null);
-  const project = editor.project;
   const hasProject = project !== null;
   const frameDefault = project?.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME;
   const [framePreference, setFramePreference] = useState<FramePreference>(DEFAULT_EXPORT_FRAME);
@@ -55,6 +62,8 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
   const [metadataPrivacyMode, setMetadataPrivacyMode] = useState<MetadataPrivacyMode>(DEFAULT_METADATA_PRIVACY_MODE);
 
   useEffect(() => {
+    setUnavailableReason('');
+    setActionStatus(null);
     setFramePreference(project === null ? DEFAULT_EXPORT_FRAME : readExportFramePreference(project.id, frameDefault));
     setSubtitleDelivery(DEFAULT_SUBTITLE_DELIVERY);
     setMetadataPrivacyMode(DEFAULT_METADATA_PRIVACY_MODE);
@@ -125,21 +134,21 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
     setIsStarting(true);
     setActionStatus(null);
     setUnavailableReason('');
-    const response = await window.videoTool.startExportJob({
-      projectId: project.id,
-      // Sent explicitly: the main process falls back to the first video asset's
-      // size, which is the answer this control exists to replace.
-      ...(frame === null ? {} : { width: frame.width, height: frame.height }),
-      subtitleDelivery,
-      metadataPrivacyMode
-    });
-    setIsStarting(false);
-    if (response.ok) {
-      setJob(response.value);
-      return;
+    try {
+      const response = await window.videoTool.startExportJob({
+        projectId: project.id,
+        ...(frame === null ? {} : { width: frame.width, height: frame.height }),
+        subtitleDelivery,
+        metadataPrivacyMode
+      });
+      if (response.ok) setJob(response.value);
+      else setUnavailableReason(errorMessage(response.error));
+    } catch {
+      setUnavailableReason(t('Could not start the MP4 export.'));
+    } finally {
+      setIsStarting(false);
     }
-    setUnavailableReason(errorMessage(response.error));
-  }, [actionState.canStart, frame, metadataPrivacyMode, project, subtitleDelivery]);
+  }, [actionState.canStart, frame, metadataPrivacyMode, project, setJob, subtitleDelivery, t]);
 
   const cancelExport = useCallback(async (): Promise<void> => {
     if (job === null || !actionState.canCancel) return;
@@ -242,7 +251,7 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
       <span>Never targets Content Credentials/C2PA, SynthID, required provider labels or visible watermarks.</span>
     </fieldset>
     <div className="export-popover__actions" role="toolbar" aria-label="MP4 export actions">
-      <Button variant="primary" onClick={() => void startExport()} disabled={!actionState.canStart || isStarting}>{t('Export MP4')}</Button>
+      <Button variant="primary" onClick={() => void startExport()} disabled={!actionState.canStart || isStarting || deliveryBusy}>{t('Export MP4')}</Button>
       <Button variant="stop" onClick={() => void cancelExport()} disabled={!actionState.canCancel || isCancelling}>{t("Cancel")}</Button>
       <Button onClick={() => void openExport()} disabled={!actionState.canOpen || isOpening}>{t('Open')}</Button>
       <Button onClick={() => void revealExport()} disabled={!actionState.canReveal || isRevealing}>{t('Reveal')}</Button>
@@ -255,19 +264,21 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
       Export progress
       <progress id="export-progress" max={100} value={statusView.progressValue} aria-valuetext={`${statusView.progressValue}%`} />
     </label>
-    <p className="export-panel__boundary">{t('Local-only FFmpeg export. The renderer receives job state and result actions only, never output paths or FFmpeg arguments.')}</p>
+    {project && (!dialog || dialog.open) && <ExportDelivery key={project.id}
+      job={job} name={project.name} onOpenAccounts={onOpenPublishing} onBusyChange={setDeliveryBusy} />}
     {actionStatus !== null && <StatusCard className="export-panel__status" tone={actionStatus.tone}>{actionStatus.text}</StatusCard>}
   </>;
 
   if (dialog !== undefined) {
     return (
-      <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
-        <DialogContent className="export-dialog" aria-describedby={undefined}
+      <Dialog open={dialog.open} onOpenChange={(open) => { if (!deliveryBusy) dialog.onOpenChange(open); }}>
+        <DialogContent className="export-dialog" aria-describedby={undefined} showCloseButton={!deliveryBusy}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             document.getElementById('application-menu-trigger')?.focus();
           }}>
           <DialogTitle>{t('MP4 export')}</DialogTitle>
+          {project && <p className="export-delivery__project">{project.name}</p>}
           {settings}
         </DialogContent>
       </Dialog>
@@ -282,6 +293,7 @@ export function ExportPanel({ editor, dialog }: ExportPanelProps): ReactElement 
         variant="primary"
         aria-expanded={isPopoverOpen}
         aria-controls="export-popover"
+        disabled={deliveryBusy}
         onClick={() => setIsPopoverOpen((open) => !open)}
       >
         {triggerLabel}

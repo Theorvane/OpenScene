@@ -80,3 +80,12 @@ it('opens detailed usage by clicking the CLI percentage in the status bar', asyn
   expect(panel?.textContent).toContain('Claude Code');
   expect(panel?.querySelector('meter')?.getAttribute('value')).toBe('28.4');
 });
+it('shows a same-account Codex quota once and Claude subscription windows without requiring a request first',async()=>{
+  setLanguage('en');
+  bridge(async()=>({ok:true,value:{codex:{state:'available',accountKey:'same',windows:[{usedPercent:23,windowSeconds:18000}]},cliAccountKeys:{codex:'same'},cliQuotas:{codex:[{usedPercent:24,windowSeconds:18000}],'claude-code':[{usedPercent:36,windowSeconds:18000},{usedPercent:15,windowSeconds:604800}]},recentRequests:{}}}));
+  await act(async()=>root.render(createElement(ProviderUsageBar)));
+  expect(host.querySelectorAll('.provider-usage-bar__name').length).toBe(3);
+  expect(host.textContent).not.toContain('Codex CLI');expect(host.textContent).toContain('Claude Code');
+  expect([...host.querySelectorAll('meter')].map(m=>m.value)).toEqual([23,36]);
+  expect(host.querySelector('meter')?.getAttribute('aria-label')).toContain('Codex');
+});

@@ -13,11 +13,11 @@ import {
   serializeReasoningEfforts,
   withReasoningEffort
 } from './reasoningEffortPreferences';
-import { buildAgentChatSessionRows, latestChatForVideoTab, type AgentChatSessionRow } from './agentChatSessions';
+import { buildAgentChatSessionRows, type AgentChatSessionRow } from './agentChatSessions';
 import { mergePendingUserMessage } from './agentChatTranscript';
 import { useAiDomainModel } from './AiDomainModelContext';
 import { useLlmModel } from './LlmProviderContext';
-import { readVideoChatDraft, writeVideoChatDraft } from './workspaceRestore';
+import { readProjectChatDraft, writeProjectChatDraft } from './workspaceRestore';
 
 function createConversationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -104,22 +104,23 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : null;
   const conversationIdRef = useRef<string>(createConversationId());
 
-  const projectId = activeProject?.projectId ?? null;
-  const chatTab = activeProject?.chatTab;
-  const sessionKey = projectId === null ? null : `${projectId}:${chatTab ?? 'project'}`;
-  const draftKey = chatTab === undefined ? null : sessionKey;
-  const [input, setInputState] = useState(() => readVideoChatDraft(draftKey));
+  const projectId = activeProject?.rootProjectId ?? activeProject?.projectId ?? null;
+  const sessionKey = projectId;
+  const readSharedDraft = () => readProjectChatDraft(projectId, activeProject ? [
+    `${activeProject.projectId}:${activeProject.chatTab ?? 'edit'}`, `${projectId}:edit`, `${projectId}:original`
+  ] : []);
+  const [input, setInputState] = useState(readSharedDraft);
   const setInput = (draft: string): void => {
     setInputState(draft);
-    writeVideoChatDraft(draftKey, draft);
+    writeProjectChatDraft(projectId, draft);
   };
   const [messages, setMessages] = useState<readonly AgentChatDisplayMessage[]>([]);
   const [pendingApproval, setPendingApprovalState] = useState<AgentToolCallProposal | null>(null);
-  const activeProjectIdRef = useRef<string | null>(null);
-  activeProjectIdRef.current = activeProject?.projectId ?? null;
+  const activeChatProjectIdRef = useRef<string | null>(null);
+  activeChatProjectIdRef.current = projectId;
   const approvalScopeRef = useRef<{ projectId: string | null; conversationId: string } | null>(null);
   const setPendingApproval = (proposal: AgentToolCallProposal | null, scope = {
-    projectId: activeProjectIdRef.current, conversationId: conversationIdRef.current
+    projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current
   }): void => {
     approvalScopeRef.current = proposal === null ? null : scope;
     setPendingApprovalState(proposal);
@@ -215,7 +216,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     previousSessionKeyRef.current = sessionKey;
     setRenderedSessionKey(sessionKey);
     const session = sessionKey === null ? undefined : projectSessionsRef.current.get(sessionKey);
-    activateSession(session?.conversationId ?? createConversationId(), session?.messages ?? null, session?.input ?? readVideoChatDraft(draftKey));
+    activateSession(session?.conversationId ?? createConversationId(), session?.messages ?? null, session?.input ?? readSharedDraft());
     if (session !== undefined) {
       setContextUsage(session.contextUsage);
     }
@@ -248,8 +249,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     };
   }, [projectId, historyRevision]);
 
-  const entriesForTab = chatTab === undefined ? historyEntries : historyEntries.filter(entry => (entry.chatTab ?? 'edit') === chatTab);
-  const sessions = buildAgentChatSessionRows({ entries: entriesForTab, projectId, activeConversationId });
+  const sessions = buildAgentChatSessionRows({ entries: historyEntries, projectId, activeConversationId });
 
   const startNewSession = (): void => {
     if (isBusy || pendingApproval) return;
@@ -264,7 +264,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     try {
       const response = await window.videoTool.agentChatHistoryGet({ projectId, conversationId });
       if (activeSessionKeyRef.current !== sessionKey || conversationIdRef.current !== previousConversationId) return;
-      if (!response.ok || response.value === null || (chatTab !== undefined && (response.value.chatTab ?? 'edit') !== chatTab)) {
+      if (!response.ok || response.value === null) {
         setStatus('error');
         setError(response.ok ? 'That conversation is no longer in this project.' : response.error.message);
         return;
@@ -281,12 +281,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
 
   useEffect(() => {
-    if (historyProjectId !== projectId || isBusy || projectId === null || sessionKey === null || sessionKey !== renderedSessionKey || chatTab === undefined ||
+    if (historyProjectId !== projectId || isBusy || projectId === null || sessionKey === null || sessionKey !== renderedSessionKey ||
       hydratedSessionsRef.current.has(sessionKey)) return;
     hydratedSessionsRef.current.add(sessionKey);
     const cached = projectSessionsRef.current.get(sessionKey);
     if (cached?.messages.length || messages.length) return;
-    const saved = latestChatForVideoTab(historyEntries, { projectId, chatTab });
+    const saved = historyEntries.filter(entry => entry.projectId === projectId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (saved) void switchSession(saved.conversationId, true);
   }, [sessionKey, renderedSessionKey, historyProjectId, historyEntries, isBusy]);
 
@@ -303,9 +303,9 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     if (turnInFlight.current || cancelInFlightRef.current || pendingApproval || !modelReady || renderedSessionKey !== sessionKey) return;
     turnInFlight.current = true;
     const revision = ++turnRevision.current;
-    const requestScope = { projectId: activeProjectIdRef.current, conversationId: conversationIdRef.current };
+    const requestScope = { projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current };
     const isCurrent = () => revision === turnRevision.current &&
-      activeProjectIdRef.current === requestScope.projectId && conversationIdRef.current === requestScope.conversationId;
+      activeChatProjectIdRef.current === requestScope.projectId && conversationIdRef.current === requestScope.conversationId;
 
     // Echo the turn immediately. The main-process round trip takes as long as
     // the model does, so waiting for it leaves the panel looking like the
@@ -346,14 +346,17 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
       if (!isCurrent()) return;
       if (response.ok) {
-        restoredSeedRef.current = null;
+        const emptyEarlyError = response.value.status === 'error' && response.value.messages.length === 0;
+        if (!emptyEarlyError) {
+          restoredSeedRef.current = null;
+          setMessages(
+            response.value.status === 'error'
+              ? mergePendingUserMessage(response.value.messages, pendingUserMessage)
+              : response.value.messages
+          );
+        }
         setContextUsage(response.value.contextUsage);
         setHistoryRevision((revision) => revision + 1);
-        setMessages(
-          response.value.status === 'error'
-            ? mergePendingUserMessage(response.value.messages, pendingUserMessage)
-            : response.value.messages
-        );
         setPendingApproval(response.value.pendingApproval, requestScope);
         setStatus(response.value.status);
         setError(response.value.error);
@@ -385,7 +388,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     const proposal = pendingApproval;
     const scope = approvalScopeRef.current;
     const assertApprovalScope = (): void => {
-      if (scope === null || approvalScopeRef.current !== scope || activeProjectIdRef.current !== scope.projectId || conversationIdRef.current !== scope.conversationId) {
+      if (scope === null || approvalScopeRef.current !== scope || activeChatProjectIdRef.current !== scope.projectId || conversationIdRef.current !== scope.conversationId) {
         throw new Error('The approval belongs to another project or conversation. Cancel it before continuing.');
       }
     };

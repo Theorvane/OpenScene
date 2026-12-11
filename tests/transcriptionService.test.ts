@@ -124,6 +124,10 @@ describe('TranscriptionService', () => {
     });
     expect(await service.inspectVideoSpeech({ projectId: 'project-1', assetId: video.id, startMs: 0, endMs: 500 }))
       .toEqual({ success: false, error: 'This source file has no audio track to transcribe.' });
+    const started = await service.start({ projectId: 'project-1', assetId: video.id, language: 'auto' });
+    if (!started.ok) throw new Error(started.error.message);
+    await vi.waitFor(() => expect(service.isSettled(started.value.id)).toBe(true));
+    expect(service.get(started.value.id)).toMatchObject({ status: 'failed', errorCode: 'no_audio_track' });
   });
 
   it('reaches completed with a path-free review draft', async () => {

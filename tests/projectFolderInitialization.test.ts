@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { ProjectStore } from '../src/main/projectStore';
+import { createSymlinkOrSkip } from './helpers/symlinkCapability';
 
 vi.mock('node:fs/promises', async (original) => ({ ...await original<typeof import('node:fs/promises')>() }));
 const roots: string[] = [];
@@ -119,8 +120,8 @@ describe('non-destructive folder initialization', () => {
     expect((await store.openOrInitializeFolder(picked))?.created).toBe(true);
   });
 
-  it('preserves existing invalid files, directories and dangling symlinks', async () => {
-    const { root, picked, registry, store } = await fixture();
+  it('preserves existing invalid files and directories', async () => {
+    const { picked, registry, store } = await fixture();
     const file = join(picked, 'project.json');
     await fs.writeFile(file, 'corrupt or newer format');
     expect(await store.openOrInitializeFolder(picked)).toBeNull();
@@ -129,9 +130,14 @@ describe('non-destructive folder initialization', () => {
     await fs.mkdir(file);
     expect(await store.openOrInitializeFolder(picked)).toBeNull();
     expect((await fs.lstat(file)).isDirectory()).toBe(true);
-    await fs.rm(file, { recursive: true });
+    expect(await registry.entries()).toEqual(new Map());
+  });
+
+  it('preserves dangling snapshot symlinks and their targets', async ({ skip }) => {
+    const { root, picked, registry, store } = await fixture();
+    const file = join(picked, 'project.json');
     const target = join(root, 'not-created');
-    await fs.symlink(target, file);
+    if (!(await createSymlinkOrSkip(target, file, skip))) return;
     // Rejecting a symlink is also safe; its entry and target must not change.
     await store.openOrInitializeFolder(picked).catch(() => null);
     expect((await fs.lstat(file)).isSymbolicLink()).toBe(true);

@@ -42,7 +42,12 @@ export function effectCssTransform(effects: ClipEffects): string {
  * neutral, which keeps the monitor free of a filter that does nothing.
  */
 export function effectCssFilter(effects: ClipEffects): string | undefined {
-  if (!isGraded(effects)) return undefined;
-  const colour = clipColour(effects);
-  return `brightness(${1 + colour.brightness}) contrast(${colour.contrast}) saturate(${colour.saturation})`;
+  const filters: string[] = [];
+  if (effects.blur) filters.push(`blur(${effects.blur}px)`);
+  if (isGraded(effects)) {
+    const colour = clipColour(effects);
+    filters.push(`brightness(${1 + colour.brightness}) contrast(${colour.contrast}) saturate(${colour.saturation})`);
+    if (colour.hue !== 0) filters.push(`hue-rotate(${colour.hue}deg)`);
+  }
+  return filters.length ? filters.join(' ') : undefined;
 }

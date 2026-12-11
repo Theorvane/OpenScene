@@ -1,5 +1,11 @@
+import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGenerationIpc';
+import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../shared/speechGeneration';
+import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
+import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
+import { COMFY_SHOT_CHANNELS, type ComfyShotJob, type ComfyShotStart, type ComfyShotJobRequest } from '../shared/comfyShot';
 import { REA_GENERATION_CHANNELS, type ReaGenerationApi } from '../shared/reaGenerationApi';
 
 import type {
@@ -82,6 +88,28 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   reaAnalysisGet(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
   reaAnalysisCancel(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
   reaAnalysisPrepareImport(input: ReaPrepareImportInput): Promise<ApiResponse<readonly unknown[]>>;
+  listPublishingAccounts(): Promise<ApiResponse<readonly PublishAccount[]>>;
+  connectPublishingAccount(input: ConnectPublishAccount): Promise<ApiResponse<PublishAccount>>;
+  disconnectPublishingAccount(platform: PublishPlatform): Promise<ApiResponse<{ disconnected: boolean }>>;
+  uploadExport(input: PublishVideo): Promise<ApiResponse<PublishReceipt>>;
+  saveExportFile(input: { readonly jobId: string; readonly name: string }): Promise<ApiResponse<{ saved: boolean }>>;
+  importShotReference(input: ImportShotReferenceInput): Promise<ApiResponse<MediaAsset>>;
+  generateReferenceImage(input: GenerateReferenceImageInput): Promise<ApiResponse<MediaAsset>>;
+  onSpeechSaved(listener: (projectId: string, asset: import('../shared/timelineTypes').MediaAsset) => void): () => void;
+  speechConnections(): Promise<ApiResponse<readonly SpeechConnection[]>>;
+  speechConfigure(input: SpeechConfigure): Promise<ApiResponse<readonly SpeechConnection[]>>;
+  speechVoices(input: { provider: SpeechProvider; connectionId: string }): Promise<ApiResponse<readonly SpeechVoice[]>>;
+  speechStart(input: SpeechStart): Promise<ApiResponse<SpeechJob>>;
+  speechGet(input: {projectId: string; jobId: string}): Promise<ApiResponse<SpeechJob>>;
+  speechCancel(input: {projectId: string; jobId: string}): Promise<ApiResponse<SpeechJob>>;
+  speechImport(input: {projectId: string; jobId: string}): Promise<ApiResponse<{projectId: string; asset: import('../shared/timelineTypes').MediaAsset}>>;
+  listVideoGenerationConnections(): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
+  configureVideoGeneration(input: ConfigureVideoGeneration): Promise<ApiResponse<readonly VideoGenerationConnection[]>>;
+  comfyStart(input: ComfyShotStart): Promise<ApiResponse<{ jobId: string }>>;
+  comfyGet(input: ComfyShotJobRequest): Promise<ApiResponse<ComfyShotJob>>;
+  comfyList(input: { readonly projectId: string }): Promise<ApiResponse<readonly ComfyShotJob[]>>;
+  comfyOpenCozyClay(): Promise<ApiResponse<{ url: string }>>;
+  comfyCancel(input: ComfyShotJobRequest): Promise<ApiResponse<{ accepted: boolean }>>;
   shortsStart(input: ShortsStartInput): Promise<ApiResponse<ShortsJob>>;
   shortsGet(input: ShortsJobInput): Promise<ApiResponse<ShortsJob>>;
   shortsList(input: ShortsListInput): Promise<ApiResponse<readonly ShortsJob[]>>;
@@ -212,6 +240,32 @@ const videoTool: VideoToolApi = {
   getJevCredentialStatus: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.status),
   setJevCredential: apiKey => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.set, apiKey),
   clearJevCredential: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.clear),
+  listPublishingAccounts: () => ipcRenderer.invoke(PUBLISH_CHANNELS.accounts),
+  connectPublishingAccount: input => ipcRenderer.invoke(PUBLISH_CHANNELS.connect, input),
+  disconnectPublishingAccount: platform => ipcRenderer.invoke(PUBLISH_CHANNELS.disconnect, platform),
+  uploadExport: input => ipcRenderer.invoke(PUBLISH_CHANNELS.upload, input),
+  saveExportFile: input => ipcRenderer.invoke(PUBLISH_CHANNELS.saveFile, input),
+  importShotReference: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.importReference, input),
+  generateReferenceImage: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.generateImage, input),
+  onSpeechSaved: listener => {
+    const handler = (_event: IpcRendererEvent, payload: {projectId: string; asset: import('../shared/timelineTypes').MediaAsset}) => listener(payload.projectId, payload.asset);
+    ipcRenderer.on(SPEECH_SAVED_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(SPEECH_SAVED_CHANNEL, handler); };
+  },
+  speechConnections: () => ipcRenderer.invoke(SPEECH_CHANNELS.connections),
+  speechConfigure: input => ipcRenderer.invoke(SPEECH_CHANNELS.configure, input),
+  speechVoices: input => ipcRenderer.invoke(SPEECH_CHANNELS.voices, input),
+  speechStart: input => ipcRenderer.invoke(SPEECH_CHANNELS.start, input),
+  speechGet: input => ipcRenderer.invoke(SPEECH_CHANNELS.get, input),
+  speechCancel: input => ipcRenderer.invoke(SPEECH_CHANNELS.cancel, input),
+  speechImport: input => ipcRenderer.invoke(SPEECH_CHANNELS.import, input),
+  listVideoGenerationConnections: () => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.providers),
+  configureVideoGeneration: input => ipcRenderer.invoke(VIDEO_GENERATION_CHANNELS.configure, input),
+  comfyStart: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.start, input),
+  comfyGet: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.get, input),
+  comfyList: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.list, input),
+  comfyOpenCozyClay: () => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.openCozyClay),
+  comfyCancel: input => ipcRenderer.invoke(COMFY_SHOT_CHANNELS.cancel, input),
   shortsStart: input => ipcRenderer.invoke(IPC_CHANNELS.shortsStart, input) as Promise<ApiResponse<ShortsJob>>,
   shortsGet: input => ipcRenderer.invoke(IPC_CHANNELS.shortsGet, input) as Promise<ApiResponse<ShortsJob>>,
   shortsList: input => ipcRenderer.invoke(IPC_CHANNELS.shortsList, input) as Promise<ApiResponse<readonly ShortsJob[]>>,

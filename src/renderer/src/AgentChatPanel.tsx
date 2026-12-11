@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { contextPressure } from '../../shared/agentChatUsage';
 import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
+import { AgentChatQuestionCard } from './AgentChatQuestionCard';
+import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
+import type { OpenVideoResult } from './VideoResultActions';
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
@@ -26,6 +29,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
   exportSpeechSubtitles: 'Export SRT subtitles',
+  saveProjectBrandStyle: 'Save default project brand style',
   renderHyperframesTitle: 'Render a HyperFrames motion title',
   generateGoogleFlowVideo: 'Generate a Google Flow video',
   listMcpServerTools: 'Read MCP tool list',
@@ -48,6 +52,7 @@ type AgentChatPanelProps = {
   readonly onOpenSettings?: (() => void) | undefined;
   readonly onDropAsset?: (assetId: string) => void;
   readonly projectAssets?: readonly Pick<MediaAsset, 'id' | 'displayName' | 'kind'>[];
+  readonly onOpenVideoResult?: OpenVideoResult;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
@@ -55,7 +60,7 @@ type AgentChatPanelStyle = CSSProperties & {
   readonly '--agent-chat-panel-width': string;
 };
 
-export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
+export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onOpenVideoResult, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
   const { t } = useI18n();
   const {
     approvalMode,
@@ -97,6 +102,20 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const [extensions, setExtensions] = useState<readonly AgentExtensionSummary[]>([]);
   const menuOpen = slashMatch !== null;
   const queueing = isBusy || isCancelling || pendingApproval !== null || queuedMessages.length > 0;
+  const latestMessage = messages.at(-1);
+  const questionIdentity = useRef({ message: latestMessage, serial: 0 });
+  if (questionIdentity.current.message !== latestMessage) questionIdentity.current = { message: latestMessage, serial: questionIdentity.current.serial + 1 };
+  const question = useMemo(() => latestMessage?.role === 'assistant' ? parseAgentChatChoices(latestMessage.text) : null, [latestMessage]);
+  const [dismissedQuestion, setDismissedQuestion] = useState<AgentChatDisplayMessage | null>(null);
+  const replyChoicesDisabled = queueing || !modelReady || status !== 'idle' || messageToSend.trim().length > 0;
+  const replyScope = useRef({ latestMessage, disabled: replyChoicesDisabled });
+  replyScope.current = { latestMessage, disabled: replyChoicesDisabled };
+  const chooseReply = async (message: AgentChatDisplayMessage, text: string): Promise<void> => {
+    if (replyScope.current.disabled || replyScope.current.latestMessage !== message) return;
+    textareaRef.current?.focus();
+    await sendMessage(text);
+    setDismissedQuestion(message);
+  };
   const canSend = modelReady && messageToSend.trim().length > 0;
   const isMention = slashMatch?.trigger === '@';
   const commandMenuOpen = menuOpen && !isMention;
@@ -176,8 +195,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
   const panelStyle: AgentChatPanelStyle = { '--agent-chat-panel-width': `${width}px` };
   const shortsReviewScope = useMemo(
-    () => ({ activeProjectId: activeProject?.projectId ?? null, onOpenShortsReview }),
-    [activeProject?.projectId, onOpenShortsReview]
+    () => ({ activeProjectId: activeProject?.projectId ?? null, familyProjectIds: activeProject?.familyProjectIds, onOpenShortsReview, onOpenVideoResult,
+      navigationDisabled: isBusy || pendingApproval !== null }),
+    [activeProject?.projectId, activeProject?.familyProjectIds, onOpenShortsReview, onOpenVideoResult, isBusy, pendingApproval]
   );
   const rows: ({ kind: 'message'; message: AgentChatDisplayMessage } | { kind: 'work'; messages: AgentChatDisplayMessage[] })[] = [];
   for (const message of messages) {
@@ -204,7 +224,8 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
           <div className="agent-chat-log__column">
             <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
               {rows.map((row, index) => {
-                if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message} />;
+                if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message}
+                  />;
                 const running = toolRunning && index === rows.length - 1 ? activity : null;
                 return (
                   <section className="agent-chat-work" key={row.messages[0]?.id ?? 'active-work'} aria-label={t('Work log')}>
@@ -225,7 +246,14 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               })}
             </AgentChatShortsReviewContext.Provider>
 
-            {pendingApproval && !activity && (
+            {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
+              const approvalGroupLabel =
+                pendingApproval.approvalGroup === 'transcription'
+                  ? 'Allow transcription'
+                  : pendingApproval.approvalGroup === 'timeline-edit'
+                    ? 'Allow timeline editing'
+                    : undefined;
+              return (
               <section key={pendingApproval.toolCallId} className="agent-chat-approval" aria-labelledby="agent-chat-approval-title" aria-busy={isBusy}>
                 <header className="agent-chat-approval__header" role="status">
                   <span className="agent-chat-approval__icon" aria-hidden="true">
@@ -245,7 +273,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   <p className="agent-chat-approval__description">{t('OpenScene transcribes speech locally and sends the subtitle text to the selected model for proofreading before saving the SRT.')}</p>
                 )}
                 {pendingApproval.toolName === 'renderHyperframesTitle' && (
-                  <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and adds it to the media library. First use may download the CLI and its browser runtime.')}</p>
+                  <p className="agent-chat-approval__description">{t('HyperFrames renders a local MP4 and saves it as an editable child video. First use may download the CLI and its browser runtime.')}</p>
                 )}
                 {pendingApproval.toolName === 'generateGoogleFlowVideo' && (
                   <p className="agent-chat-approval__description">{t(pendingApproval.args.backend === 'chrome'
@@ -271,26 +299,24 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   />
                   </label>
                 </details>
+                {approvalGroupLabel && <p className="agent-chat-approval__description">{t('Allow similar actions in this conversation and project. Changing the project or model requires approval again. Exports and external or paid actions remain separate.')}</p>}
                 <div className="agent-chat-approval__actions">
                   <Button
                     variant="default"
                     disabled={isBusy}
                     onClick={() => { const feedback = denialFeedback; setDenialFeedback(''); void respondToApproval('deny', feedback); }}
                   >{t("거절")}</Button>
-                  {pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
-                    variant="ghost"
-                    disabled={isBusy}
-                    title={`Stop asking about ${pendingApproval.toolName} in this conversation`}
-                    onClick={() => { setDenialFeedback(''); void respondToApproval('always'); }}
-                  >{t("이 대화에서 허용")}</Button>}
+                  {approvalGroupLabel && <Button variant="ghost" disabled={isBusy}
+                    onClick={() => { setDenialFeedback(''); void respondToApproval('approve'); }}>{t('한 번 승인')}</Button>}
                   <Button
                     variant="primary"
                     disabled={isBusy}
-                    onClick={() => { setDenialFeedback(''); void respondToApproval('approve'); }}
-                  >{t("한 번 승인")}</Button>
+                    onClick={() => { setDenialFeedback(''); void respondToApproval(approvalGroupLabel ? 'always' : 'approve'); }}
+                  >{t(approvalGroupLabel ?? '한 번 승인')}</Button>
                 </div>
               </section>
-            )}
+              );
+            })()}
 
             {error && <div className="agent-chat-error" role="alert"><p>{error}</p></div>}
             <div ref={listEndRef} />
@@ -306,6 +332,17 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
             </span>
             <Button variant="ghost" disabled={isBusy} onClick={() => void compactConversation()}>{t("Compact")}</Button>
           </div>
+        )}
+
+        {question && question.choices.length > 0 && latestMessage && (
+          <>
+            {dismissedQuestion === latestMessage && <div className="agent-chat-question-reopen"><Button size="sm" variant="ghost" onClick={() => setDismissedQuestion(null)}>{t('Show reply choices')}</Button></div>}
+            <AgentChatQuestionCard hidden={dismissedQuestion === latestMessage} key={`${activeProject?.rootProjectId ?? activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
+                question={question.question ?? t('Choose how to continue')}
+                choices={question.choices} disabled={replyChoicesDisabled}
+                onChoose={reply => chooseReply(latestMessage, reply)}
+                onDismiss={() => { setDismissedQuestion(latestMessage); textareaRef.current?.focus(); }} />
+          </>
         )}
 
         <form className="agent-chat-panel__form" onSubmit={submitMessage}>

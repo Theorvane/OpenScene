@@ -87,7 +87,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-block-end: 1px solid var(--os-ui-border);
 }
-.desktop-resource-sidebar :is(.asset-bin, .title-tool-panel) {
+.desktop-resource-sidebar :is(.asset-bin, .title-tool-panel, .inspector-panel) {
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -370,7 +370,7 @@
 .desktop-shell__chrome-content[data-has-tabs='true'] {
   --desktop-caption-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
   --desktop-resource-span: min(var(--desktop-resource-width, 0px), 36vw);
-  --desktop-resource-controls-min: calc(4 * var(--os-ui-height-sm) + 4 * var(--os-space-2));
+  --desktop-resource-controls-min: calc(2 * var(--os-ui-height-sm) + 3 * var(--os-space-2));
   --desktop-header-resource-span: max(var(--desktop-resource-controls-min), calc(var(--desktop-resource-span) - var(--desktop-caption-right) - var(--os-space-2)));
 }
 :root[data-platform='darwin'] .desktop-shell__chrome-content { --desktop-caption-right: 0px; }
@@ -418,12 +418,12 @@
 .desktop-shell__chrome-trailing { min-inline-size: 0; }
 .desktop-shell__chrome-trailing > .editor-tool-rail--icons {
   display: flex; align-self: stretch; align-items: stretch; gap: var(--os-space-1);
-  flex: 1 0 auto; min-inline-size: 0; padding: 0; border: 0; background: transparent;
+  flex: 1 1 0; min-inline-size: 0; padding: 0; border: 0; background: transparent;
 }
 .desktop-shell__chrome-trailing .editor-tool-tab {
   min-block-size: 0; block-size: 100%;
   position: relative; display: flex; align-items: center; justify-content: center;
-  flex: 0 0 var(--os-ui-height-sm); inline-size: var(--os-ui-height-sm); min-inline-size: 0;
+  flex: 0 1 var(--os-ui-height-sm); inline-size: var(--os-ui-height-sm); min-inline-size: 0;
   padding: 0; border: 0; border-radius: 0; color: var(--os-ui-fg-muted); background: transparent;
 }
 .desktop-shell__chrome-trailing .editor-tool-tab--active { color: var(--os-ui-fg); }
@@ -536,4 +536,34 @@
   padding-inline: var(--os-space-3);
   border-radius: 0;
   border-block-start: 1px solid var(--os-ui-border);
+}
+
+.editor-tool-overflow { display: none; }
+.desktop-shell[data-resources-open='true'] .desktop-shell__chrome-trailing {
+  container: resource-tools / inline-size;
+}
+.desktop-shell__chrome-content[data-has-tabs='false'] > .desktop-shell__chrome-trailing {
+  inline-size: min(210px, 40%);
+}
+.desktop-shell__chrome-trailing > .desktop-icon-button { flex: 0 0 var(--os-ui-height-sm); }
+.editor-tool-overflow__trigger {
+  display: grid;
+  place-items: center;
+  width: var(--os-ui-height-sm);
+  height: var(--os-ui-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--os-ui-radius-sm);
+  color: var(--os-ui-fg);
+  background: transparent;
+  cursor: pointer;
+}
+.editor-tool-overflow__trigger:hover { background: var(--os-ui-hover); }
+@container resource-tools (width < 170px) {
+  .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
+  .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
+}
+@container resource-tools (width < 204px) {
+  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
+  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
 }

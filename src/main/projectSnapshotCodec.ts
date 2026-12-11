@@ -1,5 +1,6 @@
+import { parseShotNotes } from '../shared/productionAssets';
 import { PROJECT_SCHEMA_VERSION } from '../shared/timelineTypes';
-import { parseProjectType } from '../shared/projectTypes';
+import { parseProjectBrandStyle, parseProjectType } from '../shared/projectTypes';
 import { RESULT_ASSET_ORIGIN_KINDS, resultAssetOriginKey, type BrowserAssetMetadata, type LocalProjectSnapshot, type MediaAsset, type MediaKind, type ResultAssetOrigin, type TimelineDocument } from '../shared/timelineTypes';
 import { createEmptyAiProjectDocument, parseAiProjectDocument } from '../shared/aiProjectDomain';
 import { migrateTimelineDocumentV1, migrateTimelineDocumentV2, parseTimelineDocument } from '../shared/timelineValidators';
@@ -144,7 +145,8 @@ function parseProjectRecord(
   expectedProjectId?: string
 ): LocalProjectSnapshot | null {
   const projectType = parseProjectType(value.projectType);
-  if (projectType === null) return null;
+  const brandStyle = value.brandStyle === undefined ? undefined : parseProjectBrandStyle(value.brandStyle);
+  if (projectType === null || brandStyle === null) return null;
   const id = getOpaqueId(value, 'id');
   const name = getTrimmedString(value, 'name', TIMELINE_VALIDATION_LIMITS.nameLength);
   const createdAt = getIsoTimestamp(value, 'createdAt');
@@ -154,7 +156,7 @@ function parseProjectRecord(
   }
   let editVersion: LocalProjectSnapshot['editVersion'];
   if (value.editVersion !== undefined) {
-    if (!isPlainRecord(value.editVersion) || !hasAllowedKeys(value.editVersion, ['rootProjectId', 'parentProjectId', 'number', 'kind', 'autoClipRunId'])) return null;
+    if (!isPlainRecord(value.editVersion) || !hasAllowedKeys(value.editVersion, ['rootProjectId', 'parentProjectId', 'number', 'kind', 'autoClipRunId', 'shotNotes'])) return null;
     const rootProjectId = getOpaqueId(value.editVersion, 'rootProjectId');
     const number = value.editVersion.number;
     if (rootProjectId === null || rootProjectId === id || typeof number !== 'number' || !Number.isSafeInteger(number) || number < 2) return null;
@@ -164,7 +166,9 @@ function parseProjectRecord(
     if (value.editVersion.parentProjectId !== undefined && (parentProjectId === null || parentProjectId === id)) return null;
     const autoClipRunId = getOpaqueId(value.editVersion, 'autoClipRunId');
     if (value.editVersion.autoClipRunId !== undefined && (autoClipRunId === null || kind !== 'shorts' || parentProjectId === null)) return null;
-    editVersion = { rootProjectId, number, ...(parentProjectId === null ? {} : { parentProjectId }), ...(kind === undefined ? {} : { kind }),
+    const shotNotes = value.editVersion.shotNotes === undefined ? undefined : parseShotNotes(value.editVersion.shotNotes);
+    if (shotNotes === null) return null;
+    editVersion = { rootProjectId, number, ...(shotNotes ? { shotNotes } : {}), ...(parentProjectId === null ? {} : { parentProjectId }), ...(kind === undefined ? {} : { kind }),
       ...(autoClipRunId === null ? {} : { autoClipRunId }) };
   }
   if (!isUnknownArray(value.assets)) {
@@ -190,14 +194,14 @@ function parseProjectRecord(
     return null;
   }
   return findInvalidAssetRelation(timeline, assets) === null
-    ? { schemaVersion: PROJECT_SCHEMA_VERSION, id, name, createdAt, updatedAt, assets, timeline, ai, ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }) }
+    ? { schemaVersion: PROJECT_SCHEMA_VERSION, id, name, createdAt, updatedAt, assets, timeline, ai, ...(brandStyle === undefined ? {} : { brandStyle }), ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }) }
     : null;
 }
 
 export function parsePersistedProject(value: unknown, expectedProjectId?: string): LocalProjectSnapshot | null {
   if (
     !isPlainRecord(value) ||
-    !hasAllowedKeys(value, ['schemaVersion', 'id', 'name', 'createdAt', 'updatedAt', 'assets', 'timeline', 'ai', 'projectType', 'editVersion']) ||
+    !hasAllowedKeys(value, ['schemaVersion', 'id', 'name', 'createdAt', 'updatedAt', 'assets', 'timeline', 'ai', 'projectType', 'editVersion', 'brandStyle']) ||
     value.schemaVersion !== PROJECT_SCHEMA_VERSION ||
     value.ai === undefined
   ) {

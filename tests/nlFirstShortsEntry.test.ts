@@ -543,6 +543,355 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     vi.restoreAllMocks();
   });
 
+  it('selects a timeline clip and applies its effect without leaving chat', async () => {
+    const project = disk.get('projectA')!;
+    const track = project.timeline.tracks[0]!;
+    const first = track.clips[0]!;
+    const repeat = { ...first, id: 'repeat-clip', timelineStartMs: 6000 };
+    const imported = { ...project.assets[0]!, id: 'unplaced-video', displayName: 'B-roll.mp4' };
+    disk.set(project.id, {
+      ...project,
+      assets: [...project.assets, imported],
+      timeline: { ...project.timeline, tracks: [{ ...track, clips: [first, repeat] }] }
+    });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const chat = container.querySelector('.desktop-shell__chat');
+    expect(chat?.hasAttribute('hidden')).toBe(false);
+    await act(async () => container.querySelector<HTMLButtonElement>('#editor-tool-tab-effects')!.click());
+
+    const panel = container.querySelector('.effects-tool-panel')!;
+    const [target, media] = panel.querySelectorAll<HTMLSelectElement>('select');
+    expect(target!.value).toBe('');
+    expect(Array.from(target!.options).map(option => option.value)).toEqual(['', first.id, repeat.id]);
+    expect(target!.options[1]!.textContent).not.toBe(target!.options[2]!.textContent);
+    await act(async () => {
+      target!.value = repeat.id;
+      target!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await clickButton('Black & white', panel);
+    expect(findButton('Black & white', panel).getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      media!.value = imported.id;
+      media!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await clickButton('Add to timeline', panel);
+    expect(target!.selectedOptions[0]?.textContent).toContain('B-roll.mp4');
+    await clickButton('Vivid', panel);
+    expect(chat?.hasAttribute('hidden')).toBe(false);
+
+    await selectSidebarProject('Project B');
+    const saved = disk.get(project.id)!.timeline.tracks[0]!.clips;
+    expect(saved[0]?.effects?.saturation ?? 1).toBe(1);
+    expect(saved[1]?.effects?.saturation).toBe(0);
+    expect(saved[2]).toMatchObject({ assetId: imported.id, effects: { saturation: 1.35 } });
+  });
+
+  it('opens generated clips and shorts in the editor, canvas and their own chat', async () => {
+    const source = disk.get('projectA')!;
+    disk.set('generated', { ...makeProject('generated', 'Generated clip'), editVersion: { rootProjectId: source.id, parentProjectId: source.id, number: 2 } });
+    disk.set('short-edit', { ...makeProject('short-edit', 'Vertical short'), editVersion: { rootProjectId: source.id, parentProjectId: source.id, number: 3, kind: 'shorts' } });
+    const comfyList = vi.fn(async ({ projectId }: { projectId: string }) => ok(projectId === source.id ? [{
+      projectId, jobId: 'rendered-1', status: 'completed', stage: 'finished', resultProjectId: 'generated'
+    }] : []));
+    Object.assign(bridge, { comfyList });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    await act(async () => generation.click());
+    const ready = container.querySelector('.production-studio__results')!;
+    await clickButton('Open in editor', ready);
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'generated' });
+    expect(container.querySelector('.live-workspace-timeline')).not.toBeNull();
+
+    const shortRow = [...container.querySelectorAll('.desktop-project-video-row')].find(row => row.textContent?.includes('Vertical short'))!;
+    await act(async () => shortRow.querySelector('summary')!.click());
+    await clickButton('Open in nodes', shortRow);
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'short-edit' });
+    expect(container.querySelector('.editor-view--node, .canvas-workbench')).not.toBeNull();
+
+    await act(async () => shortRow.querySelector('summary')!.click());
+    await clickButton('Open video chat', shortRow);
+    const chat = container.querySelector('.desktop-shell__chat')!;
+    expect(chat.hasAttribute('hidden')).toBe(false);
+    const input = chat.querySelector('textarea')!;
+    await setTextareaValue(input, 'Tighten this short');
+    await act(async () => chat.querySelector('form')!.requestSubmit());
+    expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeProject: expect.objectContaining({ projectId: 'short-edit', chatTab: 'edit' })
+    }));
+  });
+
+  it('opens a newly saved child directly from the chat result', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    let publishChild!: (id: string) => void;
+    // The same event refreshes the project tree even when the studio is closed.
+    bridge.onProjectTimelineChanged.mock.calls.forEach(([listener]) => { publishChild = listener; });
+    bridge.agentChatSend.mockImplementationOnce(async ({ conversationId }) => {
+      disk.set('child-from-chat', { ...makeProject('child-from-chat', 'Tighter cut'),
+        editVersion: { rootProjectId: 'projectA', parentProjectId: 'projectA', number: 2 } });
+      publishChild('child-from-chat');
+      return ok({ conversationId, pendingApproval: null, status: 'idle', messages: [{
+        id: 'saved-edit', role: 'tool', toolName: 'createProjectEdit',
+        text: JSON.stringify({ success: true, projectId: 'child-from-chat', parentProjectId: 'projectA', name: 'Tighter cut' })
+      }] });
+    });
+    const chat = container.querySelector('.desktop-shell__chat')!;
+    await setTextareaValue(chat.querySelector('textarea')!, 'Make a tighter cut');
+    await act(async () => chat.querySelector('form')!.requestSubmit());
+    expect(container.querySelector('.desktop-project-sessions__list')?.textContent).toContain('Tighter cut');
+    await clickButton('Open in editor', chat);
+    expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'child-from-chat' });
+  });
+
+  it('uses the saved edit timeline when creating shorts from the production screen', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(2) > button')!;
+    await act(async () => shorts.click());
+    const workspace = container.querySelector('.production-studio')!;
+    expect(workspace.querySelector('select')?.value).toBe('');
+    await clickButton('Create Shorts', workspace);
+    expect(bridge.shortsStart).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 'projectA', sourceMode: 'timeline', outputMode: 'edit-tabs'
+    }));
+  });
+
+  it('opens a dedicated Shorts production surface without replacing project chat', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const chat = container.querySelector('.desktop-shell__chat');
+    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(2) > button');
+    await act(async () => shorts?.click());
+    expect(container.querySelector('[data-mode="shortStudio"]')).not.toBeNull();
+    expect(shorts?.getAttribute('aria-current')).toBe('page');
+    expect(shorts?.hasAttribute('aria-expanded')).toBe(false);
+    expect(container.querySelector('.desktop-workspace-menu__children')).toBeNull();
+    expect(container.querySelector('.edit-version-tabs')).toBeNull();
+    expect(container.querySelector('.desktop-shell__chat')).toBe(chat);
+    expect(chat?.hasAttribute('hidden')).toBe(false);
+    expect(bridge.shortsStart).not.toHaveBeenCalled();
+  });
+
+  it('opens video API settings from the canvas and requires approval before a provider request', async () => {
+    const connection = { provider: 'byteplus', id: '2ba652b7-d546-4091-bcad-0c7857bb37c6', label: 'My Ark account' };
+    const comfyStart = vi.fn(async () => ok({ jobId: 'provider-job' }));
+    const listVideoGenerationConnections = vi.fn(async () => ok([connection]));
+    Object.assign(bridge, { comfyStart, listVideoGenerationConnections, comfyList: vi.fn(async () => ok([])) });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    await act(async () => generation.click());
+    await clickButton('AI video', container.querySelector('.shot-graph__output')!);
+    let dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    await clickButton('Video generation APIs', dialog);
+    expect(container.querySelector('.publishing-settings')?.textContent).toContain('Seedance 2.5');
+
+    await act(async () => generation.click());
+    await clickButton('AI video', container.querySelector('.shot-graph__output')!);
+    dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const title = dialog.querySelector<HTMLInputElement>('input[maxlength="100"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Opening shot');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await setTextareaValue(dialog.querySelector('textarea')!, 'A snowy mountain');
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    expect(comfyStart).not.toHaveBeenCalled();
+    await act(async () => dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await act(async () => submit.click());
+    expect(comfyStart).toHaveBeenCalledWith({
+      projectId: 'projectA', shotName: 'Opening shot', prompt: 'A snowy mountain', narration: '',
+      cloudVideo: { provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+        format: 'landscape', durationSeconds: 5, approved: true }
+    });
+  });
+
+  it('builds and reorders website and video scenes in the same production sequence', async () => {
+    const comfyStart = vi.fn(async () => ok({ jobId: 'production-sequence-job' }));
+    Object.assign(bridge, { comfyStart, comfyList: vi.fn(async () => ok([])) });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    await act(async () => generation.click());
+    await clickButton('Sequence');
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const setInput = async (selector: string, value: string): Promise<void> => {
+      const input = dialog.querySelector<HTMLInputElement>(selector)!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    const addButtons = dialog.querySelector('.production-studio__cards')!;
+    const addScene = async (index: number): Promise<void> => {
+      await act(async () => addButtons.querySelectorAll<HTMLButtonElement>('button')[index]!.click());
+    };
+    await setInput('input[maxlength="100"]', 'Website tour');
+    await addScene(2);
+    await setInput('input[type="url"]', 'https://example.com/');
+    await addScene(0);
+    const select = dialog.querySelectorAll<HTMLSelectElement>('select')[1]!;
+    await act(async () => {
+      select.value = 'asset-video-1';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const mediaRow = select.closest('fieldset')!;
+    await clickButton('Move up', mediaRow);
+    await clickButton('Create sequence', dialog);
+    expect(comfyStart).toHaveBeenCalledWith({
+      projectId: 'projectA', shotName: 'Website tour', prompt: '', narration: '',
+      sequence: { format: 'landscape', scenes: [
+        { kind: 'media', assetId: 'asset-video-1' },
+        { kind: 'website', url: 'https://example.com/', durationSeconds: 6 }
+      ] }
+    });
+  });
+
+  it('starts a HyperFrames render from the output node without a source clip', async () => {
+    const comfyStart = vi.fn(async () => ok({ jobId: 'motion-title-job' }));
+    Object.assign(bridge, { comfyStart, comfyList: vi.fn(async () => ok([])) });
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    await act(async () => generation.click());
+    await clickButton('HyperFrames', container.querySelector('.shot-graph__output')!);
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const title = dialog.querySelector<HTMLInputElement>('input[maxlength="100"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Opening credits');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await clickButton('Render motion title', dialog);
+    expect(comfyStart).toHaveBeenCalledWith({
+      projectId: 'projectA', shotName: 'Opening credits', prompt: '', narration: '',
+      hyperframesTitle: { title: 'Opening credits', subtitle: '', durationSeconds: 4, format: 'landscape', theme: 'amber', design: 'editorial', accentColor: '#f4bb73', motion: 'subtle' }
+    });
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('uses pinch zoom on timeline and generation canvas without rendering media', async () => {
+    const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
+    await mountActualApp(); await selectSidebarProject('Project A');
+    await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__children button:nth-child(2)')!.click());
+    const timeline = container.querySelector<HTMLDivElement>('.timeline-stack')!;
+    const level = container.querySelector<HTMLInputElement>('[aria-label="Timeline zoom level"]')!;
+    const before = Number(level.value);
+    const timelineWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
+    await act(async () => timeline.dispatchEvent(timelineWheel));
+    expect(timelineWheel.defaultPrevented).toBe(true); expect(Number(level.value)).toBeGreaterThan(before);
+    await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
+    const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
+    const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
+    const beforeTransform = plane.style.transform;
+    const shotWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
+    await act(async () => canvas.dispatchEvent(shotWheel));
+    expect(shotWheel.defaultPrevented).toBe(true); expect(plane.style.transform).not.toBe(beforeTransform);
+    expect(comfyStart).not.toHaveBeenCalled();
+  });
+
+  it.each(['editing', 'generation'])('uses modifier drag zoom in the %s canvas without starting node edits or rendering', async surface => {
+    const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
+    await mountActualApp(); await selectSidebarProject('Project A');
+    await act(async () => {
+      const selector = surface === 'editing' ? '.desktop-workspace-menu__children button:nth-child(3)' : '.desktop-workspace-menu__group:nth-child(3) > button';
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+    });
+    const viewport = container.querySelector<HTMLDivElement>('.video-canvas__scroll')!;
+    const plane = viewport.querySelector<HTMLDivElement>('.video-canvas__plane')!;
+    viewport.setPointerCapture = vi.fn(); viewport.hasPointerCapture = () => false;
+    const before = plane.style.transform;
+    const plain = new WheelEvent('wheel', { deltaY: -100, cancelable: true, bubbles: true });
+    await act(async () => viewport.dispatchEvent(plain));
+    expect(plain.defaultPrevented).toBe(false); expect(plane.style.transform).toBe(before);
+    const commandWheel = new WheelEvent('wheel', { deltaY: -100, metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => viewport.dispatchEvent(commandWheel));
+    expect(commandWheel.defaultPrevented).toBe(true); expect(plane.style.transform).not.toBe(before);
+    const beforeDrag = plane.style.transform;
+    const dispatch = (type: string, y: number) => {
+      const event = new MouseEvent(type, { button: 0, clientX: 200, clientY: y, metaKey: true, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      (type === 'pointerdown' ? viewport.querySelector('article header') ?? viewport : viewport).dispatchEvent(event);
+    };
+    await act(async () => { dispatch('pointerdown', 200); dispatch('pointermove', 180); dispatch('pointerup', 180); });
+    expect(plane.style.transform).not.toBe(beforeDrag);
+    expect(bridge.saveTimeline).not.toHaveBeenCalled(); expect(comfyStart).not.toHaveBeenCalled();
+  });
+
+  it('sizes the scaled shot canvas and Fit from actual node boxes, including later content growth', async () => {
+    const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
+    let outputHeight = 640;
+    const observers = new Set<() => void>();
+    Object.assign(globalThis, { ResizeObserver: class {
+      constructor(private readonly callback: () => void) { observers.add(callback); }
+      observe() {} unobserve() {} disconnect() { observers.delete(this.callback); }
+    } });
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains('shot-graph__output') ? outputHeight : this.classList.contains('shot-graph__node') ? 300 : 0;
+    });
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains('shot-graph__output') ? 300 : this.classList.contains('shot-graph__node') ? 260 : 0;
+    });
+    try {
+      await mountActualApp(); await selectSidebarProject('Project A');
+      await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
+      const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
+      const extent = container.querySelector<HTMLDivElement>('.shot-graph__extent')!;
+      const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
+      Object.defineProperties(canvas, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
+      canvas.scrollTo = vi.fn();
+      expect(Number.parseFloat(plane.style.height)).toBeGreaterThanOrEqual(28 + outputHeight + 24);
+      await clickButton('Fit', container.querySelector('.shot-graph__workbench')!);
+      expect(Number.parseFloat(extent.style.height)).toBeLessThanOrEqual(388);
+      const zoom = Number.parseFloat(extent.style.height) / Number.parseFloat(plane.style.height);
+      expect((28 + outputHeight) * zoom).toBeLessThan(Number.parseFloat(extent.style.height));
+      outputHeight = 820;
+      await act(async () => { for (const notify of [...observers]) notify(); });
+      expect(Number.parseFloat(plane.style.height)).toBeGreaterThanOrEqual(28 + outputHeight + 24);
+      expect(Number.parseFloat(extent.style.height)).toBeCloseTo(Number.parseFloat(plane.style.height) * zoom);
+      expect(comfyStart).not.toHaveBeenCalled();
+    } finally { heightSpy.mockRestore(); widthSpy.mockRestore(); }
+  });
+
+  it('opens the node canvas directly and provides scene tools on the scene node', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button');
+    await act(async () => generation?.click());
+    expect(generation?.getAttribute('aria-current')).toBe('page');
+    expect(generation?.hasAttribute('aria-expanded')).toBe(false);
+    expect(container.querySelector('.desktop-workspace-menu__children')).toBeNull();
+    const canvas = container.querySelector('.shot-graph');
+    expect(canvas).not.toBeNull();
+    const scene = canvas!.querySelector('[data-source-port="scene"]')?.closest('article');
+    expect(scene).not.toBeNull();
+    const sceneTools = findButton('Scene tools', scene!);
+    const openCozyClay = vi.fn(async () => ok({ url: 'http://127.0.0.1:5180/app/' }));
+    const imported = { ...disk.get('projectA')!.assets[0]!, id: 'cozy-export', displayName: 'Scene preview.mp4' };
+    const importProjectAssets = vi.fn(async () => ok({ assets: [imported] }));
+    Object.assign(bridge, { comfyOpenCozyClay: openCozyClay, importProjectAssets });
+
+    await clickButton('Import scene video', scene!);
+    expect(importProjectAssets).toHaveBeenCalledWith({ projectId: 'projectA', acceptedKinds: ['video'] });
+    expect(scene!.querySelector('select')?.value).toBe(imported.id);
+    await act(async () => {
+      sceneTools.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    const cozyClay = document.body.querySelector<HTMLElement>('[role="menuitem"]');
+    expect(cozyClay?.textContent).toBe('CozyClay');
+    await act(async () => cozyClay!.click());
+    expect(openCozyClay).toHaveBeenCalledOnce();
+    const dialog = document.body.querySelector('.scene-node-dialog');
+    expect(dialog?.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:5180/app/');
+    expect(container.querySelector('.shot-graph')).toBe(canvas);
+    await clickButton('Close dialog', dialog!);
+    expect(document.body.querySelector('.scene-node-dialog')).toBeNull();
+    expect(scene!.querySelector('select')?.value).toBe(imported.id);
+  });
+
   it('renders zero persistent Shorts UI on an ordinary project and never triggers shorts from plain user keywords', async () => {
     await mountActualApp();
     await selectSidebarProject('Project A');
@@ -615,47 +964,33 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.shortsStart).not.toHaveBeenCalled();
   });
 
-  it('opens the matching transcript and preserves separate drafts across the nested edit-version tree', async () => {
-    const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
+  it('shares one project transcript and draft across nested edit-version tabs', async () => {
+    const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', parentProjectId: 'projectA', number: 2 } };
     disk.set(edit.id, edit);
-    for (const [projectId, chatTab, title] of [
-      ['projectA', 'original', 'Original transcript'],
-      ['projectA', 'edit', 'First cut transcript'],
-      [edit.id, 'edit', 'Second cut transcript']
-    ] as const) {
-      const conversationId = `${projectId}-${chatTab}`;
-      const updatedAt = '2026-11-30T01:05:00.000Z';
-      historyEntries.push({ projectId, projectName: projectId, chatTab, conversationId, title, updatedAt, messageCount: 1 });
-      storedConversations.set(`${projectId}:${conversationId}`, {
-        id: conversationId, title, chatTab, createdAt: updatedAt, updatedAt,
-        messages: [{ id: 'msg', role: 'user', text: title }]
-      });
-    }
+    const updatedAt = '2026-11-30T01:05:00.000Z';
+    historyEntries.push({ projectId: 'projectA', projectName: 'Project A', conversationId: 'shared-chat', title: 'Shared project transcript', updatedAt, messageCount: 1 });
+    storedConversations.set('projectA:shared-chat', { id: 'shared-chat', title: 'Shared project transcript', createdAt: updatedAt, updatedAt,
+      messages: [{ id: 'msg', role: 'user', text: 'Shared project transcript' }] });
     await mountActualApp();
     await selectSidebarProject('Project A');
     const chat = container.querySelector('.desktop-shell__chat')!;
     const tabs = container.querySelector('.edit-version-tabs')!;
     const sidebar = container.querySelector('#desktop-sidebar')!;
-    expect(chat.textContent).toContain('First cut transcript');
-    expect(chat.textContent).not.toContain('Original transcript');
+    expect(chat.textContent).toContain('Shared project transcript');
     const projectTree = sidebar.querySelector('[title="Project A"]')!.closest('.desktop-project-row')!.parentElement!;
     expect(projectTree.querySelectorAll('[data-chat-tab]')).toHaveLength(2);
-    expect([...projectTree.querySelectorAll('[data-chat-tab]')].map(row => row.getAttribute('data-chat-tab'))).toEqual(['edit', 'edit']);
-    expect(sidebar.querySelector('[aria-label="새 채팅 세션"]')).toBeNull();
-    await setTextareaValue(chat.querySelector('textarea')!, 'Edit draft');
-    await clickButton('Second cut transcript', projectTree);
-    expect(chat.textContent).toContain('Second cut transcript');
-    expect(chat.querySelector('textarea')!.value).toBe('');
-    await setTextareaValue(chat.querySelector('textarea')!, 'Second edit draft');
-    await clickButton('First cut transcript', projectTree);
-    expect(chat.querySelector('textarea')!.value).toBe('Edit draft');
-    await clickButton('Second cut transcript', projectTree);
-    expect(findButton('편집 2', tabs).getAttribute('aria-pressed')).toBe('true');
-    expect(chat.textContent).toContain('Second cut transcript');
-    expect(chat.querySelector('textarea')!.value).toBe('Second edit draft');
+    expect(sidebar.querySelectorAll('[aria-label="새 채팅 세션"]')).toHaveLength(1);
+    await setTextareaValue(chat.querySelector('textarea')!, 'Shared draft');
+    await clickButton('편집 2', tabs);
+    expect(chat.textContent).toContain('Shared project transcript');
+    expect(chat.querySelector('textarea')!.value).toBe('Shared draft');
+    await setTextareaValue(chat.querySelector('textarea')!, 'Continued draft');
+    await clickButton('편집 1', tabs);
+    expect(chat.querySelector('textarea')!.value).toBe('Continued draft');
+    await clickButton('편집 2', tabs);
     await clickButton('Send Edit Agent prompt', chat);
     expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
-      conversationId: `${edit.id}-edit`, activeProject: expect.objectContaining({ projectId: edit.id, chatTab: 'edit' })
+      conversationId: 'shared-chat', activeProject: expect.objectContaining({ projectId: edit.id, rootProjectId: 'projectA' })
     }));
   });
 
@@ -663,9 +998,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const edit = { ...makeProject('saved-cut', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
     disk.set(edit.id, edit);
     const updatedAt = '2026-11-30T01:05:00.000Z';
-    historyEntries = [{ projectId: edit.id, projectName: edit.name, chatTab: 'edit', conversationId: 'saved-chat',
+    historyEntries = [{ projectId: 'projectA', projectName: 'Project A', chatTab: 'edit', conversationId: 'saved-chat',
       title: 'Saved video chat', updatedAt, messageCount: 1 }];
-    storedConversations.set(`${edit.id}:saved-chat`, {
+    storedConversations.set('projectA:saved-chat', {
       id: 'saved-chat', chatTab: 'edit', title: 'Saved video chat', createdAt: updatedAt, updatedAt,
       messages: [{ id: 'saved-user', role: 'user', text: 'Saved video chat' }]
     });
@@ -690,7 +1025,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await mountActualApp();
     expect(findButton('편집 1', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector<HTMLTextAreaElement>('#edit-agent-prompt')!.value).toBe('Original draft');
-    expect(container.querySelector('.desktop-shell__chat')?.textContent).not.toContain('Saved video chat');
+    expect(container.querySelector('.desktop-shell__chat')?.textContent).toContain('Saved video chat');
   });
 
   it('changes the display language from Settings without remounting the editor', async () => {
@@ -711,7 +1046,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       expect(container.querySelector('#settings-title')?.textContent).toBe('Settings');
       expect(container.querySelector('.settings-workspace__back')?.textContent).toContain('Back to editor');
       await clickButton('Back to editor', container.querySelector('.settings-workspace__nav')!);
-      expect(container.querySelector('.desktop-editor-modes')?.textContent).toBe('ChatEditNodes');
+      expect(container.querySelector('.desktop-workspace-menu__children')?.textContent).toBe('ChatEditNodes');
     } finally {
       await act(async () => setLanguage('ko'));
     }
@@ -798,7 +1133,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'r1' });
 
     const sidebarModes = container.querySelector('#desktop-sidebar .desktop-editor-modes');
-    expect(sidebarModes?.querySelectorAll('button')).toHaveLength(3);
+    expect(sidebarModes?.querySelectorAll('.desktop-workspace-menu__group > button')).toHaveLength(3);
     expect(sidebarModes?.querySelector('[aria-pressed="true"]')?.textContent).toContain('편집');
     expect(container.querySelector('[data-testid="workspace-safety-strip"]')).toBeNull();
 

@@ -1,3 +1,4 @@
+import { VISUAL_EFFECT_PRESETS } from './visualEffectPresets';
 import type { CanvasBlockKind } from './videoCanvasGraph';
 
 /** Shared library copy and categories; both surfaces use the same editing vocabulary. */
@@ -13,7 +14,7 @@ export const CANVAS_BLOCK_CATALOG: Readonly<Record<CanvasBlockKind, { category: 
   speed: { category: 'Edit', description: 'Speed up or slow down video and audio together.', inputs: 1, settings: { rate: { label: 'Speed ×', default: 1, min: 0.25, max: 4, step: 0.25 } } },
   delay: { category: 'Edit', description: 'Start a clip or a whole branch later.', inputs: 1, settings: { delayMs: { label: 'Delay (ms)', default: 1000, min: 0, max: 7200000, step: 100 } } },
   look: { category: 'Video', description: 'Apply a colour look without changing sound.', inputs: 1, settings: {
-    preset: { label: 'Look', default: 'vivid', options: ['original', 'monochrome', 'vivid', 'soft', 'dramatic', 'faded'] }, amount: { label: 'Strength', default: 1, min: 0, max: 1, step: 0.1 }
+    preset: { label: 'Look', default: 'vivid', options: VISUAL_EFFECT_PRESETS.map(preset => preset.id) }, amount: { label: 'Strength', default: 1, min: 0, max: 1, step: 0.1 }
   } },
   volume: { category: 'Audio', description: 'Set the sound level of video, audio or a combined branch.', inputs: 1, settings: { volume: { label: 'Volume (0–1)', default: 0.5, min: 0, max: 1, step: 0.05 } } },
   transform: { category: 'Video', description: 'Position, resize, rotate or fade the picture.', inputs: 1, settings: {

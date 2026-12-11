@@ -25,6 +25,9 @@ describe('registered editor tools over the renderer bridge', () => {
       const store = new ProjectStore(dir), server = new OpenVideoMcpServer();
       server.setServices(store);
       const project = await store.create({ name: 'Agent edits' });
+      expect(await executeRegisteredEditorTool(server, 'saveProjectBrandStyle', { projectId: project.id, guidelines: 'White captions' }))
+        .toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      expect((await store.open(project.id))?.brandStyle).toBeUndefined();
       const notifications: string[] = [];
       server.setProjectTimelineChangeNotifier(id => notifications.push(id));
       const call = (operations: unknown[]) => executeRegisteredEditorTool(server, 'editProject', { projectId: project.id, operations });

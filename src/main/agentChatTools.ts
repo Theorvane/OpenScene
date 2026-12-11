@@ -10,6 +10,7 @@ import { runShortsJobTool } from './shortsAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
 import { GOOGLE_FLOW_VIDEO_TOOL } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
+import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
 
 /**
  * The tools that read and change nothing.
@@ -33,6 +34,7 @@ import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
  */
 export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getProjectTimeline',
+  'getProjectEditTree',
   'watchProjectVideo',
   'getEditingCapabilities',
   'listAgentExtensions',
@@ -40,7 +42,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'planAutoClipEdit',
   'getShortsJob',
   'listShortsJobs',
-  'getCanvasWorkflow'
+  'getCanvasWorkflow',
+  'getSpeechGenerationOptions'
 ]);
 
 /**
@@ -105,18 +108,23 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Returns the saved child and duration. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });
+  const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
+    name: 'saveProjectBrandStyle',
+    description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
+    schema: z.object({ projectId: z.string().min(1), guidelines: z.string().trim().min(1).max(PROJECT_BRAND_STYLE_MAX_LENGTH) }).strict()
+  });
   const replacedTools = new Set([
     GOOGLE_FLOW_VIDEO_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
     'createProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, saveBrandStyle];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts']);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', 'generateProjectSpeech']);

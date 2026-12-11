@@ -8,6 +8,7 @@ import type { ShortsJob, ShortsItem, ShortsRecipe, ShortsStartInput } from '../s
 import { isShortsId, parseShortsAction, parseShortsStart } from '../shared/shortsValidators';
 import { buildShortsTimeline } from '../shared/shortsRecipe';
 import { selectShortsCandidates, type ShortsSelectionProvider } from '../shared/shortsCandidateSelection';
+import { selectVisualShorts } from '../shared/shortsVisualSelection';
 import type { MediaAsset } from '../shared/timelineTypes';
 import { isPlainRecord, hasAllowedKeys } from '../shared/timelineValidationPrimitives';
 import type { ProjectStore } from './projectStore';
@@ -18,6 +19,7 @@ import { fail, ok } from './ipcResponses';
 import { hashExportOutput } from './exportOutputFiles';
 import { observeExportJob } from './observeExportJob';
 import { measuredToolPercent } from './agentToolProgress';
+import { ReaProcessError } from './reaVideoAnalysisProcess';
 
 type Dependencies = {
   projects: ProjectStore;
@@ -27,7 +29,8 @@ type Dependencies = {
   jobsDirectory: string;
   providerFor: (input: ShortsStartInput) => ShortsSelectionProvider;
   /** Main-only media probe; metadata supplied by the renderer is not measurement. */
-  measureSource: (projectId: string, assetId: string) => Promise<{ durationMs: number; width: number; height: number }>;
+  measureSource: (projectId: string, assetId: string) => Promise<{ durationMs: number; width: number; height: number; hasSoundTrack?: boolean }>;
+  detectSceneCuts?: (projectId: string, assetId: string, durationMs: number, signal: AbortSignal) => Promise<readonly number[]>;
   pollMs?: number;
   onChildSaved?: (projectId: string) => void;
 };
@@ -121,6 +124,12 @@ export class ShortsService {
     const asset = project?.assets.find(item => item.kind === 'video' &&
       (input.sourceMode === 'timeline' ? timelineAssetIds.has(item.id) : item.id === input.assetId));
     if (!project || asset?.kind !== 'video') return fail('ASSET_NOT_FOUND', 'Choose one video imported into this project.');
+    if (input.referenceAssetId && !project.assets.some(item => item.id === input.referenceAssetId && item.kind === 'video')) {
+      return fail('ASSET_NOT_FOUND', 'Choose a reference video from this project.');
+    }
+    const referenceDraft = project.ai?.transcriptionDraft;
+    const referenceTranscript = input.referenceAssetId && referenceDraft?.sourceAssetId === input.referenceAssetId
+      ? referenceDraft.cues.slice(0, 40).map(cue => cue.text).join(' ').slice(0, 4000) : undefined;
     if (input.outputMode === 'edit-tabs') {
       const readiness = await this.deps.exports.getFfmpegRuntimeStatus();
       if (!readiness.ok) return readiness;
@@ -154,7 +163,7 @@ export class ShortsService {
             return;
           }
         }
-        await this.select(job.id, sourceInput, sourceAsset, cues, signal);
+        await this.select(job.id, sourceInput, sourceAsset, cues, signal, referenceTranscript);
         if (signal.aborted || job.outputMode !== 'edit-tabs') return;
         const selected = this.jobs.get(job.id)!;
         if (selected.stage !== 'review') return;
@@ -201,7 +210,7 @@ export class ShortsService {
       }
     }
   }
-  private async select(id: string, input: ShortsStartInput, asset: MediaAsset, existing: readonly SubtitleCue[] | undefined, signal: AbortSignal): Promise<void> {
+  private async select(id: string, input: ShortsStartInput, asset: MediaAsset, existing: readonly SubtitleCue[] | undefined, signal: AbortSignal, referenceTranscript?: string): Promise<void> {
     let transcriptionId: string | undefined;
     try {
       const opened = await this.deps.assets.openPlaybackSource(input.projectId, asset.id);
@@ -212,8 +221,8 @@ export class ShortsService {
       const measured = await this.deps.measureSource(input.projectId, asset.id);
       signal.throwIfAborted();
       if (!Number.isSafeInteger(measured.durationMs) || measured.durationMs <= 0 || !Number.isSafeInteger(measured.width) || !Number.isSafeInteger(measured.height) || measured.width <= 0 || measured.height <= 0) throw new Error('Source measurement unavailable.');
-      let cues = existing;
-      if (!cues?.length) {
+      let cues = existing ?? [];
+      if (cues.length === 0 && measured.hasSoundTrack !== false) {
         const runtime = await this.deps.transcription.runtimeStatus();
         signal.throwIfAborted();
         if (!runtime.ready) {
@@ -234,6 +243,7 @@ export class ShortsService {
           await this.patch(id, { transcription: { jobId: transcriptionId, status: transcription.status, progressPercent: transcription.progressPercent } });
           if (this.deps.transcription.isSettled(transcriptionId)) {
             signal.throwIfAborted();
+            if (transcription.errorCode === 'no_spoken_segments' || transcription.errorCode === 'no_audio_track') break;
             if (transcription.status !== 'completed' || !transcription.draft) {
               await this.patch(id, { stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed', error: transcription.error ?? 'Local transcription produced no speech.' });
               return;
@@ -246,22 +256,49 @@ export class ShortsService {
       }
       signal.throwIfAborted();
       await this.patch(id, { stage: 'selecting', captions: cues });
-      try {
-        // Wait for provider settlement too: selection cancellation races alone do not prove transport cleanup.
-        let providerWork: Promise<unknown> | undefined;
-        const provider = this.deps.providerFor(input);
-        const tracked: ShortsSelectionProvider = (selectionInput, providerSignal) => (providerWork = provider(selectionInput, providerSignal));
-        let selection;
+      let sceneCuts: readonly number[] = [];
+      if (cues.length === 0 && this.deps.detectSceneCuts) {
         try {
-          selection = await selectShortsCandidates({ sourceAssetId: asset.id, sourceDurationMs: measured.durationMs, transcript: cues, sceneClues: [],
-            ...(input.requestedCount === undefined ? {} : { requestedCount: input.requestedCount }),
-            ...(input.minDurationMs === undefined ? {} : { minDurationMs: input.minDurationMs }),
-            ...(input.maxDurationMs === undefined ? {} : { maxDurationMs: input.maxDurationMs }) }, tracked, signal);
-        } finally { await providerWork?.catch(() => undefined); }
+          sceneCuts = await this.deps.detectSceneCuts(input.projectId, asset.id, measured.durationMs, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ReaProcessError) || error.kind === 'cancelled') throw error;
+          if (error.kind === 'runtime-unavailable') {
+            await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'scene_runtime_unavailable',
+              error: 'Configure a working local FFmpeg executable in Settings to analyze video scenes.' });
+            return;
+          }
+          if (error.kind === 'invalid-media') {
+            await this.patch(id, { stage: 'failed', failureKind: 'media', errorCode: 'scene_media_invalid',
+              error: 'FFmpeg could not analyze the video stream. Check that the video plays or reimport a readable copy.' });
+            return;
+          }
+          // If analysis reaches its resource limit, use measured video duration.
+        }
+      }
+      signal.throwIfAborted();
+      try {
+        let selection;
+        if (cues.length === 0) {
+          selection = selectVisualShorts(measured.durationMs, sceneCuts, input);
+        } else {
+          // Wait for provider settlement too: selection cancellation races alone do not prove transport cleanup.
+          let providerWork: Promise<unknown> | undefined;
+          const provider = this.deps.providerFor(input);
+          const tracked: ShortsSelectionProvider = (selectionInput, providerSignal) => (providerWork = provider(selectionInput, providerSignal));
+          try {
+            selection = await selectShortsCandidates({ sourceAssetId: asset.id, sourceDurationMs: measured.durationMs, transcript: cues, sceneClues: [],
+              ...(referenceTranscript ? { referenceTranscript } : {}),
+              ...(input.referenceNotes ? { referenceNotes: input.referenceNotes } : {}),
+              ...(input.requestedCount === undefined ? {} : { requestedCount: input.requestedCount }),
+              ...(input.minDurationMs === undefined ? {} : { minDurationMs: input.minDurationMs }),
+              ...(input.maxDurationMs === undefined ? {} : { maxDurationMs: input.maxDurationMs }) }, tracked, signal);
+          } finally { await providerWork?.catch(() => undefined); }
+        }
         signal.throwIfAborted();
         const job = this.jobs.get(id)!;
         const recipes: ShortsRecipe[] = selection.candidates.map(candidate => ({ version: 1, sourceProjectId: job.sourceProjectId, sourceAssetId: job.sourceAssetId, sourceDurationMs: measured.durationMs, sourceSha256, sourceDimensions: { width: measured.width, height: measured.height },
-          candidate, evidenceSnapshot: cues!.filter(cue => cue.startMs < candidate.endMs && cue.endMs > candidate.startMs), output: { width: 1080, height: 1920, frameRate: 30, fit: 'contain' }, createdAt: new Date().toISOString() }));
+          candidate, evidenceSnapshot: cues.filter(cue => cue.startMs < candidate.endMs && cue.endMs > candidate.startMs), output: { width: 1080, height: 1920, frameRate: 30, fit: 'contain' }, createdAt: new Date().toISOString() }));
         await this.patch(id, { stage: 'review', selection, recipes });
       } catch (error) {
         signal.throwIfAborted();
@@ -318,7 +355,7 @@ export class ShortsService {
   }
 
   private async createProjects(job: ShortsJob, candidateIds: readonly string[], signal: AbortSignal, timelineSource?: ShortsStartInput): Promise<void> {
-    for (const candidateId of candidateIds) {
+    for (const [index, candidateId] of candidateIds.entries()) {
       if (signal.aborted) break;
       const recipe = job.recipes!.find(item => item.candidate.id === candidateId)!;
       let resultProjectId: string | undefined;
@@ -331,7 +368,7 @@ export class ShortsService {
           const sourceAsset = await this.deps.projects.getAsset(projectId, assetId);
           if (!sourceAsset) throw new Error('Source missing.');
           signal.throwIfAborted();
-          const name = `Short ${candidateId}`;
+          const name = `Short ${index + 1}`;
           const project = timelineSource ? await this.deps.projects.createShortsChild(job.sourceProjectId, name, job.id) : await this.deps.projects.create({ name });
           resultProjectId = project.id;
           const imported = await this.deps.assets.import({ projectId: project.id, sourcePath: source.filePath, displayName: sourceAsset.displayName, kind: 'video', mimeType: sourceAsset.mimeType });
@@ -351,15 +388,11 @@ export class ShortsService {
             signal.throwIfAborted();
             await copyFile(rendered.path, join(await this.deps.projects.resolveDirectory(project.id), 'short.mp4'), constants.COPYFILE_EXCL);
           }
-          if (job.outputMode === 'edit-tabs') {
-            await this.deps.projects.saveShortsEdit(project.id, job.sourceProjectId, timeline, () => signal.throwIfAborted(), timelineSource ? job.id : undefined);
-          } else {
-            await this.deps.projects.saveTimeline(project.id, timeline);
-          }
-          signal.throwIfAborted();
+          await this.deps.projects.saveShortsEdit(project.id, job.sourceProjectId, timeline, () => signal.throwIfAborted(),
+            timelineSource ? job.id : undefined, job.outputMode !== 'edit-tabs');
           await this.item(job.id, candidateId, { status: exportJobId ? 'completed' : 'ready', resultProjectId: project.id, ...(exportJobId ? { exportJobId } : {}) });
           resultProjectId = undefined; // Ownership transferred to the saved successful result.
-          if (job.outputMode === 'edit-tabs') this.deps.onChildSaved?.(project.id);
+          this.deps.onChildSaved?.(project.id);
         } finally { await source.file.close(); }
       } catch (error) {
         if (resultProjectId) await this.deps.projects.delete(resultProjectId);

@@ -1,7 +1,12 @@
+import type { AgentApprovalGroup } from './agentApprovalGroups';
 import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
 
 export type AgentChatMessageRole = 'user' | 'assistant' | 'tool';
+export type AgentChatMessagePhase = 'commentary' | 'final_answer';
+export function isAgentChatMessagePhase(value: unknown): value is AgentChatMessagePhase {
+  return value === 'commentary' || value === 'final_answer';
+}
 export const CLAUDE_CODE_CHAT_MODEL_ID = 'local-cli:claude-code';
 export const AGY_CHAT_MODEL_ID = 'local-cli:agy';
 export const CODEX_CLI_CHAT_MODEL_ID = 'local-cli:codex';
@@ -25,6 +30,8 @@ export interface AgentChatDisplayMessage {
   readonly id: string;
   readonly role: AgentChatMessageRole;
   readonly text: string;
+  /** Preserve provider lifecycle when assistant history is replayed. */
+  readonly phase?: AgentChatMessagePhase | undefined;
   readonly toolName?: string | undefined;
   readonly durationMs?: number;
 }
@@ -43,6 +50,8 @@ export type AgentChatToolProgress = {
 export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName: string };
 
 export interface AgentToolCallProposal {
+  /** Main-process validated eligibility; omitted for exact-action/spend tools. */
+  readonly approvalGroup?: AgentApprovalGroup;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
@@ -93,7 +102,7 @@ export interface AgentChatSendInput {
 }
 
 /**
- * `approve` runs the call once; `always` also stops asking for that tool for
+ * `approve` runs the call once; `always` allows a validated scoped capability (when advertised), otherwise that tool for
  * the rest of the conversation; `deny` refuses it and may carry feedback that
  * reaches the model as a correction instead of a bare refusal.
  */

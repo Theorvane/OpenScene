@@ -328,8 +328,8 @@ describe('timeline IPC service', () => {
       expect([first.editVersion?.number, second.editVersion?.number].sort()).toEqual([2, 3]);
       const reopened = new ProjectStore(root);
       const reopenedHistory = new AgentChatHistoryStore(reopened);
-      expect(await reopenedHistory.list(first.id)).toEqual([]);
-      expect(await reopenedHistory.list(second.id)).toEqual([]);
+      expect((await reopenedHistory.list(first.id)).map(chat => chat.id)).toEqual(['source-chat']);
+      expect((await reopenedHistory.list(second.id)).map(chat => chat.id)).toEqual(['source-chat']);
       await reopenedHistory.record({
         projectId: first.id,
         chatTab: 'edit',
@@ -337,7 +337,7 @@ describe('timeline IPC service', () => {
         messages: [{ id: 'msg-0', role: 'user', text: 'Add a title' }]
       });
       expect((await reopenedHistory.get(original.id, 'source-chat'))?.messages).toEqual(messages);
-      expect(await reopenedHistory.list(second.id)).toEqual([]);
+      expect((await reopenedHistory.list(second.id)).map(chat => chat.id)).toEqual(['new-chat', 'source-chat']);
       expect(await reopened.open(first.id)).toEqual(first);
       expect((await reopened.list()).find(item => item.id === first.id)?.editVersion).toEqual(first.editVersion);
 

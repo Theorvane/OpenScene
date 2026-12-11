@@ -25,6 +25,21 @@ export interface AgentChatToolResult {
   readonly detail: string;
 }
 
+export type SavedVideoEdit = { readonly id: string; readonly name: string };
+
+export function savedVideoEditForTool(message: AgentChatDisplayMessage, activeProjectId: string | null): SavedVideoEdit | null {
+  if (message.role !== 'tool' || (message.toolName !== 'createProjectEdit' && message.toolName !== 'renderHyperframesTitle') || !activeProjectId) return null;
+  try {
+    const record = JSON.parse(message.text) as Record<string, unknown>;
+    if (record.success !== true || record.parentProjectId !== activeProjectId || typeof record.projectId !== 'string' ||
+      !/^[\w-]{1,128}$/u.test(record.projectId) || record.projectId === activeProjectId ||
+      typeof record.name !== 'string' || !record.name.trim()) return null;
+    return { id: record.projectId, name: record.name.slice(0, 128) };
+  } catch {
+    return null;
+  }
+}
+
 const SUMMARY_MAX_LENGTH = 90;
 
 function truncate(text: string, limit: number): string {

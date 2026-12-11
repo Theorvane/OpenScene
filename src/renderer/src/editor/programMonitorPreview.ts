@@ -1,4 +1,6 @@
-import { clipTimelineEndMs } from '../../../shared/timelineLogic';
+import { clipFadeFactor } from '../../../shared/clipFades';
+import { evaluateClipMotion } from '../../../shared/clipMotion';
+import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
 import { dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
@@ -16,6 +18,8 @@ import type {
 
 type ProgramMonitorPreviewInput = {
   readonly assets: readonly MediaAsset[];
+  readonly frameHeight?: number | undefined;
+  readonly frameWidth?: number | undefined;
   readonly playheadMs: number;
   readonly timeline: TimelineDocument;
 };
@@ -101,12 +105,34 @@ function keyframedPropertyValue(
   return keyframes[keyframes.length - 1]?.value ?? valueForProperty(clip.effects, property);
 }
 
-export function evaluateClipEffects(clip: PersistedTimelineClip, playheadMs: number): ClipEffects {
+export function evaluateClipEffects(
+  clip: PersistedTimelineClip,
+  playheadMs: number,
+  frameWidth?: number,
+  frameHeight?: number
+): ClipEffects {
   let effects = { ...(clip.effects ?? DEFAULT_CLIP_EFFECTS) };
   for (const property of CLIP_EFFECT_PROPERTIES) {
     effects = effectsWithProperty(effects, property, keyframedPropertyValue(clip, property, playheadMs));
   }
-  return effects;
+  const fade = clipFadeFactor(clip, playheadMs);
+  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects, frameWidth, frameHeight);
+  const isNeutral =
+    fade === 1 &&
+    motion.scaleMultiplier === 1 &&
+    motion.offsetX === 0 &&
+    motion.offsetY === 0 &&
+    motion.opacityMultiplier === 1;
+  return isNeutral
+    ? effects
+    : {
+        ...effects,
+        opacity: effects.opacity * fade * motion.opacityMultiplier,
+        volume: effects.volume * fade,
+        scale: effects.scale * motion.scaleMultiplier,
+        positionX: effects.positionX + motion.offsetX,
+        positionY: effects.positionY + motion.offsetY
+      };
 }
 
 function activeClipFromTrack(track: TimelineTrack, playheadMs: number): PersistedTimelineClip | null {
@@ -160,14 +186,27 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
   for (const track of input.timeline.tracks) {
     const activeClip = activeClipFromTrack(track, input.playheadMs);
     if (activeClip === null) continue;
-    const effects = evaluateClipEffects(activeClip, input.playheadMs);
+    const activeAsset = assetById.get(activeClip.assetId) ?? null;
+    const frameWidth =
+      input.frameWidth !== undefined && input.frameWidth > 0
+        ? input.frameWidth
+        : activeAsset?.metadata?.width !== undefined && activeAsset.metadata.width > 0
+          ? activeAsset.metadata.width
+          : undefined;
+    const frameHeight =
+      input.frameHeight !== undefined && input.frameHeight > 0
+        ? input.frameHeight
+        : activeAsset?.metadata?.height !== undefined && activeAsset.metadata.height > 0
+          ? activeAsset.metadata.height
+          : undefined;
+    const effects = evaluateClipEffects(activeClip, input.playheadMs, frameWidth, frameHeight);
     const sourceTimeMs = sourceTimeForClip(activeClip, input.playheadMs);
 
     switch (track.kind) {
       case 'video':
         if (primaryVisualLayer === null) {
           primaryVisualLayer = {
-            asset: assetById.get(activeClip.assetId) ?? null,
+            asset: activeAsset,
             clip: activeClip,
             effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs),
             sourceTimeMs,
