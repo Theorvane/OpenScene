@@ -195,9 +195,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
   const panelStyle: AgentChatPanelStyle = { '--agent-chat-panel-width': `${width}px` };
   const shortsReviewScope = useMemo(
-    () => ({ activeProjectId: activeProject?.projectId ?? null, onOpenShortsReview, onOpenVideoResult,
+    () => ({ activeProjectId: activeProject?.projectId ?? null, familyProjectIds: activeProject?.familyProjectIds, onOpenShortsReview, onOpenVideoResult,
       navigationDisabled: isBusy || pendingApproval !== null }),
-    [activeProject?.projectId, onOpenShortsReview, onOpenVideoResult, isBusy, pendingApproval]
+    [activeProject?.projectId, activeProject?.familyProjectIds, onOpenShortsReview, onOpenVideoResult, isBusy, pendingApproval]
   );
   const rows: ({ kind: 'message'; message: AgentChatDisplayMessage } | { kind: 'work'; messages: AgentChatDisplayMessage[] })[] = [];
   for (const message of messages) {
@@ -335,7 +335,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
         {question && question.choices.length > 0 && latestMessage && (
           <>
             {dismissedQuestion === latestMessage && <div className="agent-chat-question-reopen"><Button size="sm" variant="ghost" onClick={() => setDismissedQuestion(null)}>{t('Show reply choices')}</Button></div>}
-            <AgentChatQuestionCard hidden={dismissedQuestion === latestMessage} key={`${activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
+            <AgentChatQuestionCard hidden={dismissedQuestion === latestMessage} key={`${activeProject?.rootProjectId ?? activeProject?.projectId ?? ''}:${questionIdentity.current.serial}`}
                 question={question.question ?? t('Choose how to continue')}
                 choices={question.choices} disabled={replyChoicesDisabled}
                 onChoose={reply => chooseReply(latestMessage, reply)}

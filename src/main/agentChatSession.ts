@@ -1,3 +1,4 @@
+import { restoredEditResult, readRestoredEditResult } from './agentChatRestoredEdits';
 import { Command, INTERRUPT, isInterrupted, type StateSnapshot } from '@langchain/langgraph';
 import type { AgentChatCompactInput } from '../shared/agentChat';
 import type { AgentChatContextUsage } from '../shared/agentChat';
@@ -24,6 +25,7 @@ import { isAgentChatMessagePhase } from '../shared/agentChat';
 import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
+  readonly familyRootId: string | null;
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
   readonly modelId: string;
@@ -38,6 +40,7 @@ export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
   private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
   private readonly createModel: AgentChatGraphBundle['createModel'];
+  private readonly resolveProjectFamily: AgentChatGraphBundle['resolveProjectFamily'];
   private readonly conversationConfigs = new Map<string, ConversationConfig>();
   private readonly activeTurns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
   private readonly cancellations = new Map<string, Promise<AgentChatTurnState>>();
@@ -46,21 +49,37 @@ export class AgentChatSessionManager {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
     this.createModel = bundle.createModel;
+    this.resolveProjectFamily = bundle.resolveProjectFamily;
   }
 
   async sendMessage(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
-    return this.runExclusive(input.conversationId, () => this.sendMessageUnchecked(input, onProgress));
+    return this.runExclusive(input.conversationId, () => this.sendMessageUnchecked(input, onProgress), 'empty');
   }
 
   private async sendMessageUnchecked(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
     const mode = input.interactionMode ?? 'project-tools';
-    if (mode !== 'project-tools') return this.errorState(input.conversationId, new Error('Only project editing tools are supported.'));
+    if (mode !== 'project-tools') return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Only project editing tools are supported.' };
+    let familyRootId: string | null = null;
+    if (this.resolveProjectFamily) {
+      try {
+        const family = input.activeProject ? await this.resolveProjectFamily(input.activeProject.projectId) : null;
+        familyRootId = family?.rootProjectId ?? null;
+        const previousRoot = this.conversationConfigs.get(input.conversationId)?.familyRootId;
+        if ((input.activeProject && !familyRootId) || (previousRoot && previousRoot !== familyRootId)) {
+          return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error',
+            error: 'This conversation belongs to another project or its saved relationships are unavailable. Open that project or start a new project conversation.' };
+        }
+      } catch {
+        return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'The project conversation scope could not be verified.' };
+      }
+    }
     const existing = await this.graph.getState(this.runnableConfig(input.conversationId)).catch(() => null);
     const pending = existing ? findPendingProposal(existing) : null;
     if (pending) return { conversationId: input.conversationId,
       messages: toDisplayMessages((existing!.values as { messages?: BaseMessage[] }).messages ?? []),
       pendingApproval: pending, status: 'awaiting-approval', error: 'Respond to the current approval or cancel it before sending another request.' };
     this.conversationConfigs.set(input.conversationId, {
+      familyRootId,
       approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
       interactionMode: mode,
       modelId: input.modelId,
@@ -68,7 +87,7 @@ export class AgentChatSessionManager {
       reasoningEffort: input.reasoningEffort,
       ollamaBaseUrl: input.ollamaBaseUrl,
       contextAssets: input.contextAssets ?? [],
-      activeProject: input.activeProject ?? null
+      activeProject: input.activeProject ? { ...input.activeProject, ...(familyRootId ? { rootProjectId: familyRootId } : {}) } : null
     });
     const { HumanMessage } = await import('@langchain/core/messages');
 
@@ -104,11 +123,17 @@ export class AgentChatSessionManager {
     if (existing.length > 0) return [];
 
     const { AIMessage, HumanMessage } = await import('@langchain/core/messages');
-    return restored
-      .filter((message) => message.role !== 'tool' && message.text.trim().length > 0)
-      .map((message) => (message.role === 'user' ? new HumanMessage(message.text) : new AIMessage({
+    const family = input.activeProject && this.resolveProjectFamily ? await this.resolveProjectFamily(input.activeProject.projectId) : null;
+    return restored.flatMap((message): BaseMessage[] => {
+      if (!message.text.trim()) return [];
+      if (message.role === 'tool') {
+        const reference = family ? restoredEditResult(message, family) : null;
+        return reference ? [reference] : [];
+      }
+      return [message.role === 'user' ? new HumanMessage(message.text) : new AIMessage({
         content: isAgentChatMessagePhase(message.phase) ? [{ type: 'text', text: message.text, phase: message.phase }] : message.text
-      })));
+      })];
+    });
   }
 
   async respondToApproval(input: AgentChatApprovalInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
@@ -246,9 +271,12 @@ export class AgentChatSessionManager {
     return cancellation;
   }
 
-  private async runExclusive(conversationId: string, run: () => Promise<AgentChatTurnState>): Promise<AgentChatTurnState> {
-    if (this.shuttingDown) return this.errorState(conversationId, new Error('OpenScene is shutting down.'));
-    if (this.activeTurns.has(conversationId) || this.cancellations.has(conversationId)) return this.errorState(conversationId, new Error('An agent turn is already running.'));
+  private async runExclusive(conversationId: string, run: () => Promise<AgentChatTurnState>, conflictState: 'existing' | 'empty' = 'existing'): Promise<AgentChatTurnState> {
+    const conflict = (error: string): Promise<AgentChatTurnState> => conflictState === 'empty'
+      ? Promise.resolve({ conversationId, messages: [], pendingApproval: null, status: 'error', error })
+      : this.errorState(conversationId, new Error(error));
+    if (this.shuttingDown) return conflict('OpenScene is shutting down.');
+    if (this.activeTurns.has(conversationId) || this.cancellations.has(conversationId)) return conflict('An agent turn is already running.');
     const controller = new AbortController();
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
@@ -369,7 +397,7 @@ function transcriptForSummary(messages: readonly BaseMessage[]): string {
     .map((message) => {
       const text = contentToText(message.content).trim();
       if (text.length === 0) return '';
-      const role = isInternalVisualEvidence(message) ? 'visual evidence' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
+      const role = readRestoredEditResult(message) ? 'tool' : isInternalVisualEvidence(message) ? 'visual evidence' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
       // Tool payloads are the bulk of a long session and the least reusable.
       const body = role === 'tool' && text.length > 500 ? `${text.slice(0, 500)}\n[truncated]` : text;
       return `${role}: ${body}`;
@@ -400,6 +428,8 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
 
   messages.forEach((message, index) => {
     if (isInternalVisualEvidence(message)) return;
+    const reference = readRestoredEditResult(message);
+    if (reference) { display.push({ id: `msg-${index}`, role: 'tool', ...reference }); return; }
     if (isHumanMessage(message)) {
       display.push({ id: `msg-${index}`, role: 'user', text: contentToText(message.content) });
       return;

@@ -32,7 +32,7 @@ it('allows an explicitly approved follow-up on a verified child while leaving ot
     let index = 0;
     const session = new AgentChatSessionManager(buildAgentChatGraph({
       tools, mutatingToolNames: new Set(tools.map(t => t.name)),
-      canEditChildProject: (active, candidate) => isSavedChildEdit(open(), active, candidate),
+      canEditRelatedProject: (active, candidate) => isSavedChildEdit(open(), active, candidate),
       createModel: () => ({ invoke: async () => index++ === 0 ? new AIMessage({ content: '', tool_calls: [{ id: id!, name: name!, args: { projectId: target } }] }) : new AIMessage('Finished') })
     }));
     const first = await session.sendMessage({ conversationId: id!, text: 'Add titles', modelId: 'qwen2.5-coder', activeProject: { projectId: 'original', name: 'Original', assetCount: 1, trackCount: 1 } });
@@ -73,7 +73,7 @@ it('continues a 5m12 highlight with five titles through real saved projects with
     let step = 0, highlightId = '', titledId = '';
     const session = new AgentChatSessionManager(buildAgentChatGraph({
       tools, mutatingToolNames: agentChatMutatingToolNames(tools),
-      canEditChildProject: (active, target) => isSavedChildEdit(id => projects.open(id), active, target),
+      canEditRelatedProject: (active, target) => isSavedChildEdit(id => projects.open(id), active, target),
       createModel: () => ({ invoke: async messages => {
         if (step++ === 0) return new AIMessage({ content: '', tool_calls: [{ id: 'cut', name: 'createProjectEdit', args: { projectId: originalProject.id, ranges: [{ startMs: 0, endMs: 312_000 }] } }] });
         if (step === 2) { highlightId = JSON.parse(String(messages.at(-1)!.content)).projectId; return new AIMessage('Highlight saved'); }

@@ -36,3 +36,20 @@ it('does not interpret user-provided choice blocks as agent actions', async () =
   expect(host.querySelector('button')).toBeNull();
   expect(host.textContent).toContain('"message"');
 });
+
+it('retains saved-edit actions across version tabs in the same family without showing unrelated results', async () => {
+  const { AgentChatShortsReviewContext } = await import('../src/renderer/src/AgentChatMessageView');
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  cleanup = async () => { await act(async () => root.unmount()); host.remove(); };
+  const onOpen = vi.fn();
+  const render = async (parentProjectId: string) => act(async () => root.render(createElement(AgentChatShortsReviewContext.Provider, {
+    value: { activeProjectId: 'sibling', familyProjectIds: ['root', 'sibling'], onOpenVideoResult: onOpen }
+  }, createElement(AgentChatMessageView, { message: { id: 'created', role: 'tool', toolName: 'createProjectEdit', text: JSON.stringify({ success: true, projectId: 'child', parentProjectId, name: '편집 2' }) } }))));
+  await render('root');
+  expect(host.querySelectorAll('.video-result-actions button')).toHaveLength(3);
+  await act(async () => host.querySelector<HTMLButtonElement>('.video-result-actions button')!.click());
+  expect(onOpen).toHaveBeenCalledWith('child', 'timeline');
+  await render('unrelated');
+  expect(host.querySelector('.video-result-actions')).toBeNull();
+});

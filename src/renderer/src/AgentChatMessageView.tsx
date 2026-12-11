@@ -39,6 +39,7 @@ function AgentChatMarkdown({ text }: { readonly text: string }): ReactElement {
 
 export type AgentChatShortsReviewScope = {
   readonly activeProjectId: string | null;
+  readonly familyProjectIds?: readonly string[] | undefined;
   readonly onOpenVideoResult?: OpenVideoResult | undefined;
   readonly navigationDisabled?: boolean;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
@@ -71,8 +72,10 @@ export function AgentChatMessageView({
     const resolvedProjectId = activeProjectId !== undefined ? activeProjectId : shortsReviewScope.activeProjectId;
     const resolvedOpenShortsReview = onOpenShortsReview ?? shortsReviewScope.onOpenShortsReview;
     const result = describeAgentChatToolResult(message.text);
-    const shortsCards = extractRequestedShortsCards(message, resolvedProjectId);
-    const savedEdit = savedVideoEditForTool(message, resolvedProjectId);
+    const projectIds = [...new Set([...(resolvedProjectId ? [resolvedProjectId] : []), ...(activeProjectId === undefined ? shortsReviewScope.familyProjectIds ?? [] : [])])];
+    const shortsCards = [...new Map(projectIds.flatMap(id => extractRequestedShortsCards(message, id))
+      .map(card => [`${card.sourceProjectId}:${card.jobId}`, card] as const)).values()];
+    const savedEdit = projectIds.map(id => savedVideoEditForTool(message, id)).find(Boolean) ?? null;
     const { onOpenVideoResult, navigationDisabled } = shortsReviewScope;
     const details = (
       <details className={`agent-chat-tool agent-chat-tool--${result.status}`}>

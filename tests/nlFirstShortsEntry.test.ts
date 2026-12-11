@@ -881,47 +881,33 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.shortsStart).not.toHaveBeenCalled();
   });
 
-  it('opens the matching transcript and preserves separate drafts across the nested edit-version tree', async () => {
-    const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
+  it('shares one project transcript and draft across nested edit-version tabs', async () => {
+    const edit = { ...makeProject('cut-2', '편집 2'), editVersion: { rootProjectId: 'projectA', parentProjectId: 'projectA', number: 2 } };
     disk.set(edit.id, edit);
-    for (const [projectId, chatTab, title] of [
-      ['projectA', 'original', 'Original transcript'],
-      ['projectA', 'edit', 'First cut transcript'],
-      [edit.id, 'edit', 'Second cut transcript']
-    ] as const) {
-      const conversationId = `${projectId}-${chatTab}`;
-      const updatedAt = '2026-11-30T01:05:00.000Z';
-      historyEntries.push({ projectId, projectName: projectId, chatTab, conversationId, title, updatedAt, messageCount: 1 });
-      storedConversations.set(`${projectId}:${conversationId}`, {
-        id: conversationId, title, chatTab, createdAt: updatedAt, updatedAt,
-        messages: [{ id: 'msg', role: 'user', text: title }]
-      });
-    }
+    const updatedAt = '2026-11-30T01:05:00.000Z';
+    historyEntries.push({ projectId: 'projectA', projectName: 'Project A', conversationId: 'shared-chat', title: 'Shared project transcript', updatedAt, messageCount: 1 });
+    storedConversations.set('projectA:shared-chat', { id: 'shared-chat', title: 'Shared project transcript', createdAt: updatedAt, updatedAt,
+      messages: [{ id: 'msg', role: 'user', text: 'Shared project transcript' }] });
     await mountActualApp();
     await selectSidebarProject('Project A');
     const chat = container.querySelector('.desktop-shell__chat')!;
     const tabs = container.querySelector('.edit-version-tabs')!;
     const sidebar = container.querySelector('#desktop-sidebar')!;
-    expect(chat.textContent).toContain('First cut transcript');
-    expect(chat.textContent).not.toContain('Original transcript');
+    expect(chat.textContent).toContain('Shared project transcript');
     const projectTree = sidebar.querySelector('[title="Project A"]')!.closest('.desktop-project-row')!.parentElement!;
     expect(projectTree.querySelectorAll('[data-chat-tab]')).toHaveLength(2);
-    expect([...projectTree.querySelectorAll('[data-chat-tab]')].map(row => row.getAttribute('data-chat-tab'))).toEqual(['edit', 'edit']);
-    expect(sidebar.querySelector('[aria-label="새 채팅 세션"]')).toBeNull();
-    await setTextareaValue(chat.querySelector('textarea')!, 'Edit draft');
-    await clickButton('Second cut transcript', projectTree);
-    expect(chat.textContent).toContain('Second cut transcript');
-    expect(chat.querySelector('textarea')!.value).toBe('');
-    await setTextareaValue(chat.querySelector('textarea')!, 'Second edit draft');
-    await clickButton('First cut transcript', projectTree);
-    expect(chat.querySelector('textarea')!.value).toBe('Edit draft');
-    await clickButton('Second cut transcript', projectTree);
-    expect(findButton('편집 2', tabs).getAttribute('aria-pressed')).toBe('true');
-    expect(chat.textContent).toContain('Second cut transcript');
-    expect(chat.querySelector('textarea')!.value).toBe('Second edit draft');
+    expect(sidebar.querySelectorAll('[aria-label="새 채팅 세션"]')).toHaveLength(1);
+    await setTextareaValue(chat.querySelector('textarea')!, 'Shared draft');
+    await clickButton('편집 2', tabs);
+    expect(chat.textContent).toContain('Shared project transcript');
+    expect(chat.querySelector('textarea')!.value).toBe('Shared draft');
+    await setTextareaValue(chat.querySelector('textarea')!, 'Continued draft');
+    await clickButton('편집 1', tabs);
+    expect(chat.querySelector('textarea')!.value).toBe('Continued draft');
+    await clickButton('편집 2', tabs);
     await clickButton('Send Edit Agent prompt', chat);
     expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
-      conversationId: `${edit.id}-edit`, activeProject: expect.objectContaining({ projectId: edit.id, chatTab: 'edit' })
+      conversationId: 'shared-chat', activeProject: expect.objectContaining({ projectId: edit.id, rootProjectId: 'projectA' })
     }));
   });
 
@@ -929,9 +915,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const edit = { ...makeProject('saved-cut', '편집 2'), editVersion: { rootProjectId: 'projectA', number: 2 } };
     disk.set(edit.id, edit);
     const updatedAt = '2026-11-30T01:05:00.000Z';
-    historyEntries = [{ projectId: edit.id, projectName: edit.name, chatTab: 'edit', conversationId: 'saved-chat',
+    historyEntries = [{ projectId: 'projectA', projectName: 'Project A', chatTab: 'edit', conversationId: 'saved-chat',
       title: 'Saved video chat', updatedAt, messageCount: 1 }];
-    storedConversations.set(`${edit.id}:saved-chat`, {
+    storedConversations.set('projectA:saved-chat', {
       id: 'saved-chat', chatTab: 'edit', title: 'Saved video chat', createdAt: updatedAt, updatedAt,
       messages: [{ id: 'saved-user', role: 'user', text: 'Saved video chat' }]
     });
@@ -956,7 +942,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await mountActualApp();
     expect(findButton('편집 1', container.querySelector('.edit-version-tabs')!).getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector<HTMLTextAreaElement>('#edit-agent-prompt')!.value).toBe('Original draft');
-    expect(container.querySelector('.desktop-shell__chat')?.textContent).not.toContain('Saved video chat');
+    expect(container.querySelector('.desktop-shell__chat')?.textContent).toContain('Saved video chat');
   });
 
   it('changes the display language from Settings without remounting the editor', async () => {
