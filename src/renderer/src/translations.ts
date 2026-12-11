@@ -1,5 +1,6 @@
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
+  "Claude subscription usage unavailable. Check Claude Code login and subscription access.": {ko:"Claude 구독 사용량을 확인할 수 없습니다. Claude Code 로그인과 구독 권한을 확인해 주세요.",en:"Claude subscription usage unavailable. Check Claude Code login and subscription access."},
   "Source script and voice": { ko: "원본 대본과 목소리", en: "Source script and voice" },
   "Voice generation APIs": {"ko": "음성 생성 API", "en": "Voice generation APIs"},
   "Connect OpenAI and ElevenLabs to create narration.": {"ko": "OpenAI와 ElevenLabs를 연결해 내레이션을 만듭니다.", "en": "Connect OpenAI and ElevenLabs to create narration."},

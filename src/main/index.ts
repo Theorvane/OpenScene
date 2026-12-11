@@ -3,7 +3,7 @@ import { SpeechGenerationService } from './speechGenerationService';
 import { createSpeechGenerationTools } from './speechGenerationTools';
 import { areSavedProjectVersionsRelated, getSavedProjectFamily } from './projectEditFamily';
 import { providerRequestUsage, readCodexQuota } from './providerUsage';
-import { readLocalCliQuotas } from './localCliUsage';
+import { readLocalCliUsage } from './localCliUsage';
 import { getLlmProvider } from '../shared/llmProviders';
 import { discoverProviderModels } from './providerModelDiscovery';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
@@ -514,8 +514,8 @@ async function installIpcHandlers(): Promise<void> {
     if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
     try {
       const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
-      const [codex, cliQuotas] = await Promise.all([connected ? readCodexQuota(chatGptOAuthService) : null, readLocalCliQuotas()]);
-      return ok({ codex, cliQuotas, recentRequests: providerRequestUsage.snapshot() });
+      const [codex, cliUsage] = await Promise.all([connected ? readCodexQuota(chatGptOAuthService) : null, readLocalCliUsage()]);
+      return ok({ codex, ...cliUsage, recentRequests: providerRequestUsage.snapshot() });
     } catch { return fail('UNKNOWN_ERROR', 'Provider usage is unavailable.'); }
   });
   registerChatGptOAuthIpcHandlers({
