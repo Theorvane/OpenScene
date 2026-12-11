@@ -73,12 +73,13 @@ export function motionDurations(
   durationMs: number,
   effects: ClipMotionInput
 ): { readonly motionInMs: number; readonly motionOutMs: number } {
+  const safeDuration = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
   const bounded = (value: number | undefined): number =>
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(CLIP_FADE_MAX_MS, value)) : 0;
   const rawIn = effects.motionIn && effects.motionIn !== 'none' ? bounded(effects.motionInMs) : 0;
   const rawOut = effects.motionOut && effects.motionOut !== 'none' ? bounded(effects.motionOutMs) : 0;
   const total = rawIn + rawOut;
-  const factor = total > 0 ? Math.min(1, Math.max(0, durationMs) / total) : 1;
+  const factor = total > 0 ? Math.min(1, safeDuration / total) : 1;
   return { motionInMs: rawIn * factor, motionOutMs: rawOut * factor };
 }
 
@@ -213,18 +214,22 @@ export function buildFfmpegEasingExpr(progressExpr: string, easing: EffectEasing
   }
 }
 
-export function ffmpegAudioFadeCurve(easing: EffectEasing = 'linear'): string | null {
+export function ffmpegFadeCurve(easing: EffectEasing = 'linear'): string | null {
   switch (easing) {
     case 'easeIn':
-      return 'qsin';
-    case 'easeOut':
       return 'iqsin';
+    case 'easeOut':
+      return 'qsin';
     case 'easeInOut':
       return 'hsin';
     case 'linear':
     default:
       return null;
   }
+}
+
+export function ffmpegAudioFadeCurve(easing: EffectEasing = 'linear'): string | null {
+  return ffmpegFadeCurve(easing);
 }
 
 export function buildFfmpegClipMotionExprs(
@@ -251,8 +256,8 @@ export function buildFfmpegClipMotionExprs(
   let popFadeInMs = 0;
   let popFadeOutMs = 0;
 
-  if (motionInMs > 0 && clip.effects.motionIn && clip.effects.motionIn !== 'none') {
-    const inSec = fmt(motionInMs / 1000);
+  const inSec = fmt(motionInMs / 1000);
+  if (motionInMs > 0 && inSec !== '0' && clip.effects.motionIn && clip.effects.motionIn !== 'none') {
     const easedIn = buildFfmpegEasingExpr(`(t-${startSec})/${inSec}`, easing);
     const rem = `(1-${easedIn})`;
     switch (clip.effects.motionIn) {
@@ -281,9 +286,9 @@ export function buildFfmpegClipMotionExprs(
     }
   }
 
-  if (motionOutMs > 0 && clip.effects.motionOut && clip.effects.motionOut !== 'none') {
+  const outSec = fmt(motionOutMs / 1000);
+  if (motionOutMs > 0 && outSec !== '0' && clip.effects.motionOut && clip.effects.motionOut !== 'none') {
     const outStartSec = fmt((clip.timelineStartMs + durationMs - motionOutMs) / 1000);
-    const outSec = fmt(motionOutMs / 1000);
     const easedOut = buildFfmpegEasingExpr(`(t-${outStartSec})/${outSec}`, easing);
     switch (clip.effects.motionOut) {
       case 'slideLeft':
@@ -311,7 +316,7 @@ export function buildFfmpegClipMotionExprs(
     }
   }
 
-  if (clip.effects.motionPreset && clip.effects.motionPreset !== 'none') {
+  if (durationSec !== '0' && clip.effects.motionPreset && clip.effects.motionPreset !== 'none') {
     const easedWhole = buildFfmpegEasingExpr(`(t-${startSec})/${durationSec}`, easing);
     switch (clip.effects.motionPreset) {
       case 'kenBurnsIn':

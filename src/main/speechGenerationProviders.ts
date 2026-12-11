@@ -21,6 +21,7 @@ export async function readSpeechBytes(response: Response, limit: number): Promis
 export async function synthesizeSpeech(input: SpeechInput, key: string, parentSignal: AbortSignal, dependencies: Dependencies = {}): Promise<SpeechAudio> {
   const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(180_000)]); signal.throwIfAborted();
   if (input.provider === 'elevenlabs') {
+    if (!/^[A-Za-z0-9_-]{1,128}$/u.test(input.voiceId)) throw new Error('Choose an available ElevenLabs voice.');
     try {
       const response = await (dependencies.fetcher ?? fetch)(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(input.voiceId)}?output_format=pcm_24000`, {
         method: 'POST', redirect: 'error', signal, headers: { 'Content-Type': 'application/json', 'xi-api-key': key },

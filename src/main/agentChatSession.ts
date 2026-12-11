@@ -21,6 +21,7 @@ import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
+import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase } from '../shared/agentChat';
 import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
@@ -124,6 +125,7 @@ export class AgentChatSessionManager {
 
     const { AIMessage, HumanMessage } = await import('@langchain/core/messages');
     const family = input.activeProject && this.resolveProjectFamily ? await this.resolveProjectFamily(input.activeProject.projectId) : null;
+    const keepPhase = modelUsesResponsesApi(input.modelId, input.openAiAuthMode);
     return restored.flatMap((message): BaseMessage[] => {
       if (!message.text.trim()) return [];
       if (message.role === 'tool') {
@@ -131,7 +133,7 @@ export class AgentChatSessionManager {
         return reference ? [reference] : [];
       }
       return [message.role === 'user' ? new HumanMessage(message.text) : new AIMessage({
-        content: isAgentChatMessagePhase(message.phase) ? [{ type: 'text', text: message.text, phase: message.phase }] : message.text
+        content: keepPhase && isAgentChatMessagePhase(message.phase) ? [{ type: 'text', text: message.text, phase: message.phase }] : message.text
       })];
     });
   }
@@ -220,8 +222,7 @@ export class AgentChatSessionManager {
       await this.checkpointer.deleteThread(input.conversationId);
       const seeded = [new HumanMessage(`${COMPACTION_SUMMARY_PREFIX}\n\n${summary}`), ...recent];
       await this.graph.updateState(config, { messages: seeded,
-        approvedToolScopes: (snapshot.values as { approvedToolScopes?: string[] }).approvedToolScopes ?? [],
-        alwaysAllowedTools: (snapshot.values as { alwaysAllowedTools?: string[] }).alwaysAllowedTools ?? []
+        approvedToolScopes: (snapshot.values as { approvedToolScopes?: string[] }).approvedToolScopes ?? []
       });
 
       const state = await this.graph.getState(config);

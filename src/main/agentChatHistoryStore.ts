@@ -1,4 +1,4 @@
-import { getSavedProjectFamily, savedProjectRoot } from './projectEditFamily';
+import { getSavedProjectFamily, savedProjectChatRoot } from './projectEditFamily';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +49,7 @@ export class AgentChatHistoryStore {
   private mutate<T>(projectId: string, action: () => Promise<T>): Promise<T> {
     let operation!: Promise<T>;
     const routed = this.mutationRouting.then(async () => {
-      const rootId = await savedProjectRoot(this.projects, projectId);
+      const rootId = await savedProjectChatRoot(this.projects, projectId);
       if (!rootId) throw new Error('The saved project family could not be verified.');
       const previous = this.familyQueues.get(rootId) ?? Promise.resolve();
       operation = previous.then(action);
@@ -65,14 +65,24 @@ export class AgentChatHistoryStore {
     const family = await getSavedProjectFamily(this.projects, projectId);
     if (!family) throw new Error('The saved project family could not be verified.');
     const conversations = new Map<string, AgentChatStoredConversation>();
+    const canonicalIds = new Set<string>();
+    const rootStored = await this.enqueue(family.rootProjectId, readHistoryFile);
+    for (const conversation of rootStored) {
+      canonicalIds.add(conversation.id);
+      conversations.set(conversation.id, conversation);
+    }
     for (const edit of family.edits) {
+      if (edit.projectId === family.rootProjectId) continue;
       const stored = await this.enqueue(edit.projectId, readHistoryFile);
       for (const conversation of stored) {
+        if (canonicalIds.has(conversation.id)) continue;
         const previous = conversations.get(conversation.id);
-        if (!previous || conversation.updatedAt > previous.updatedAt) conversations.set(conversation.id, conversation);
+        if (!previous || compareUpdatedAt(conversation.updatedAt, previous.updatedAt) > 0) {
+          conversations.set(conversation.id, conversation);
+        }
       }
     }
-    return { family, conversations: [...conversations.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+    return { family, conversations: [...conversations.values()].sort((a, b) => compareUpdatedAt(b.updatedAt, a.updatedAt)) };
   }
 
   constructor(projects: ProjectStore) {
@@ -109,7 +119,7 @@ export class AgentChatHistoryStore {
 
   async list(projectId: string): Promise<readonly AgentChatStoredConversation[]> {
     await this.mutationRouting;
-    const rootId = await savedProjectRoot(this.projects, projectId);
+    const rootId = await savedProjectChatRoot(this.projects, projectId);
     if (rootId) await this.familyQueues.get(rootId);
     return (await this.readFamily(projectId)).conversations;
   }
@@ -120,7 +130,7 @@ export class AgentChatHistoryStore {
     const visited = new Set<string>();
     for (const summary of await this.projects.list()) {
       try {
-        const rootId = await savedProjectRoot(this.projects, summary.id);
+        const rootId = await savedProjectChatRoot(this.projects, summary.id);
         if (!rootId || visited.has(rootId)) continue;
         await this.familyQueues.get(rootId);
         const { family, conversations } = await this.readFamily(rootId);
@@ -133,7 +143,7 @@ export class AgentChatHistoryStore {
         });
       } catch { /* Missing/corrupt projects do not break all history. */ }
     }
-    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return entries.sort((a, b) => compareUpdatedAt(b.updatedAt, a.updatedAt));
   }
 
   async get(projectId: string, conversationId: string): Promise<AgentChatStoredConversation | null> {
@@ -207,6 +217,19 @@ async function readHistoryFile(directory: string): Promise<readonly AgentChatSto
   } catch {
     return [];
   }
+}
+
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u;
+
+function compareUpdatedAt(left: string, right: string): number {
+  const leftMs = ISO_TIMESTAMP_PATTERN.test(left) ? Date.parse(left) : Number.NaN;
+  const rightMs = ISO_TIMESTAMP_PATTERN.test(right) ? Date.parse(right) : Number.NaN;
+  const leftValid = Number.isFinite(leftMs);
+  const rightValid = Number.isFinite(rightMs);
+  if (leftValid && rightValid) return leftMs - rightMs || left.localeCompare(right);
+  if (leftValid) return 1;
+  if (rightValid) return -1;
+  return left.localeCompare(right);
 }
 
 function parseHistoryFile(value: unknown): readonly AgentChatStoredConversation[] {

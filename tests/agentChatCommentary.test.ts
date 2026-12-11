@@ -91,14 +91,22 @@ describe('explicit agent commentary lifecycle', () => {
     expect(fixture.transcribe).not.toHaveBeenCalled();
   });
 
-  it('restores assistant phase as provider message metadata, not ordinary user text', async () => {
-    const fixture = session([final('Ready.')]);
-    await fixture.manager.sendMessage({ conversationId: 'restore', text: 'Continue.', modelId: 'qwen2.5-coder', restoredMessages: [
+  it('restores assistant phase as provider message metadata only for Responses models, not non-Responses providers', async () => {
+    const responsesFixture = session([final('Ready.')]);
+    await responsesFixture.manager.sendMessage({ conversationId: 'restore-responses', text: 'Continue.', modelId: 'openai/gpt-5.3-codex', openAiAuthMode: 'api-key', restoredMessages: [
       { id: 'u', role: 'user', text: 'Edit the clip.' },
       { id: 'a', role: 'assistant', text: 'Inspecting the clip.', phase: 'commentary' }
     ] });
-    const restored = fixture.seen[0]!.find(message => message.getType() === 'ai');
-    expect(restored?.content).toEqual([{ type: 'text', text: 'Inspecting the clip.', phase: 'commentary' }]);
+    const restoredResponses = responsesFixture.seen[0]!.find(message => message.getType() === 'ai');
+    expect(restoredResponses?.content).toEqual([{ type: 'text', text: 'Inspecting the clip.', phase: 'commentary' }]);
+
+    const nonResponsesFixture = session([final('Ready.')]);
+    await nonResponsesFixture.manager.sendMessage({ conversationId: 'restore-chat', text: 'Continue.', modelId: 'qwen2.5-coder', restoredMessages: [
+      { id: 'u', role: 'user', text: 'Edit the clip.' },
+      { id: 'a', role: 'assistant', text: 'Inspecting the clip.', phase: 'commentary' }
+    ] });
+    const restoredChat = nonResponsesFixture.seen[0]!.find(message => message.getType() === 'ai');
+    expect(restoredChat?.content).toBe('Inspecting the clip.');
   });
 
   it('does not continue a failed-tool summary even if its provider marks it commentary', async () => {

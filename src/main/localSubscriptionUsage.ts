@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readUsageCommand } from './usageProcess';
+import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -8,13 +9,13 @@ const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value=
 export const usageAccountKey=(provider:string,id:string):string=>createHash('sha256').update(`${provider}:${id}`).digest('hex');
 /** Bounded reads only; never write, refresh or return local credentials over IPC. */
 export async function readUsageJson(path:string):Promise<unknown>{
-  const file=await open(path,'r');try{const stat=await file.stat();if(!stat.isFile()||stat.size>256*1024)throw new Error('Invalid credential data');
+  const file=await open(path,constants.O_RDONLY|(constants.O_NONBLOCK??0));try{const stat=await file.stat();if(!stat.isFile()||stat.size>256*1024)throw new Error('Invalid credential data');
     const bytes=Buffer.alloc(256*1024+1);const {bytesRead}=await file.read(bytes,0,bytes.length,0);if(bytesRead>256*1024)throw new Error('Oversized credential data');return JSON.parse(bytes.subarray(0,bytesRead).toString('utf8'));
   }finally{await file.close();}
 }
 export async function readCodexCliAccountKey():Promise<string|undefined>{
   try{const data=object(await readUsageJson(join(process.env.CODEX_HOME||join(homedir(),'.codex'),'auth.json')));if(data.auth_mode==='apikey')return undefined;const id=object(data.tokens).account_id;
-    return typeof id==='string'&&id.length>0&&id.length<512?usageAccountKey('codex',id):undefined;
+    return typeof id==='string'&&id.trim().length>0&&id.length<512?usageAccountKey('codex',id):undefined;
   }catch{return undefined;}
 }
 export type ClaudeUsageCredential={accessToken:string;accountId?:string;expiresAt?:number};
@@ -65,16 +66,20 @@ export async function readClaudeSubscriptionUsage(read:()=>Promise<ClaudeUsageCr
 }
 
 export function createClaudeUsageReader(read:()=>Promise<ClaudeUsageCredential|null>=readClaudeUsageCredential,fetcher:typeof fetch=fetch){
-  let cache:{identity:string;expires:number;value:ClaudeSubscriptionUsage|null}|undefined;
+  let cache:{credentialExpiresAt?:number;expires:number;value:ClaudeSubscriptionUsage}|undefined;
   let pending:Promise<ClaudeSubscriptionUsage|null>|undefined;
   return ():Promise<ClaudeSubscriptionUsage|null>=>{
     pending??=(async()=>{
+      const now=Date.now();
+      if(cache&&cache.expires>now&&(cache.credentialExpiresAt===undefined||cache.credentialExpiresAt>now))return cache.value;
       const credential=await read();
-      const identity=credential?usageAccountKey('claude-cache',JSON.stringify(credential)):'';
-      if((credential?.expiresAt===undefined||credential.expiresAt>Date.now())&&cache?.identity===identity&&cache.expires>Date.now())return cache.value;
+      if(!credential)return null;
       let initial=true;
       const result=await readClaudeSubscriptionUsage(async()=>{if(initial){initial=false;return credential;}return read();},fetcher);
-      cache={identity,expires:Date.now()+60000,value:result};return result;
+      if(result!==null&&result.windows.length>0){
+        cache={...(credential.expiresAt===undefined?{}:{credentialExpiresAt:credential.expiresAt}),expires:Date.now()+60000,value:result};
+      }
+      return result;
     })().finally(()=>{pending=undefined;});return pending;
   };
 }

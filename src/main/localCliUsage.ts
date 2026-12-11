@@ -61,15 +61,17 @@ async function requestCodexRequests(requests:readonly CodexRequest[]):Promise<un
       cwd:tmpdir(),windowsHide:true,detached:process.platform!=='win32',stdio:['pipe','pipe','ignore']
     }),true);
     try{return await new Promise<unknown[]|undefined>(resolve=>{
-      const lines=createInterface({input:child.stdout});let settled=false,initialized=false,current=1,bytes=0;const results:unknown[]=[];
-      const finish=(result?:unknown[]):void=>{if(settled)return;settled=true;clearTimeout(timer);lines.close();resolve(result);};
+      let settled=false,initialized=false,current=1,bytes=0;const results:unknown[]=[];
+      let lines: ReturnType<typeof createInterface> | undefined;
+      const finish=(result?:unknown[]):void=>{if(settled)return;settled=true;clearTimeout(timer);lines?.close();resolve(result);};
       const timer=setTimeout(finish,10000);
       const send=(value:unknown):void=>{if(!settled)child.stdin.write(`${JSON.stringify(value)}\n`);};
       const next=():void=>{const request=requests[current-1];if(!request){finish(results);return;}send({id:current,...request});};
       child.stdin.on('error',()=>finish());child.once('error',()=>finish());child.once('close',()=>finish());
       child.stdout.on('data',chunk=>{bytes+=Buffer.byteLength(chunk);if(bytes>512*1024)finish();});
+      lines=createInterface({input:child.stdout});
       lines.on('line',line=>{
-        if(settled)return;
+        if(settled||Buffer.byteLength(line)>512*1024){if(Buffer.byteLength(line)>512*1024)finish();return;}
         try{const message=JSON.parse(line) as {id?:number;error?:unknown;result?:unknown};
           if(message.id===0&&!initialized){if(message.error){finish();return;}initialized=true;send({method:'initialized',params:{}});next();}
           else if(initialized&&message.id===current){if(message.error){finish();return;}results.push(message.result);current++;next();}
@@ -79,12 +81,14 @@ async function requestCodexRequests(requests:readonly CodexRequest[]):Promise<un
     });}finally{await localProcesses.terminate(child);}
   }catch{return undefined;}
 }
+function isChatGptCodexAccount(value:unknown):boolean{
+  return Boolean(value&&typeof value==='object'&&(value as {account?:{type?:string}}).account?.type==='chatgpt');
+}
 export function codexUsageIdentity(value:unknown,fallback?:string):string|undefined{
-  if(!value||typeof value!=='object')return undefined;
-  const data=value as {account?:{type?:string};workspaceRouting?:{chatgptAccountId?:unknown}};
-  if(data.account?.type!=='chatgpt')return undefined;
+  if(!isChatGptCodexAccount(value))return undefined;
+  const data=value as {workspaceRouting?:{chatgptAccountId?:unknown}};
   const id=data.workspaceRouting?.chatgptAccountId;
-  return typeof id==='string'&&id.length>0&&id.length<512?usageAccountKey('codex',id):fallback;
+  return typeof id==='string'&&id.trim().length>0&&id.length<512?usageAccountKey('codex',id):fallback;
 }
 
 export async function readCodexSubscriptionUsage():Promise<{windows:readonly ProviderQuotaWindow[];accountKey?:string}>{
@@ -92,9 +96,9 @@ export async function readCodexSubscriptionUsage():Promise<{windows:readonly Pro
   const results=await requestCodexRequests([{method:'account/read',params:{refreshToken:false}},{method:'account/rateLimits/read'},{method:'account/read',params:{refreshToken:false}}]);
   const after=await readCodexCliAccountKey();
   const first=codexUsageIdentity(results?.[0],before),last=codexUsageIdentity(results?.[2],after);
-  if(first!==last||before!==after)return {windows:[]};
+  if(!isChatGptCodexAccount(results?.[0])||!isChatGptCodexAccount(results?.[2])||first!==last||before!==after)return {windows:[]};
   const windows=parseCodexCliQuota(results?.[1]);
-  return {windows,...(first&&windows.length?{accountKey:first}:{})};
+  return {windows,...(first?{accountKey:first}:{})};
 }
 
 async function readClaudeUsage() {

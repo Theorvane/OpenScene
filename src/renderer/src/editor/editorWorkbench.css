@@ -269,7 +269,7 @@
       clamp(140px, 40%, 240px);
   }
 
-  .os-editor-workbench--tools-right > .os-editor-workbench__inspector {
+  .desktop-shell .os-editor-workbench--tools-right > .os-editor-workbench__inspector {
     max-block-size: none;
     overflow: hidden;
   }

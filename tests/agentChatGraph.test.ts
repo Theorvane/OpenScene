@@ -221,24 +221,50 @@ describe('agent chat graph', () => {
     expect(failed.messages[2]!.text).toBe('and now?');
   });
 
-  it('stops asking once the user allows a tool always, and carries a denial reason to the model', async () => {
-    const call = (id: string) => new AIMessage({
-      content: '',
-      tool_calls: [{ id, name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }]
+  it('stops asking once the user allows a scoped tool always, while keeping non-grouped exports per-call', async () => {
+    const editTool = tool(async ({ projectId }: { projectId: string }) => JSON.stringify({ success: true, projectId }), {
+      name: 'editProject',
+      description: 'Edit project timeline',
+      schema: z.object({ projectId: z.string() })
     });
-    const session = buildSession([call('call-1'), call('call-2'), call('call-3'), new AIMessage('Done.')]);
-
-    // First call asks, and "always" answers it.
-    const first = await session.sendMessage({ conversationId: 'c-perm', text: 'export it', modelId: 'qwen2.5-coder' });
+    const scopedBundle = buildAgentChatGraph({
+      tools: [...fakeTools, editTool],
+      mutatingToolNames: new Set([MUTATING_TOOL_NAME, 'editProject']),
+      createModel: scriptedModel([
+        new AIMessage({ content: '', tool_calls: [{ id: 'edit-1', name: 'editProject', args: { projectId: 'p1' } }] }),
+        new AIMessage({ content: '', tool_calls: [{ id: 'edit-2', name: 'editProject', args: { projectId: 'p1' } }] }),
+        new AIMessage('Edited.')
+      ])
+    });
+    const scopedSession = new AgentChatSessionManager(scopedBundle);
+    const activeProject = { projectId: 'p1', name: 'P1', assetCount: 1, trackCount: 1 };
+    const first = await scopedSession.sendMessage({ conversationId: 'c-perm', text: 'edit it', modelId: 'qwen2.5-coder', activeProject });
     expect(first.status).toBe('awaiting-approval');
-    const afterAlways = await session.respondToApproval({
+    expect(first.pendingApproval?.approvalGroup).toBe('timeline-edit');
+    const afterAlways = await scopedSession.respondToApproval({
       conversationId: 'c-perm',
       toolCallId: first.pendingApproval!.toolCallId,
       decision: 'always'
     });
-    // The next call of the same tool runs without another prompt.
     expect(afterAlways.status).not.toBe('awaiting-approval');
-    expect(afterAlways.messages.some((message) => message.role === 'tool' && message.toolName === MUTATING_TOOL_NAME)).toBe(true);
+    expect(afterAlways.messages.some((message) => message.role === 'tool' && message.toolName === 'editProject')).toBe(true);
+
+    // Non-grouped export tools fail closed: "always" only approves the current call.
+    const exportSession = buildSession([
+      new AIMessage({ content: '', tool_calls: [{ id: 'exp-1', name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }] }),
+      new AIMessage({ content: '', tool_calls: [{ id: 'exp-2', name: MUTATING_TOOL_NAME, args: { projectId: 'p1' } }] }),
+      new AIMessage('Done.')
+    ]);
+    const expFirst = await exportSession.sendMessage({ conversationId: 'c-exp', text: 'export it', modelId: 'qwen2.5-coder', activeProject });
+    expect(expFirst.status).toBe('awaiting-approval');
+    expect(expFirst.pendingApproval?.approvalGroup).toBeUndefined();
+    const expSecond = await exportSession.respondToApproval({
+      conversationId: 'c-exp',
+      toolCallId: expFirst.pendingApproval!.toolCallId,
+      decision: 'always'
+    });
+    expect(expSecond.status).toBe('awaiting-approval');
+    expect(expSecond.pendingApproval?.toolCallId).toBe('exp-2');
   });
 
   it('passes the denial reason back as a correction rather than a bare refusal', async () => {

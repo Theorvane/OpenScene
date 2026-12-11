@@ -53,9 +53,12 @@ export function useCanvasNavigation(input: Input) {
     const element = input.viewport.current;
     if (!element || !input.active) return;
     let space = false;
-    let pan: { id: number; x: number; y: number; left: number; top: number } | null = null;
+    let pan: { id: number; x: number; y: number; left: number; top: number; spacePan: boolean } | null = null;
     let zoomDrag: { id: number; y: number; zoom: number; anchor: { x: number; y: number } } | null = null;
     const nativeControl = (target: EventTarget | null) => target instanceof Element && !!target.closest(NATIVE_CONTROL);
+    const capturePointer = (id: number) => {
+      try { element.setPointerCapture?.(id); } catch { /* Ignore capture failures on detached/synthetic pointers. */ }
+    };
     const stop = () => {
       const id = pan?.id ?? zoomDrag?.id;
       pan = null; zoomDrag = null;
@@ -64,6 +67,7 @@ export function useCanvasNavigation(input: Input) {
       if (id !== undefined && element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
     };
     const reset = () => { space = false; delete element.dataset.panReady; stop(); };
+    const onVisibilityChange = () => { if (document.hidden) reset(); };
     const wheel = (event: WheelEvent) => {
       if (event.defaultPrevented || (event.target instanceof Element && !!event.target.closest(WHEEL_CONTROL)) || (!event.ctrlKey && !event.metaKey) || !event.deltaY || pan || zoomDrag) return;
       // Chromium reports trackpad pinch as Ctrl-marked wheel; Command also enables zoom.
@@ -83,7 +87,7 @@ export function useCanvasNavigation(input: Input) {
       if (pending.current) pending.current = next;
     };
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && (zoomDrag || pan)) { reset(); event.preventDefault(); event.stopPropagation(); return; }
+      if (event.key === 'Escape' && !event.isComposing && (zoomDrag || pan || space)) { reset(); event.preventDefault(); event.stopPropagation(); return; }
       if (input.surface === 'timeline' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || nativeControl(event.target) || event.target !== element) return;
       let handled = true;
       switch (event.key.toLowerCase()) {
@@ -96,13 +100,12 @@ export function useCanvasNavigation(input: Input) {
         case 'arrowright': panBy(event.shiftKey ? 240 : 60, 0); break;
         case 'arrowup': panBy(0, event.shiftKey ? -240 : -60); break;
         case 'arrowdown': panBy(0, event.shiftKey ? 240 : 60); break;
-        case 'escape': reset(); break;
         default: handled = false;
       }
       if (handled) { event.preventDefault(); event.stopPropagation(); }
     };
     const keyup = (event: KeyboardEvent) => {
-      if (event.key === ' ') { space = false; delete element.dataset.panReady; if (!zoomDrag) stop(); }
+      if (event.key === ' ') { space = false; delete element.dataset.panReady; if (pan?.spacePan) stop(); }
       if ((event.key === 'Control' || event.key === 'Meta') && !event.ctrlKey && !event.metaKey && zoomDrag) stop();
     };
     const down = (event: PointerEvent) => {
@@ -114,7 +117,7 @@ export function useCanvasNavigation(input: Input) {
         const rect = element.getBoundingClientRect();
         zoomDrag = { id: event.pointerId, y: event.clientY, zoom: zoomRef.current, anchor: { x: event.clientX - rect.left, y: event.clientY - rect.top } };
         element.dataset.zooming = 'true';
-        element.setPointerCapture(event.pointerId);
+        capturePointer(event.pointerId);
         return;
       }
       if (event.button !== 1 && !(event.button === 0 && space)) {
@@ -123,9 +126,9 @@ export function useCanvasNavigation(input: Input) {
       }
       event.preventDefault(); event.stopPropagation();
       element.focus({ preventScroll: true });
-      pan = { id: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop, spacePan: event.button === 0 && space };
       element.dataset.panning = 'true';
-      element.setPointerCapture(event.pointerId);
+      capturePointer(event.pointerId);
     };
     const move = (event: PointerEvent) => {
       if (zoomDrag?.id === event.pointerId) {
@@ -154,6 +157,7 @@ export function useCanvasNavigation(input: Input) {
     element.addEventListener('auxclick', auxiliary);
     window.addEventListener('keyup', keyup);
     window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       reset(); pending.current = null;
       element.removeEventListener('wheel', wheel);
@@ -167,6 +171,7 @@ export function useCanvasNavigation(input: Input) {
       element.removeEventListener('auxclick', auxiliary);
       window.removeEventListener('keyup', keyup);
       window.removeEventListener('blur', reset);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [input.active, input.viewport, input.surface]);
   const resetView = (zoom: number) => {

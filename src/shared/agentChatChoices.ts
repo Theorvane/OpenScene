@@ -24,9 +24,49 @@ export function parseAgentChatChoices(text: string): ParsedChoices {
   const unchanged: ParsedChoices = { text, choices: [] };
   if (text.length > 384_000 || !text.includes('openscene-choices')) return unchanged;
   let open: { marker: string; size: number; kind: string; start: number; body: number } | null = null;
+  let htmlEnd: RegExp | 'blank' | null = null;
   const blocks: { start: number; body: string; end: number }[] = [];
   let offset = 0;
   for (const line of text.split('\n')) {
+    if (open === null) {
+      if (htmlEnd !== null) {
+        if (htmlEnd === 'blank') {
+          if (line.trim() === '') htmlEnd = null;
+          else { offset += line.length + 1; continue; }
+        } else {
+          if (htmlEnd.test(line)) htmlEnd = null;
+          offset += line.length + 1;
+          continue;
+        }
+      }
+      if (/^ {0,3}<!--/u.test(line)) {
+        if (!/-->/u.test(line)) htmlEnd = /-->/u;
+        offset += line.length + 1;
+        continue;
+      }
+      const rawTag = /^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)/iu.exec(line);
+      if (rawTag) {
+        const closer = new RegExp(`</${rawTag[1]!}>`, 'iu');
+        if (!closer.test(line)) htmlEnd = closer;
+        offset += line.length + 1;
+        continue;
+      }
+      if (/^ {0,3}<\?/u.test(line)) {
+        if (!/\?>/u.test(line)) htmlEnd = /\?>/u;
+        offset += line.length + 1;
+        continue;
+      }
+      if (/^ {0,3}<!\[CDATA\[/u.test(line)) {
+        if (!/\]\]>/u.test(line)) htmlEnd = /\]\]>/u;
+        offset += line.length + 1;
+        continue;
+      }
+      if (/^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)/iu.test(line)) {
+        htmlEnd = 'blank';
+        offset += line.length + 1;
+        continue;
+      }
+    }
     const fence = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/u.exec(line);
     if (fence) {
       const marker = fence[1]!;
@@ -43,7 +83,7 @@ export function parseAgentChatChoices(text: string): ParsedChoices {
     offset += line.length + 1;
   }
   const block = blocks[0];
-  if (open !== null || blocks.length !== 1 || !block || block.body.length > 10_000 || text.slice(block.end).trim()) return unchanged;
+  if (open !== null || htmlEnd !== null || blocks.length !== 1 || !block || block.body.length > 10_000 || text.slice(block.end).trim()) return unchanged;
   const body = text.slice(0, block.start).trimEnd();
   if (!body.trim()) return unchanged;
   try {

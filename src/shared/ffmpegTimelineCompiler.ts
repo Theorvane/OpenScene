@@ -1,5 +1,5 @@
 import { fadeDurations } from './clipFades';
-import { buildFfmpegClipMotionExprs, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
+import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
  * never runs anything, which is why it belongs in shared: the desktop hands the
@@ -120,26 +120,47 @@ function colourFilter(clip: PersistedTimelineClip): readonly string[] {
   ];
 }
 
+function videoAlphaFadeFilter(direction: 'in' | 'out', startMs: number, durationMs: number, easing: PersistedTimelineClip['effects']['easing']): string | null {
+  const durSec = seconds(durationMs);
+  if (durationMs <= 0 || durSec === '0') return null;
+  const startSec = seconds(startMs);
+  if (!easing || easing === 'linear') {
+    return `fade=t=${direction}:st=${startSec}:d=${durSec}:alpha=1`;
+  }
+  const endSec = seconds(startMs + durationMs);
+  const progress = direction === 'in' ? `(T-${startSec})/${durSec}` : `(${endSec}-T)/${durSec}`;
+  const eased = buildFfmpegEasingExpr(progress, easing);
+  const enable = direction === 'in' ? `lte(t,${endSec})` : `gte(t,${startSec})`;
+  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${eased}':enable='${enable}'`;
+}
+
 function clipFadeFilters(clip: PersistedTimelineClip, audio: boolean, popFadeInMs = 0, popFadeOutMs = 0): readonly string[] {
   const duration = clipDurationMs(clip);
   const windows = fadeDurations(duration, clip.effects);
   const offset = audio ? 0 : clip.timelineStartMs;
-  const filter = audio ? 'afade' : 'fade';
-  const alpha = audio ? '' : ':alpha=1';
-  const audioCurve = audio ? ffmpegAudioFadeCurve(clip.effects.easing) : null;
-  const curve = audioCurve ? `:curve=${audioCurve}` : '';
-  const filters: string[] = [
-    ...(windows.fadeInMs ? [`${filter}=t=in:st=${seconds(offset)}:d=${seconds(windows.fadeInMs)}${alpha}${curve}`] : []),
-    ...(windows.fadeOutMs ? [`${filter}=t=out:st=${seconds(offset + duration - windows.fadeOutMs)}:d=${seconds(windows.fadeOutMs)}${alpha}${curve}`] : [])
-  ];
-  if (!audio) {
-    if (popFadeInMs > 0) {
-      filters.push(`fade=t=in:st=${seconds(offset)}:d=${seconds(popFadeInMs)}:alpha=1`);
+  const filters: string[] = [];
+  if (audio) {
+    const audioCurve = ffmpegAudioFadeCurve(clip.effects.easing);
+    const curve = audioCurve ? `:curve=${audioCurve}` : '';
+    const fadeInSec = seconds(windows.fadeInMs);
+    const fadeOutSec = seconds(windows.fadeOutMs);
+    if (windows.fadeInMs > 0 && fadeInSec !== '0') {
+      filters.push(`afade=t=in:st=${seconds(offset)}:d=${fadeInSec}${curve}`);
     }
-    if (popFadeOutMs > 0) {
-      filters.push(`fade=t=out:st=${seconds(offset + duration - popFadeOutMs)}:d=${seconds(popFadeOutMs)}:alpha=1`);
+    if (windows.fadeOutMs > 0 && fadeOutSec !== '0') {
+      filters.push(`afade=t=out:st=${seconds(offset + duration - windows.fadeOutMs)}:d=${fadeOutSec}${curve}`);
     }
+    return filters;
   }
+  const easing = clip.effects.easing;
+  const fadeIn = videoAlphaFadeFilter('in', offset, windows.fadeInMs, easing);
+  if (fadeIn) filters.push(fadeIn);
+  const fadeOut = videoAlphaFadeFilter('out', offset + duration - windows.fadeOutMs, windows.fadeOutMs, easing);
+  if (fadeOut) filters.push(fadeOut);
+  const popIn = videoAlphaFadeFilter('in', offset, popFadeInMs, easing);
+  if (popIn) filters.push(popIn);
+  const popOut = videoAlphaFadeFilter('out', offset + duration - popFadeOutMs, popFadeOutMs, easing);
+  if (popOut) filters.push(popOut);
   return filters;
 }
 

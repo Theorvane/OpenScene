@@ -236,7 +236,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
       {editorActive && exportEditor && <>
         <EditorLeftDockSplitter leftDockVisible={resourcesVisible} leftDockWidth={layoutPreference.leftDockWidth} rightAligned
           onLeftDockWidthChange={width => updateLayoutPreference(current => ({ ...current, leftDockWidth: clampEditorLeftDockWidth(width) }))} />
-        <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t("파일, 오디오, 텍스트")}
+        <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t(inspectorInRightSidebar ? "파일, 오디오, 텍스트, 속성" : "파일, 오디오, 텍스트")}
           style={{ width: layoutPreference.leftDockWidth }} hidden={!resourcesVisible} inert={navigationLocked}>
           <TimelineEditorLeftDock hideToolRail includeProperties={inspectorInRightSidebar} activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
             projectPanelFloating={false} onActiveTabChange={setResourceTab}

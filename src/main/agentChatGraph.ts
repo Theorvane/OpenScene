@@ -335,7 +335,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           : undefined;
         const autoApprove = autoEditProjectId !== undefined && call.args?.projectId === autoEditProjectId
           && AUTO_APPROVABLE_EDITS.has(call.name);
-        if (!spends && (autoApprove || (scope !== undefined && approvedToolScopes.includes(scope)) || (!agentApprovalGroup(call.name) && [...state.alwaysAllowedTools, ...alwaysAllowedTools].includes(call.name)))) {
+        if (!spends && (autoApprove || (scope !== undefined && approvedToolScopes.includes(scope)))) {
           decisions[call.id] = 'approve';
           continue;
         }
@@ -346,9 +346,8 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           args: (call.args ?? {}) as Record<string, unknown>
         };
         decisions[call.id] = interrupt<AgentToolCallProposal, AgentToolApprovalDecision>(proposal);
-        if (decisions[call.id] === 'always' && !spends) {
-          if (scope !== undefined) approvedToolScopes.push(scope);
-          else if (!agentApprovalGroup(call.name)) alwaysAllowedTools.push(call.name);
+        if (decisions[call.id] === 'always' && !spends && scope !== undefined) {
+          approvedToolScopes.push(scope);
         }
       }
       return { toolDecisions: decisions, alwaysAllowedTools, approvedToolScopes };
@@ -371,10 +370,29 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const ollamaModel = typeof modelId === 'string' ? discoveredOllamaModel(modelId, config?.configurable?.ollamaBaseUrl) : undefined;
       for (const call of last.tool_calls) {
         if (!call.id) continue;
+        const perCall = perCallApprovalToolNames.has(call.name);
+        if (perCall && (state.executedPerCallIds.includes(call.id) || executedPerCallIds.includes(call.id))) {
+          results.push(new ToolMessage({ content: 'This tool call has already settled; do not replay it.', tool_call_id: call.id, name: call.name }));
+          continue;
+        }
+        if (perCall) executedPerCallIds.push(call.id);
         if (toolFailure !== null) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
           continue;
         }
+
+        const decision = (perCall || options.mutatingToolNames.has(call.name)) ? state.toolDecisions[call.id] : 'approve';
+        if (decision !== 'approve' && decision !== 'always') {
+          // A denial with feedback reads as a correction, so the model can act
+          // on the reason instead of only learning that it was refused.
+          const feedback = state.toolFeedback[call.id];
+          const content = feedback === undefined || feedback.trim().length === 0
+            ? `User denied the "${call.name}" action.`
+            : `User denied the "${call.name}" action: ${feedback.trim()}`;
+          results.push(new ToolMessage({ content, tool_call_id: call.id, name: call.name }));
+          continue;
+        }
+
         const targetProjectId = call.args?.projectId;
         const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech') && activeProjectId !== undefined
           && typeof targetProjectId === 'string' && targetProjectId !== activeProjectId
@@ -385,27 +403,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
           continue;
         }
-        const perCall = perCallApprovalToolNames.has(call.name);
-        if (perCall && (state.executedPerCallIds.includes(call.id) || executedPerCallIds.includes(call.id))) {
-          results.push(new ToolMessage({ content: 'This tool call has already settled; do not replay it.', tool_call_id: call.id, name: call.name }));
-          continue;
-        }
 
         if (call.name === 'watchProjectVideo' && model !== undefined && (ollamaModel?.vision ?? model.vision) !== true) {
           results.push(new ToolMessage({ content: 'This model cannot inspect video frames. Switch to a vision model or use speech inspection.', tool_call_id: call.id, name: call.name }));
-          continue;
-        }
-
-        const decision = (perCall || options.mutatingToolNames.has(call.name)) ? state.toolDecisions[call.id] : 'approve';
-        if (perCall) executedPerCallIds.push(call.id);
-        if (decision !== 'approve' && decision !== 'always') {
-          // A denial with feedback reads as a correction, so the model can act
-          // on the reason instead of only learning that it was refused.
-          const feedback = state.toolFeedback[call.id];
-          const content = feedback === undefined || feedback.trim().length === 0
-            ? `User denied the "${call.name}" action.`
-            : `User denied the "${call.name}" action: ${feedback.trim()}`;
-          results.push(new ToolMessage({ content, tool_call_id: call.id, name: call.name }));
           continue;
         }
 

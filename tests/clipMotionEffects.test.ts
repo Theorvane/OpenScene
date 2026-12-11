@@ -115,7 +115,8 @@ describe('clip easing and motion effects', () => {
     const filterGraph = compiled.args[compiled.args.indexOf('-filter_complex') + 1] ?? '';
     expect(filterGraph).toContain('eval=frame');
     expect(filterGraph).toContain('pow(');
-    expect(filterGraph).toContain(':curve=qsin');
+    expect(filterGraph).toContain(':curve=iqsin');
+    expect(filterGraph).toContain('geq=');
 
     // Batch editorOperations accepts clip.effects with easing & motion.
     const applied = applyEditorOperations(

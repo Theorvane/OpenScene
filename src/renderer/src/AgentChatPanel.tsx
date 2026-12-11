@@ -246,7 +246,14 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               })}
             </AgentChatShortsReviewContext.Provider>
 
-            {pendingApproval && !isBusy && !activity && (
+            {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
+              const approvalGroupLabel =
+                pendingApproval.approvalGroup === 'transcription'
+                  ? 'Allow transcription'
+                  : pendingApproval.approvalGroup === 'timeline-edit'
+                    ? 'Allow timeline editing'
+                    : undefined;
+              return (
               <section key={pendingApproval.toolCallId} className="agent-chat-approval" aria-labelledby="agent-chat-approval-title" aria-busy={isBusy}>
                 <header className="agent-chat-approval__header" role="status">
                   <span className="agent-chat-approval__icon" aria-hidden="true">
@@ -292,29 +299,24 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   />
                   </label>
                 </details>
-                {pendingApproval.approvalGroup && <p className="agent-chat-approval__description">{t('Allow similar actions in this conversation and project. Changing the project or model requires approval again. Exports and external or paid actions remain separate.')}</p>}
+                {approvalGroupLabel && <p className="agent-chat-approval__description">{t('Allow similar actions in this conversation and project. Changing the project or model requires approval again. Exports and external or paid actions remain separate.')}</p>}
                 <div className="agent-chat-approval__actions">
                   <Button
                     variant="default"
                     disabled={isBusy}
                     onClick={() => { const feedback = denialFeedback; setDenialFeedback(''); void respondToApproval('deny', feedback); }}
                   >{t("거절")}</Button>
-                  {!pendingApproval.approvalGroup && pendingApproval.toolName !== 'createAutoClipShorts' && pendingApproval.toolName !== 'exportSpeechSubtitles' && pendingApproval.toolName !== 'renderHyperframesTitle' && pendingApproval.toolName !== 'generateGoogleFlowVideo' && pendingApproval.toolName !== 'saveProjectBrandStyle' && !EXTERNAL_MCP_TOOL_NAMES.has(pendingApproval.toolName) && <Button
-                    variant="ghost"
-                    disabled={isBusy}
-                    title={`Stop asking about ${pendingApproval.toolName} in this conversation`}
-                    onClick={() => { setDenialFeedback(''); void respondToApproval('always'); }}
-                  >{t("이 대화에서 허용")}</Button>}
-                  {pendingApproval.approvalGroup && <Button variant="ghost" disabled={isBusy}
+                  {approvalGroupLabel && <Button variant="ghost" disabled={isBusy}
                     onClick={() => { setDenialFeedback(''); void respondToApproval('approve'); }}>{t('한 번 승인')}</Button>}
                   <Button
                     variant="primary"
                     disabled={isBusy}
-                    onClick={() => { setDenialFeedback(''); void respondToApproval(pendingApproval.approvalGroup ? 'always' : 'approve'); }}
-                  >{t(pendingApproval.approvalGroup === 'transcription' ? 'Allow transcription' : pendingApproval.approvalGroup === 'timeline-edit' ? 'Allow timeline editing' : '한 번 승인')}</Button>
+                    onClick={() => { setDenialFeedback(''); void respondToApproval(approvalGroupLabel ? 'always' : 'approve'); }}
+                  >{t(approvalGroupLabel ?? '한 번 승인')}</Button>
                 </div>
               </section>
-            )}
+              );
+            })()}
 
             {error && <div className="agent-chat-error" role="alert"><p>{error}</p></div>}
             <div ref={listEndRef} />

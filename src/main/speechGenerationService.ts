@@ -15,7 +15,7 @@ import { ok, fail } from './ipcResponses';
 import { synthesizeSpeech, readSpeechBytes } from './speechGenerationProviders';
 const savedConnection = z.object({ id: z.string().uuid(), label: z.string().max(80), apiKey: z.string().min(1).max(4096) });
 const slot = (provider: SpeechProvider) => `speech-generation:${provider}`;
-type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: AbortController; done: Promise<void>; directory?: string; path?: string; byteLength?: number; handles: Set<FileHandle>; importPromise?: Promise<ApiResponse<{ projectId: string; asset: MediaAsset }>>; importedAssetId?: string };
+type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: AbortController; done: Promise<void>; settled: boolean; directory?: string | undefined; path?: string | undefined; byteLength?: number; handles: Set<FileHandle>; cleanupPromise?: Promise<void> | undefined; importPromise?: Promise<ApiResponse<{ projectId: string; asset: MediaAsset }>>; importedAssetId?: string };
 export class SpeechGenerationService {
   private entries = new Map<string, Entry>();
   private epochs: Record<SpeechProvider, number> = { openai_tts: 0, elevenlabs: 0 };
@@ -64,18 +64,18 @@ export class SpeechGenerationService {
     if (this.configuring[input.provider]) return fail('INVALID_INPUT', 'Wait for the speech API connection update to finish.');
     this.pending++;
     try {
-      for (const [id, entry] of this.entries) if (['failed', 'cancelled', 'imported'].includes(entry.job.status) && !entry.importPromise) { await this.cleanup(entry); this.entries.delete(id); }
+      for (const [id, entry] of this.entries) if (['failed', 'cancelled', 'imported'].includes(entry.job.status) && entry.settled && !entry.importPromise) { await this.cleanup(entry); this.entries.delete(id); }
       if (this.entries.size >= 24) return fail('INVALID_INPUT', 'Save or discard existing voice previews first.');
       if (!await savedProjectRoot(this.projects, input.projectId)) return fail('INVALID_INPUT', 'Choose a saved project for voice generation.');
       const saved = await this.credential(input.provider);
       if (this.configuring[input.provider] || !saved || saved.id !== input.connectionId || epoch !== this.epochs[input.provider] || cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
       if (input.provider === 'openai_tts' && !(OPENAI_SPEECH_VOICES as readonly string[]).includes(input.voiceId)) return fail('INVALID_INPUT', 'Choose an available OpenAI voice.');
       const job: SpeechJob = { jobId: randomUUID(), projectId: input.projectId, provider: input.provider, status: 'generating' };
-      const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), handles: new Set() };
+      const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), settled: false, handles: new Set() };
       const abort = () => entry.controller.abort();
       cancellation?.addEventListener('abort', abort, { once: true });
       if (cancellation?.aborted) entry.controller.abort();
-      this.entries.set(job.jobId, entry); entry.done = this.run(entry).finally(() => cancellation?.removeEventListener('abort', abort)); return ok({ ...job });
+      this.entries.set(job.jobId, entry); entry.done = this.run(entry).finally(() => { entry.settled = true; cancellation?.removeEventListener('abort', abort); }); return ok({ ...job });
     } catch { return fail('UNKNOWN_ERROR', 'Could not start voice generation.'); } finally { this.pending--; }
   }
   private async run(entry: Entry): Promise<void> {
@@ -105,9 +105,21 @@ export class SpeechGenerationService {
     const parsed = speechJobRequest.safeParse(payload); if (!parsed.success) return;
     const entry = this.entries.get(parsed.data.jobId); return entry?.job.projectId === parsed.data.projectId ? entry : undefined;
   }
-  private async cleanup(entry: Entry): Promise<void> {
-    await Promise.allSettled([...entry.handles].map(file => file.close())); entry.handles.clear();
-    if (entry.directory) await rm(entry.directory, { recursive: true, force: true }); entry.byteLength = 0;
+  private cleanup(entry: Entry): Promise<void> {
+    const previous = entry.cleanupPromise ?? Promise.resolve();
+    const run = previous.then(async () => {
+      if (entry.handles.size > 0) {
+        await Promise.allSettled([...entry.handles].map(file => file.close()));
+        entry.handles.clear();
+      }
+      const dir = entry.directory;
+      entry.directory = undefined;
+      entry.path = undefined;
+      entry.byteLength = 0;
+      if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    });
+    entry.cleanupPromise = run;
+    return run;
   }
   async cancel(payload: unknown): Promise<ApiResponse<SpeechJob>> {
     const entry = this.entry(payload); if (!entry) return fail('INVALID_INPUT', 'Voice job not found in this project.');

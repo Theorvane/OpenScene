@@ -13,7 +13,7 @@ export function restoredEditResult(message: AgentChatDisplayMessage, family: Pro
     if (!record(raw)) return null;
     const candidates: { projectId: unknown; parentProjectId: unknown }[] = [];
     if (raw.success === true && typeof raw.projectId === 'string') candidates.push({ projectId: raw.projectId, parentProjectId: raw.parentProjectId });
-    if (Array.isArray(raw.recordedEditReferences)) {
+    if (raw.success !== false && Array.isArray(raw.recordedEditReferences)) {
       for (const item of raw.recordedEditReferences.slice(0, 200)) if (record(item)) candidates.push({ projectId: item.projectId, parentProjectId: item.parentProjectId });
     }
     const job = raw.ok === true && record(raw.value) ? raw.value : raw;

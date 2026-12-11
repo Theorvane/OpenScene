@@ -246,6 +246,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "프로젝트 탐색": { ko: "프로젝트 탐색", en: "Project navigation" },
   "소스 사이드바 전환": { ko: "소스 사이드바 전환", en: "Toggle media sidebar" },
   "파일, 오디오, 텍스트": { ko: "파일, 오디오, 텍스트", en: "Files, audio, and text" },
+  "파일, 오디오, 텍스트, 속성": { ko: "파일, 오디오, 텍스트, 속성", en: "Files, audio, text, and properties" },
+  "Properties": { ko: "속성", en: "Properties" },
   "저장하지 않은 편집 내용": { ko: "저장하지 않은 편집 내용", en: "Unsaved edits" },
   "영상 편집본": { ko: "영상 편집본", en: "Video versions" },
   "원본": { ko: "원본", en: "Original" },

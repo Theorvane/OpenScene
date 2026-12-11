@@ -13,6 +13,22 @@ export async function savedProjectRoot(projects: Pick<Projects, 'open'>, project
     return await isSavedChildEdit(id => projects.open(id), rootId, projectId) ? rootId : null;
   } catch { return null; }
 }
+/**
+ * Resolve a saved project's chat/history root. When full ancestry is intact,
+ * shares the verified root; when an ancestor was deleted or a legacy edit lacks
+ * parentProjectId, falls back to a singleton self-root (never forged/self-parented)
+ * so surviving projects keep self-scoped chat and history.
+ */
+export async function savedProjectChatRoot(projects: Pick<Projects, 'open'>, projectId: string): Promise<string | null> {
+  const verifiedRoot = await savedProjectRoot(projects, projectId);
+  if (verifiedRoot) return verifiedRoot;
+  try {
+    const project = await projects.open(projectId);
+    if (project?.id !== projectId) return null;
+    if (project.editVersion?.parentProjectId === project.id) return null;
+    return project.id;
+  } catch { return null; }
+}
 export async function areSavedProjectVersionsRelated(projects: Pick<Projects, 'open'>, activeId: string, targetId: string): Promise<boolean> {
   const activeRoot = await savedProjectRoot(projects, activeId);
   return activeRoot !== null && activeRoot === await savedProjectRoot(projects, targetId);
@@ -26,7 +42,11 @@ export async function getSavedProjectFamily(projects: Projects, projectId: strin
     return pending;
   };
   const rootProjectId = await savedProjectRoot({ open }, projectId);
-  if (!rootProjectId) return null;
+  if (!rootProjectId) {
+    const self = await open(projectId);
+    if (self?.id !== projectId || self.editVersion?.parentProjectId === self.id) return null;
+    return { rootProjectId: self.id, edits: [{ projectId: self.id, name: self.name, number: self.editVersion?.number ?? 1 }] };
+  }
   const root = await open(rootProjectId);
   if (!root) return null;
   const edits: ProjectEditFamily['edits'][number][] = [{ projectId: root.id, name: root.name, number: root.editVersion?.number ?? 1 }];

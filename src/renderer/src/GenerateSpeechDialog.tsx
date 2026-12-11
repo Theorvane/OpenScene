@@ -40,6 +40,7 @@ function SpeechForm({editor,onCreated}:Props) {
     operation.current=true;setBusy(true);setError('');setSavedId('');setApproved(false);
     try{
       if(currentJob.current)await window.videoTool.speechCancel({projectId,jobId:currentJob.current.jobId});
+      if(!alive.current)return;
       currentJob.current=null;setJob(null);
       const result=await window.videoTool.speechStart({projectId,provider:connection.provider,connectionId,voiceId,script,delivery,speed,approved:true});
       if(!result.ok)throw new Error(result.error.message);
@@ -53,10 +54,10 @@ function SpeechForm({editor,onCreated}:Props) {
     let active=true;let timer:ReturnType<typeof setTimeout>;
     async function poll(){try{
       const result=await window.videoTool.speechGet({projectId,jobId:job!.jobId});
-      if(!active)return;if(!result.ok){setError(result.error.message);return;}
+      if(!active)return;if(!result.ok){currentJob.current=null;setJob(null);setError(result.error.message);return;}
       currentJob.current=result.value;setJob(result.value);
       if(result.value.status==='generating')timer=setTimeout(()=>void poll(),500);
-    }catch{if(active)setError('Could not check voice generation. Cancel before retrying.');}}
+    }catch{if(active){currentJob.current=null;setJob(null);setError('Could not check voice generation. Cancel before retrying.');}}}
     timer=setTimeout(()=>void poll(),500);return()=>{active=false;clearTimeout(timer);};
   },[job?.jobId,job?.status,projectId]);
   async function cancel(){const existing=currentJob.current;if(!existing||operation.current)return;operation.current=true;setBusy(true);

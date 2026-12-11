@@ -346,14 +346,17 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
       if (!isCurrent()) return;
       if (response.ok) {
-        restoredSeedRef.current = null;
+        const emptyEarlyError = response.value.status === 'error' && response.value.messages.length === 0;
+        if (!emptyEarlyError) {
+          restoredSeedRef.current = null;
+          setMessages(
+            response.value.status === 'error'
+              ? mergePendingUserMessage(response.value.messages, pendingUserMessage)
+              : response.value.messages
+          );
+        }
         setContextUsage(response.value.contextUsage);
         setHistoryRevision((revision) => revision + 1);
-        setMessages(
-          response.value.status === 'error'
-            ? mergePendingUserMessage(response.value.messages, pendingUserMessage)
-            : response.value.messages
-        );
         setPendingApproval(response.value.pendingApproval, requestScope);
         setStatus(response.value.status);
         setError(response.value.error);
