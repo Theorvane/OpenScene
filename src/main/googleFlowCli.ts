@@ -33,8 +33,20 @@ const DEFAULT_GENERATION_TIMEOUT_MS = 15 * 60_000;
 
 export const PINNED_GFLOW_CLI_VERSION = '0.118.0';
 export const PINNED_GFLOW_CLI_SPEC = `gflow-cli==${PINNED_GFLOW_CLI_VERSION}`;
+/**
+ * Pinned Playwright version compatible with gflow-cli==0.118.0 (`playwright<1.66.0,>=1.65.2`).
+ * Driver commit `be480cb5adbb37990e8c7042025ae2dedfdc330a` bundles `browsers.json` pinning
+ * immutable Chromium revision `1255` (Chrome for Testing `159.0.8154.6`), fetched over HTTPS
+ * from `https://cdn.playwright.dev` (with `PLAYWRIGHT_DOWNLOAD_HOST` pinned in env and verified
+ * via `playwright install --dry-run chromium` before download). Upgrades require bumping these
+ * constants in a reviewed PR.
+ */
+export const PINNED_PLAYWRIGHT_VERSION = '1.65.3';
+export const PINNED_PLAYWRIGHT_SPEC = `playwright==${PINNED_PLAYWRIGHT_VERSION}`;
+export const PINNED_PLAYWRIGHT_CHROMIUM_REVISION = '1255';
+export const PINNED_PLAYWRIGHT_DOWNLOAD_HOST = 'https://cdn.playwright.dev';
 export const GFLOW_INSTALL_HINT =
-  `Install uv (https://docs.astral.sh/uv/) and run \`uv tool install ${PINNED_GFLOW_CLI_SPEC}\` and \`uv tool run --from ${PINNED_GFLOW_CLI_SPEC} playwright install chromium\`.`;
+  `Install uv (https://docs.astral.sh/uv/) and run \`uv tool install ${PINNED_GFLOW_CLI_SPEC} --with ${PINNED_PLAYWRIGHT_SPEC}\` and \`uv tool run --from ${PINNED_PLAYWRIGHT_SPEC} playwright install chromium\`.`;
 
 const settingsFileSchema = z.object({
   profile: z.string().regex(PROFILE_REGEX).default('default'),
@@ -461,7 +473,8 @@ export class GoogleFlowCliService {
       DO_NOT_TRACK: '1',
       GFLOW_CLI_TELEMETRY: '0',
       GFLOW_CLI_BROWSER_VISIBILITY: settings.browserVisibility,
-      GFLOW_CLI_EXIT_CODES: '2'
+      GFLOW_CLI_EXIT_CODES: '2',
+      PLAYWRIGHT_DOWNLOAD_HOST: PINNED_PLAYWRIGHT_DOWNLOAD_HOST
     };
   }
 
@@ -637,7 +650,7 @@ export class GoogleFlowCliService {
       const env = this.buildEnv(settings);
       const installResult = await this.runner({
         executable: uv,
-        args: ['tool', 'install', '--upgrade', PINNED_GFLOW_CLI_SPEC],
+        args: ['tool', 'install', '--upgrade', PINNED_GFLOW_CLI_SPEC, '--with', PINNED_PLAYWRIGHT_SPEC],
         env,
         ...(signal ? { signal } : {}),
         timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS
@@ -645,9 +658,24 @@ export class GoogleFlowCliService {
       if (installResult.exitCode !== 0) {
         throw parseGflowError(installResult, 'Could not install gflow-cli with uv.');
       }
+      const dryRunResult = await this.runner({
+        executable: uv,
+        args: ['tool', 'run', '--from', PINNED_PLAYWRIGHT_SPEC, 'playwright', 'install', '--dry-run', 'chromium'],
+        env,
+        ...(signal ? { signal } : {}),
+        timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
+      });
+      const expectedRevisionToken = `chromium-${PINNED_PLAYWRIGHT_CHROMIUM_REVISION}`;
+      const downloadUrls = [...dryRunResult.stdout.matchAll(/Download url:\s*(\S+)/giu)].map(match => match[1]!);
+      const validHost = downloadUrls.every(url => url.startsWith(`${PINNED_PLAYWRIGHT_DOWNLOAD_HOST}/`));
+      if (dryRunResult.exitCode !== 0 || !dryRunResult.stdout.includes(expectedRevisionToken) || !validHost) {
+        throw new GoogleFlowError({
+          message: `Playwright Chromium revision check failed (expected ${expectedRevisionToken} from ${PINNED_PLAYWRIGHT_DOWNLOAD_HOST}).`
+        });
+      }
       const browserResult = await this.runner({
         executable: uv,
-        args: ['tool', 'run', '--from', PINNED_GFLOW_CLI_SPEC, 'playwright', 'install', 'chromium'],
+        args: ['tool', 'run', '--from', PINNED_PLAYWRIGHT_SPEC, 'playwright', 'install', 'chromium'],
         env,
         ...(signal ? { signal } : {}),
         timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS

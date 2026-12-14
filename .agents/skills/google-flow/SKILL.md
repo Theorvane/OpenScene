@@ -9,7 +9,7 @@ allowed-tools: getProjectTimeline, getGoogleFlowStatus, generateGoogleFlowVideo,
 Use this skill when the user asks to generate videos or reference images with Google Flow credits (including Google AI Ultra credits) or Nano Banana models.
 
 1. Call `getGoogleFlowStatus` first (read-only, spends 0 credits) to verify whether `gflow-cli` is installed, whether Chrome sign-in is active, and the current Flow credit balance.
-2. If `installed` is false or `authenticated` is false, do not call a generation tool. Direct the user to **Settings → AI → Video generation APIs → Google Flow** to install `gflow-cli` and complete the one-time Chrome sign-in.
+2. If `installed` is false or `authenticated` is false, do not call a generation tool. Direct the user to **Settings → AI → Video generation APIs → Google Flow** to install the pinned `gflow-cli==0.118.0` + `playwright==1.65.3` runtime (immutable Chromium revision `1255` from `https://cdn.playwright.dev`, verified via `--dry-run` before download) and complete the one-time Chrome sign-in.
 3. Choose only active Google Flow models — never use retired models (`veo-fast`, `veo-quality`, `omni-flash`):
    - **Video (`generateGoogleFlowVideo`)**:
      - `veo-lite`: Veo 3.1 Lite (4, 6, or 8 seconds; 5 credits on Ultra, 10 standard). Good default for quality + speed.

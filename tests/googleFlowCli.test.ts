@@ -12,6 +12,9 @@ import {
   parseGflowError,
   parseGflowJson,
   PINNED_GFLOW_CLI_SPEC,
+  PINNED_PLAYWRIGHT_CHROMIUM_REVISION,
+  PINNED_PLAYWRIGHT_DOWNLOAD_HOST,
+  PINNED_PLAYWRIGHT_SPEC,
   type GflowCommandRunner
 } from '../src/main/googleFlowCli';
 import { extractFlowProjectId, flowChromeProjectUrl } from '../src/main/googleFlowChrome';
@@ -185,8 +188,16 @@ describe('Google Flow CLI adapter', () => {
       const runner = vi.fn<GflowCommandRunner>(async ({ executable, args, env }) => {
         expect(env.GFLOW_CLI_TELEMETRY).toBe('0');
         expect(env.DO_NOT_TRACK).toBe('1');
+        expect(env.PLAYWRIGHT_DOWNLOAD_HOST).toBe(PINNED_PLAYWRIGHT_DOWNLOAD_HOST);
         if (executable === '/bin/uv' && args[0] === 'tool' && args[1] === 'install') {
           return { exitCode: 0, stdout: 'installed', stderr: '' };
+        }
+        if (executable === '/bin/uv' && args[0] === 'tool' && args[1] === 'run' && args.includes('--dry-run')) {
+          return {
+            exitCode: 0,
+            stdout: `browser: chromium version 159.0.8154.6\n  Install location: /cache/chromium-${PINNED_PLAYWRIGHT_CHROMIUM_REVISION}\n  Download url: ${PINNED_PLAYWRIGHT_DOWNLOAD_HOST}/builds/chromium/${PINNED_PLAYWRIGHT_CHROMIUM_REVISION}/chromium.zip`,
+            stderr: ''
+          };
         }
         if (executable === '/bin/uv' && args[0] === 'tool' && args[1] === 'run') {
           return { exitCode: 0, stdout: 'chromium installed', stderr: '' };
@@ -236,8 +247,36 @@ describe('Google Flow CLI adapter', () => {
       });
 
       await service.install();
-      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes(PINNED_GFLOW_CLI_SPEC))).toBe(true);
-      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes('--from') && call.args.includes(PINNED_GFLOW_CLI_SPEC) && call.args.includes('chromium'))).toBe(true);
+      expect(runner.mock.calls.some(([call]) =>
+        call.executable === '/bin/uv'
+        && call.args.includes(PINNED_GFLOW_CLI_SPEC)
+        && call.args.includes('--with')
+        && call.args.includes(PINNED_PLAYWRIGHT_SPEC)
+      )).toBe(true);
+      expect(runner.mock.calls.some(([call]) =>
+        call.executable === '/bin/uv'
+        && call.args.includes('--from')
+        && call.args.includes(PINNED_PLAYWRIGHT_SPEC)
+        && call.args.includes('--dry-run')
+        && call.args.includes('chromium')
+      )).toBe(true);
+      expect(runner.mock.calls.some(([call]) =>
+        call.executable === '/bin/uv'
+        && call.args.includes('--from')
+        && call.args.includes(PINNED_PLAYWRIGHT_SPEC)
+        && !call.args.includes('--dry-run')
+        && call.args.includes('chromium')
+      )).toBe(true);
+
+      // Refuse Chromium download if --dry-run reports an unexpected browser revision.
+      const mismatchRunner = vi.fn<GflowCommandRunner>(async ({ args }) => {
+        if (args[1] === 'install') return { exitCode: 0, stdout: 'installed', stderr: '' };
+        if (args.includes('--dry-run')) return { exitCode: 0, stdout: 'Install location: /cache/chromium-9999', stderr: '' };
+        return { exitCode: 0, stdout: 'should not run', stderr: '' };
+      });
+      const mismatchService = new GoogleFlowCliService(settingsPath, mismatchRunner, async () => '/bin/gflow', async () => '/bin/uv');
+      await expect(mismatchService.install()).rejects.toThrow(/revision check failed/i);
+      expect(mismatchRunner.mock.calls.some(([call]) => call.args.includes('playwright') && !call.args.includes('--dry-run'))).toBe(false);
 
       const video = await service.generateVideo({
         prompt: 'A quiet rainstorm over neon streets',
