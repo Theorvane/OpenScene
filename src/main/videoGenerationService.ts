@@ -61,7 +61,17 @@ const task = z.object({ id: taskId });
 const maxImageBytes = 3_750_000;
 const maxFlowImageBytes = 10 * 1024 * 1024;
 
-export class CloudVideoError extends Error {}
+export class CloudVideoError extends Error {
+  readonly charged?: 'yes' | 'no' | 'maybe';
+  readonly nextAction?: string;
+
+  constructor(message: string, details?: { readonly charged?: 'yes' | 'no' | 'maybe'; readonly nextAction?: string }) {
+    super(message);
+    this.name = 'CloudVideoError';
+    if (details?.charged !== undefined) this.charged = details.charged;
+    if (details?.nextAction !== undefined) this.nextAction = details.nextAction;
+  }
+}
 
 export function validateCloudVideoShot(input: CloudVideoShot, prompt: string): void {
   const model = VIDEO_GENERATION_PROVIDERS[input.provider].models.find(item => item.id === input.model);
@@ -309,7 +319,12 @@ export class VideoGenerationService {
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof CloudVideoError) throw error;
-        if (error instanceof GoogleFlowError) throw new CloudVideoError(error.message);
+        if (error instanceof GoogleFlowError) {
+          throw new CloudVideoError(error.message, {
+            ...(error.charged !== undefined ? { charged: error.charged } : {}),
+            ...(error.nextAction !== undefined ? { nextAction: error.nextAction } : {})
+          });
+        }
         throw new CloudVideoError('Google Flow could not finish generating the video.');
       } finally {
         if (frameDir) await rm(frameDir, { recursive: true, force: true }).catch(() => undefined);

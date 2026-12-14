@@ -6,10 +6,12 @@ import {
   buildGflowImageArgs,
   buildGflowVideoArgs,
   candidateBinaryDirectories,
+  candidateExecutableNames,
   GoogleFlowCliService,
   GoogleFlowError,
   parseGflowError,
   parseGflowJson,
+  PINNED_GFLOW_CLI_SPEC,
   type GflowCommandRunner
 } from '../src/main/googleFlowCli';
 import { extractFlowProjectId, flowChromeProjectUrl } from '../src/main/googleFlowChrome';
@@ -135,9 +137,34 @@ describe('Google Flow CLI adapter', () => {
     }, 'Fallback');
     expect(maybeCharged.charged).toBe('maybe');
     expect(maybeCharged.message).toMatch(/may have been charged/i);
+
+    // Long detail (>800 chars) must truncate the body first and preserve the credit safety warning intact.
+    const longDetail = 'X'.repeat(900);
+    const truncated = parseGflowError({
+      exitCode: 1,
+      stdout: JSON.stringify({ detail: longDetail, charged: 'maybe', next_action: 'reconcile' }),
+      stderr: ''
+    }, 'Fallback');
+    expect(truncated.message.length).toBeLessThanOrEqual(800);
+    expect(truncated.message).toContain('Flow credits may have been charged; check your Google Flow project before retrying.');
+
+    // Unstructured raw stderr must never leak cookies, tokens, or local Chrome profile paths.
+    const rawStderr = parseGflowError({
+      exitCode: 2,
+      stdout: '',
+      stderr: 'Traceback\nAuthorization: Bearer secret-tok cookie=SID=abc /Users/alice/Library/Application Support/Google/Chrome'
+    }, 'Google Flow failed.');
+    expect(rawStderr.message).toContain('Google Flow failed.');
+    expect(rawStderr.message).toContain('exit code 2');
+    expect(rawStderr.message).not.toContain('secret-tok');
+    expect(rawStderr.message).not.toContain('SID=abc');
+    expect(rawStderr.message).not.toContain('Chrome');
   });
 
   it('discovers cross-platform binary directories for macOS, Windows, and Linux', () => {
+    expect(candidateExecutableNames('gflow', 'win32')).toEqual(['gflow.exe', 'gflow']);
+    expect(candidateExecutableNames('gflow', 'win32')).not.toContain('gflow.cmd');
+    expect(candidateExecutableNames('gflow', 'darwin')).toEqual(['gflow']);
     expect(candidateBinaryDirectories({ PATH: '/usr/bin' }, 'darwin', '/Users/alice'))
       .toEqual(expect.arrayContaining(['/usr/bin', '/Users/alice/.local/bin', '/opt/homebrew/bin', '/usr/local/bin']));
     expect(candidateBinaryDirectories({ PATH: '/usr/bin' }, 'linux', '/home/alice'))
@@ -209,8 +236,8 @@ describe('Google Flow CLI adapter', () => {
       });
 
       await service.install();
-      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes('gflow-cli'))).toBe(true);
-      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes('chromium'))).toBe(true);
+      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes(PINNED_GFLOW_CLI_SPEC))).toBe(true);
+      expect(runner.mock.calls.some(([call]) => call.executable === '/bin/uv' && call.args.includes('--from') && call.args.includes(PINNED_GFLOW_CLI_SPEC) && call.args.includes('chromium'))).toBe(true);
 
       const video = await service.generateVideo({
         prompt: 'A quiet rainstorm over neon streets',

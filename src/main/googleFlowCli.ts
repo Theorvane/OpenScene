@@ -31,8 +31,10 @@ const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_INSTALL_TIMEOUT_MS = 15 * 60_000;
 const DEFAULT_GENERATION_TIMEOUT_MS = 15 * 60_000;
 
+export const PINNED_GFLOW_CLI_VERSION = '0.118.0';
+export const PINNED_GFLOW_CLI_SPEC = `gflow-cli==${PINNED_GFLOW_CLI_VERSION}`;
 export const GFLOW_INSTALL_HINT =
-  'Install uv (https://docs.astral.sh/uv/) and run `uv tool install gflow-cli` and `uv tool run --from gflow-cli playwright install chromium`.';
+  `Install uv (https://docs.astral.sh/uv/) and run \`uv tool install ${PINNED_GFLOW_CLI_SPEC}\` and \`uv tool run --from ${PINNED_GFLOW_CLI_SPEC} playwright install chromium\`.`;
 
 const settingsFileSchema = z.object({
   profile: z.string().regex(PROFILE_REGEX).default('default'),
@@ -94,13 +96,43 @@ export type GflowErrorDetails = {
   readonly exitCode?: number | null;
 };
 
+const MAX_GFLOW_ERROR_LENGTH = 800;
+
+export function creditSafetySuffix(charged?: 'yes' | 'no' | 'maybe', nextAction?: string): string | undefined {
+  if (charged === 'yes') return 'Flow credits were charged for this request.';
+  if (charged === 'maybe') return 'Flow credits may have been charged; check your Google Flow project before retrying.';
+  if (nextAction === 'reauth') return 'Sign in to Google Flow again in Settings.';
+  if (nextAction === 'reconcile') return 'Check your Google Flow project before retrying to avoid spending credits twice.';
+  return undefined;
+}
+
+export function formatGoogleFlowErrorMessage(
+  body: string,
+  charged?: 'yes' | 'no' | 'maybe',
+  nextAction?: string
+): string {
+  const trimmedBody = body.trim();
+  const suffix = creditSafetySuffix(charged, nextAction);
+  if (!suffix) return trimmedBody.slice(0, MAX_GFLOW_ERROR_LENGTH);
+  if (trimmedBody.includes(suffix)) {
+    const suffixIndex = trimmedBody.indexOf(suffix);
+    if (trimmedBody.length <= MAX_GFLOW_ERROR_LENGTH) return trimmedBody;
+    const prefixBudget = Math.max(0, MAX_GFLOW_ERROR_LENGTH - suffix.length - 1);
+    const prefix = trimmedBody.slice(0, suffixIndex).trim().slice(0, prefixBudget).trimEnd();
+    return prefix ? `${prefix} ${suffix}` : suffix;
+  }
+  const bodyBudget = Math.max(0, MAX_GFLOW_ERROR_LENGTH - suffix.length - 1);
+  const clippedBody = trimmedBody.slice(0, bodyBudget).trimEnd();
+  return clippedBody ? `${clippedBody} ${suffix}` : suffix;
+}
+
 export class GoogleFlowError extends Error {
   readonly charged?: 'yes' | 'no' | 'maybe';
   readonly nextAction?: string;
   readonly exitCode?: number | null;
 
   constructor(details: GflowErrorDetails) {
-    super(details.message);
+    super(formatGoogleFlowErrorMessage(details.message, details.charged, details.nextAction));
     this.name = 'GoogleFlowError';
     if (details.charged !== undefined) this.charged = details.charged;
     if (details.nextAction !== undefined) this.nextAction = details.nextAction;
@@ -224,29 +256,31 @@ export function parseGflowError(result: GflowCommandResult, fallback: string): G
   const nextAction = asString(source?.next_action ?? payload?.next_action);
   const detail = asString(source?.message) ?? asString(source?.detail) ?? asString(payload?.detail) ?? asString(payload?.message);
   const hint = asString(source?.remediation_hint) ?? asString(payload?.remediation_hint);
-  const stderrLine = result.stderr.trim().split(/\r?\n/u).map(line => line.trim()).filter(Boolean).pop();
 
-  const parts: string[] = [];
-  if (detail) parts.push(detail);
-  else if (stderrLine && stderrLine.length <= 300) parts.push(stderrLine);
-  else parts.push(fallback);
-
-  if (hint && !parts[0]?.includes(hint)) parts.push(hint);
-  if (charged === 'yes') parts.push('Flow credits were charged for this request.');
-  else if (charged === 'maybe') parts.push('Flow credits may have been charged; check your Google Flow project before retrying.');
-  else if (nextAction === 'reauth') parts.push('Sign in to Google Flow again in Settings.');
-  else if (nextAction === 'reconcile') parts.push('Check your Google Flow project before retrying to avoid spending credits twice.');
+  // Never echo raw unsanitized stderr lines (which may contain Chrome profile paths,
+  // cookies, or tokens); rely on structured JSON fields or the sanitized fallback.
+  const bodyParts: string[] = [];
+  if (detail) {
+    bodyParts.push(detail);
+  } else if (typeof result.exitCode === 'number' && result.exitCode !== 0) {
+    bodyParts.push(`${fallback} (exit code ${result.exitCode})`);
+  } else {
+    bodyParts.push(fallback);
+  }
+  if (hint && !bodyParts[0]?.includes(hint)) bodyParts.push(hint);
 
   return new GoogleFlowError({
-    message: parts.join(' ').slice(0, 800),
+    message: bodyParts.join(' '),
     ...(charged ? { charged } : {}),
     ...(nextAction ? { nextAction } : {}),
     exitCode: result.exitCode
   });
 }
 
-function candidateExecutableNames(base: string, platform: NodeJS.Platform): readonly string[] {
-  return platform === 'win32' ? [`${base}.exe`, `${base}.cmd`, base] : [base];
+export function candidateExecutableNames(base: string, platform: NodeJS.Platform): readonly string[] {
+  // Windows native process supervisor launches executables directly via CreateProcessW
+  // without cmd.exe, so only native PE executables (.exe / bare) are discoverable.
+  return platform === 'win32' ? [`${base}.exe`, base] : [base];
 }
 
 export function candidateBinaryDirectories(
@@ -603,7 +637,7 @@ export class GoogleFlowCliService {
       const env = this.buildEnv(settings);
       const installResult = await this.runner({
         executable: uv,
-        args: ['tool', 'install', '--upgrade', 'gflow-cli'],
+        args: ['tool', 'install', '--upgrade', PINNED_GFLOW_CLI_SPEC],
         env,
         ...(signal ? { signal } : {}),
         timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS
@@ -613,7 +647,7 @@ export class GoogleFlowCliService {
       }
       const browserResult = await this.runner({
         executable: uv,
-        args: ['tool', 'run', '--from', 'gflow-cli', 'playwright', 'install', 'chromium'],
+        args: ['tool', 'run', '--from', PINNED_GFLOW_CLI_SPEC, 'playwright', 'install', 'chromium'],
         env,
         ...(signal ? { signal } : {}),
         timeoutMs: DEFAULT_INSTALL_TIMEOUT_MS

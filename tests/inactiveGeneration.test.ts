@@ -35,9 +35,11 @@ it('registers Google Flow status as read-only and gates video/image generation b
   expect(mutating.has('generateGoogleFlowVideo')).toBe(true);
   expect(mutating.has('generateGoogleFlowImage')).toBe(true);
 
-  // Without an attached GoogleFlowVideo service, direct dispatch returns an explicit unavailable error.
+  // Direct unapproved mcpExecuteTool dispatch must fail closed for paid/approval-gated Flow tools.
   expect(await executeRegisteredEditorTool(server, 'generateGoogleFlowVideo', { projectId: 'p', prompt: 'Generate' }))
-    .toMatchObject({ ok: true, value: { success: false, error: expect.stringMatching(/unavailable/i) } });
+    .toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/approval/i) } });
+  expect(await executeRegisteredEditorTool(server, 'generateGoogleFlowImage', { projectId: 'p', prompt: 'Generate image' }))
+    .toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/approval/i) } });
 });
 
 it('discovers and reads the built-in google-flow skill', async () => {

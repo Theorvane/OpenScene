@@ -665,7 +665,8 @@ async function installIpcHandlers(): Promise<void> {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.mcpExecuteTool, async (_event, toolName: string, params: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.mcpExecuteTool, async (event, toolName: string, params: unknown) => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted editing tool request.');
     return executeRegisteredEditorTool(mcpServerInstance, toolName, params);
   });
 

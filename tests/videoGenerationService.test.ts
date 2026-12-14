@@ -1,5 +1,6 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
+import { GoogleFlowError } from '../src/main/googleFlowCli';
+import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
 import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
 import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
@@ -151,5 +152,29 @@ describe('video generation connections', () => {
     expect(onTaskId).toHaveBeenCalledWith('flow-media-77');
     expect(progress).toHaveBeenCalledWith(100);
     expect(file.close).toHaveBeenCalledTimes(2);
+
+    // Propagates charged/nextAction metadata and non-truncatable credit warning onto CloudVideoError.
+    googleFlow.generateVideo.mockRejectedValueOnce(new GoogleFlowError({
+      message: 'Network dropped after submission.',
+      charged: 'maybe',
+      nextAction: 'reconcile'
+    }));
+    try {
+      await service.render('project', {
+        provider: 'google-flow',
+        connectionId: 'google-flow',
+        model: 'veo-lite',
+        format: 'landscape',
+        durationSeconds: 8,
+        approved: true
+      }, 'Retry safety check', '/tmp/out-fail.mp4', new AbortController().signal, progress, onTaskId);
+      expect.unreachable('expected CloudVideoError');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CloudVideoError);
+      const cloudError = error as CloudVideoError;
+      expect(cloudError.charged).toBe('maybe');
+      expect(cloudError.nextAction).toBe('reconcile');
+      expect(cloudError.message).toContain('Flow credits may have been charged; check your Google Flow project before retrying.');
+    }
   });
 });

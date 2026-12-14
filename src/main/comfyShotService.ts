@@ -17,6 +17,7 @@ import { hyperframesTitleSchema, renderHyperframesTitle } from './hyperframesToo
 import { fail, ok } from './ipcResponses';
 import type { ProjectStore } from './projectStore';
 import { runReaProcess } from './reaVideoAnalysisProcess';
+import { formatGoogleFlowErrorMessage } from './googleFlowCli';
 import { cloudVideoShotSchema, CloudVideoError, validateCloudVideoShot, type VideoGenerationService } from './videoGenerationService';
 import { readWebsiteForVideo } from './websiteProductionSource';
 
@@ -516,8 +517,12 @@ export class ComfyShotService {
       this.patch(jobId, { status: 'completed', stage: 'finished', resultProjectId: child.id });
       this.onChildSaved(child.id);
     } catch (error) {
-      if (error instanceof ShotError || error instanceof CloudVideoError) failure = error.message;
-      if (error instanceof ShotError) failedScene = error.sceneNumber;
+      if (error instanceof ShotError) {
+        failure = error.message;
+        failedScene = error.sceneNumber;
+      } else if (error instanceof CloudVideoError) {
+        failure = formatGoogleFlowErrorMessage(error.message, error.charged, error.nextAction);
+      }
       if (jobSignal.aborted && !signal.aborted) failure = input.cloudVideo
         ? 'Stopped waiting for the provider. Check its dashboard before retrying.' : 'The shot generation timed out.';
     } finally {
