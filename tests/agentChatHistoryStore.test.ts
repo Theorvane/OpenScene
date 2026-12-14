@@ -24,6 +24,21 @@ const TRANSCRIPT: readonly AgentChatDisplayMessage[] = [
 ];
 
 describe('agent chat history store', () => {
+  it('preserves structured assistant reply choices through a normal project history reopen', async () => {
+    await withTempDirectory(async root => {
+      const projects = new ProjectStore(root);
+      const project = await projects.create({ name: 'Choice history' });
+      const text = 'Choose a direction.\n\n```openscene-choices\n' + JSON.stringify({ choices: [
+        { label: 'Full length', message: 'Keep full length.' }, { label: 'Highlights', message: 'Help me choose a duration.' }
+      ] }) + '\n```';
+      const message = { id: 'question', role: 'assistant', text, phase: 'final_answer' } as const;
+      const messages = [{ id: 'request', role: 'user', text: 'Use Style Cut.' } as const, message];
+      await new AgentChatHistoryStore(projects).record({ projectId: project.id, conversationId: 'choices', messages });
+      await expect(new AgentChatHistoryStore(projects).get(project.id, 'choices')).resolves.toMatchObject({
+        messages: [{ role: 'user', text: 'Use Style Cut.' }, { role: 'assistant', text, phase: 'final_answer' }]
+      });
+    });
+  });
   it('keeps original and edited chats distinct in the same project after reopening', async () => {
     await withTempDirectory(async (root) => {
       const projects = new ProjectStore(root);

@@ -7,6 +7,8 @@ import type { ReaGenerationJobStore } from '../src/main/reaGenerationJobStore';
 import { readFileSync } from 'node:fs';
 import { transformWithEsbuild } from 'vite';
 import { fail, ok } from '../src/main/ipcResponses';
+import { PUBLISH_CREDENTIAL_PREFIX } from '../src/main/publishingService';
+import { VIDEO_GENERATION_CREDENTIAL_PREFIX } from '../src/main/videoGenerationService';
 
 describe('dedicated video credentials and caller authorization', () => {
   it('rejects video slot writes through the current generic main handler before store access', async () => {
@@ -17,10 +19,14 @@ describe('dedicated video credentials and caller authorization', () => {
     const { code } = await transformWithEsbuild(source.slice(start, end), 'rea-credential-handler.ts', { loader: 'ts', target: 'es2022' });
     let handler: (...args: unknown[]) => Promise<unknown> = async () => { throw new Error('not registered'); };
     const store = { setCredential: vi.fn(async () => {}) };
-    new Function('ipcMain', 'IPC_CHANNELS', 'credentialStore', 'ok', 'fail', 'REA_VIDEO_CREDENTIAL_SLOT', code)(
+    new Function('ipcMain', 'IPC_CHANNELS', 'credentialStore', 'ok', 'fail', 'REA_VIDEO_CREDENTIAL_SLOT',
+      'VIDEO_GENERATION_CREDENTIAL_PREFIX', 'PUBLISH_CREDENTIAL_PREFIX', code)(
       { handle: (_channel: string, callback: typeof handler) => { handler = callback; } },
-      { setProviderCredential: 'credentials:set' }, store, ok, fail, REA_VIDEO_CREDENTIAL_SLOT);
-    expect(await handler({}, REA_VIDEO_CREDENTIAL_SLOT, 'fake-video-key')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+      { setProviderCredential: 'credentials:set' }, store, ok, fail, REA_VIDEO_CREDENTIAL_SLOT,
+      VIDEO_GENERATION_CREDENTIAL_PREFIX, PUBLISH_CREDENTIAL_PREFIX);
+    for (const slot of [REA_VIDEO_CREDENTIAL_SLOT, `${VIDEO_GENERATION_CREDENTIAL_PREFIX}seedance`, `${PUBLISH_CREDENTIAL_PREFIX}youtube`]) {
+      expect(await handler({}, slot, 'fake-video-key')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    }
     for (const provider of [[REA_VIDEO_CREDENTIAL_SLOT], null, {}, { toString: () => REA_VIDEO_CREDENTIAL_SLOT }]) {
       expect(await handler({}, provider, 'fake-video-key')).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
     }

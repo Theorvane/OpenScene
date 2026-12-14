@@ -50,6 +50,7 @@ export type CompositionSegment = {
   readonly brightness: number;
   readonly contrast: number;
   readonly saturation: number;
+  readonly hue: number;
 };
 
 export type AudioSegment = {

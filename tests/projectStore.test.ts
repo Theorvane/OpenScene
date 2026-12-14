@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { ProjectStore } from '../src/main/projectStore';
+import * as projectStoreSupport from '../src/main/projectStoreSupport';
 import { createInitialTimeline, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID, placeClip, updateClipEffects } from '../src/shared/timelineLogic';
 import { DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS, DEFAULT_TITLE } from '../src/shared/timelineTypes';
 import { createEmptyAiProjectDocument } from '../src/shared/aiProjectDomain';
@@ -424,6 +425,30 @@ describe('folder-backed project store', () => {
           folderName: 'My Cutdown'
         }
       ]);
+    });
+  });
+
+  it('lists newly created projects when another external project times out', async () => {
+    await withTempDirectory(async (directory) => {
+      const store = folderStore(directory);
+      const cloudProject = await store.createInFolder({ name: 'Cloud Project', parentDirectory: directory });
+      const localProject = await store.createInFolder({ name: 'Local Project', parentDirectory: directory });
+      const readSnapshot = projectStoreSupport.readProjectSnapshotAtDirectory;
+      const reader = vi.spyOn(projectStoreSupport, 'readProjectSnapshotAtDirectory')
+        .mockImplementation(async (path, projectId) => {
+          if (projectId === cloudProject.id) {
+            throw Object.assign(new Error('Timed out reading project snapshot'), { code: 'ETIMEDOUT' });
+          }
+          return readSnapshot(path, projectId);
+        });
+
+      try {
+        expect((await store.list()).map(({ id }) => id)).toEqual([localProject.id]);
+      } finally {
+        reader.mockRestore();
+      }
+
+      expect((await store.list()).map(({ id }) => id)).toContain(cloudProject.id);
     });
   });
 

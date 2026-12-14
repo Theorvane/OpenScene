@@ -87,6 +87,27 @@ describe('OpenScene TypeMCP Server and Tool declarations', () => {
     expect(JSON.stringify(result)).not.toContain('original.mp4');
   });
 
+  it('persists brand guidelines per project and carries them into editable children', async () => {
+    const server = new OpenVideoMcpServer();
+    server.setServices(projectStore);
+    const project = await projectStore.create({ name: 'Brand guidelines' });
+    const other = await projectStore.create({ name: 'Separate project' });
+    const guidelines = 'White captions, yellow highlights, measured pacing.';
+
+    expect(await server.saveProjectBrandStyle({ projectId: project.id, guidelines: '   ' }))
+      .toMatchObject({ success: false });
+    expect(await server.getProjectTimeline({ projectId: project.id }))
+      .not.toHaveProperty('project.brandStyle');
+    expect(await server.saveProjectBrandStyle({ projectId: project.id, guidelines: `  ${guidelines}  ` }))
+      .toMatchObject({ success: true, brandStyle: guidelines });
+
+    const child = await projectStore.createEditVersion(project.id, async () => null);
+    expect(await server.getProjectTimeline({ projectId: child.id }))
+      .toMatchObject({ project: { brandStyle: guidelines } });
+    expect(await server.getProjectTimeline({ projectId: other.id }))
+      .not.toHaveProperty('project.brandStyle');
+  });
+
   it('trims exactly one existing clip only when its source range is valid', async () => {
     const server = new OpenVideoMcpServer();
     server.setServices(projectStore);

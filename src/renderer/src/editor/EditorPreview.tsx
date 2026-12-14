@@ -22,7 +22,7 @@ export function EditorPreview({ editor, active, onSourceModeChange, sourceMode, 
         <button type="button" data-testid="preview-edit" aria-pressed={!source} disabled={!hasClips} onClick={() => { setInspectSource(false); onSourceModeChange?.(false); }}>{t("편집 결과")}</button>
         <button type="button" data-testid="preview-source" aria-pressed={source} disabled={!hasVideo} onClick={() => { editor.setIsPlaying(false); setInspectSource(true); onSourceModeChange?.(true); }}>{t("원본")}</button>
       </div>}
-      {showImport && <button type="button" className="editor-preview__import" disabled={editor.isBusy} onClick={() => { void editor.importAssets(); }}>{t("영상 추가")}</button>}
+      {showImport && <button type="button" className="editor-preview__import" disabled={editor.isBusy} onClick={() => { void editor.importAssets(undefined, { placeFirstVideo: true }); }}>{t("영상 추가")}</button>}
     </div>}
     {source && project !== null
       ? <SourceMediaPreview key={project.id} projectId={project.id} assets={project.assets} selectedAssetId={editor.selectedAsset?.id ?? null} onSelectAsset={editor.setSelectedAssetId} active={active} reviewMode={reviewMode} showTracks={false}

@@ -16,6 +16,10 @@ export type EditAgentContextAsset = {
  */
 export type EditAgentProjectContext = {
   readonly projectId: string;
+  /** UI chat scope hint; main independently verifies saved ancestry. */
+  readonly rootProjectId?: string;
+  /** Display-only membership; main resolves authority from saved metadata. */
+  readonly familyProjectIds?: readonly string[];
   readonly chatTab?: EditAgentChatTab;
   readonly name: string;
   readonly assetCount: number;
@@ -32,6 +36,7 @@ export function parseEditAgentProjectContext(value: unknown): EditAgentProjectCo
 
   return {
     projectId: candidate.projectId,
+    ...(typeof candidate.rootProjectId === 'string' && candidate.rootProjectId.trim() ? { rootProjectId: candidate.rootProjectId } : {}),
     ...(candidate.chatTab === 'original' || candidate.chatTab === 'edit' ? { chatTab: candidate.chatTab } : {}),
     name: candidate.name,
     assetCount: candidate.assetCount,

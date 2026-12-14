@@ -6,6 +6,8 @@ export type ShortsSelectionInput = {
   sourceDurationMs: number;
   transcript: readonly SubtitleCue[];
   sceneClues: readonly { id: string; startMs: number; endMs: number; description: string }[];
+  referenceNotes?: string;
+  referenceTranscript?: string;
   requestedCount?: number;
   minDurationMs?: number;
   maxDurationMs?: number;

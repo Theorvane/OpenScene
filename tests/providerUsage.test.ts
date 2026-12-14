@@ -32,7 +32,7 @@ describe('provider usage', () => {
     const result = await readCodexQuota({ acquireCredentials: async () => credentials }, fetchImpl);
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://chatgpt.com/backend-api/wham/usage');
     expect(JSON.stringify(result)).not.toContain('secret');
-    expect(result).toEqual({ state: 'available', windows: [{ usedPercent: 42 }] });
+    expect(result).toMatchObject({ state: 'available', windows: [{ usedPercent: 42 }], accountKey: expect.any(String) });
   });
   it('discards responses if the account changed during a read and sanitizes failures', async () => {
     let n = 0;
@@ -53,4 +53,14 @@ describe('provider usage', () => {
     ledger.record('openai', { total_tokens: 99 }, oldEpoch);
     expect(ledger.snapshot()).toEqual({});
   });
+});
+it('retains only a verified opaque identity for CLI fallback after a quota network failure',async()=>{
+  const result=await readCodexQuota({acquireCredentials:async()=>({accessToken:'private',accountId:'owned-account'})},async()=>{throw new Error('offline');});
+  expect(result).toMatchObject({state:'unavailable',windows:[],accountKey:expect.any(String)});expect(JSON.stringify(result)).not.toContain('owned-account');
+});
+it('identifies the CLI selected workspace and does not treat API-key sessions as subscription accounts',async()=>{
+  const {codexUsageIdentity}=await import('../src/main/localCliUsage');const {usageAccountKey}=await import('../src/main/localSubscriptionUsage');
+  expect(codexUsageIdentity({account:{type:'chatgpt'},workspaceRouting:{chatgptAccountId:'workspace'}})).toBe(usageAccountKey('codex','workspace'));
+  expect(codexUsageIdentity({account:{type:'chatgpt'}},'verified-file-key')).toBe('verified-file-key');
+  expect(codexUsageIdentity({account:{type:'apiKey'}},'old-file-key')).toBeUndefined();
 });

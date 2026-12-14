@@ -1,3 +1,4 @@
+import { ClipFadeControls } from './ClipFadeControls';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
 import { TypographyInspector } from './TypographyInspector';
 import { VisualEffectsInspector } from './VisualEffectsInspector';
@@ -131,6 +132,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
         <>
           <div className="inspector-selection-summary"><span>{clip.asset?.kind ?? 'Clip'} · {clip.track.name}</span><strong>{formatDuration(clipDurationMs(clip.clip))}</strong></div>
           <fieldset className="inspector-fields" disabled={editor.isBusy}>
+          <ClipFadeControls effects={effects} durationMs={clipDurationMs(clip.clip)} onChange={editor.updateSelectedClipEffects} resetKey={`${editor.project?.id}/${clip.clip.id}`} disabled={editor.isBusy} />
           <div hidden={section !== 'edit'}>
           <PropertyGroup title="Cut & trim">
             <p className="inspector-help">Cuts use the playhead position. Move it inside the selected clip.</p>

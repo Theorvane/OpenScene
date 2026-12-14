@@ -50,3 +50,20 @@ export function writeVideoChatDraft(sessionKey: string | null, draft: string): v
     // Keep the draft in memory while storage is unavailable.
   }
 }
+
+/** New shared key retains an empty value so cleared drafts never resurrect legacy text. */
+export function readProjectChatDraft(rootId: string | null, legacyKeys: readonly string[]): string {
+  if (rootId === null) return '';
+  try {
+    const key = CHAT_DRAFT_PREFIX + rootId + ':project';
+    const shared = window.localStorage.getItem(key);
+    if (shared !== null) return shared;
+    const legacy = legacyKeys.map(readVideoChatDraft).find(value => value.length > 0) ?? '';
+    window.localStorage.setItem(key, legacy);
+    return legacy;
+  } catch { return ''; }
+}
+export function writeProjectChatDraft(rootId: string | null, draft: string): void {
+  if (rootId === null) return;
+  try { window.localStorage.setItem(CHAT_DRAFT_PREFIX + rootId + ':project', draft); } catch { /* Keep memory usable. */ }
+}

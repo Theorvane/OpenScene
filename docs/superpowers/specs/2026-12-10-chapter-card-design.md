@@ -1,0 +1,9 @@
+# Chapter-card design improvement
+
+User asks to improve the fixed motion-title template after explicitly choosing black background, large white title, small chapter number and one amber accent. Improve the renderer/UI/tool, preserving existing source media and timings; do not regenerate or replace user cards automatically.
+
+Approach: share a pure composition and design contract between local renderer and static UI preview. Add editorial (default), minimal centered, and classic compatibility layouts; independent numeric chapter label, validated hex accent override and subtle/none motion. Existing title/subtitle/duration/format/theme inputs remain accepted. New layouts use a flat near-black background, white hierarchy, ample safe margins and compact chapter metadata. Two-second cards reach their fully readable position within 0.18 seconds and stay visible through the last frame. Classic remains selectable for old looks.
+
+Use one schema-derived catalog for UI and agent. Agent instructions explicitly require real chapterNumber/layout fields, no theme-only redesign claims; renderer and preview escape all user text and permit no arbitrary HTML/CSS/script. Static preview has a sandbox and no scripts/network. Dedicated chapter output preserves requested duration and does not edit timelines. Website cover compositions keep their existing behavior.
+
+Verify deterministic seeks, independent chapter fields and options, escaping, long multilingual title fit in all aspect ratios, UI request/preview parity and schema forwarding. Visually inspect actual HTML frames in an isolated local browser using available Chrome; no dependency/model download or paid provider call. Root checks and independent review; all three desktop platforms retain the same pure HTML/TypeScript rendering path, actual Windows/Linux media output remains unverified locally.

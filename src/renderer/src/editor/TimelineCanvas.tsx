@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
+import { useCanvasNavigation } from './useCanvasNavigation';
 import { Button } from '../../components/ui';
 import { formatDuration } from '../format';
 import { EditorEditPointNavigation } from './workbench/EditorEditPointNavigation';
@@ -508,7 +509,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   const clampZoom = (zoom: number): number => Math.min(5, Math.max(1, Math.round(zoom * 100) / 100));
 
   const zoomBy = (factor: number): void => {
-    setZoomLevel((current) => clampZoom(current * factor));
+    navigation.zoomTo(clampZoom(zoomLevel * factor));
   };
 
   const stepToEditPoint = (direction: 'previous' | 'next'): void => {
@@ -520,13 +521,10 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   };
 
   const fitTimeline = (): void => {
-    setZoomLevel(1);
-    if (stackRef.current !== null) stackRef.current.scrollLeft = 0;
+    navigation.resetView(1);
   };
 
-  // Ctrl/Cmd + wheel (or trackpad pinch) zooms around the cursor: the time under
-  // the pointer stays anchored while the content width scales. Plain and shift
-  // wheel keep native scrolling. Attached natively so preventDefault is honored.
+  // Trackpad pinch or Ctrl/Command scroll zooms at the cursor; timeline keys and hand tool stay unchanged.
   const stackRef = useRef<HTMLDivElement | null>(null);
   /*
     The lane's width in pixels, watched rather than assumed.
@@ -537,41 +535,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
     the session.
   */
   const [laneWidthPx, setLaneWidthPx] = useState(0);
-  const zoomAnchorRef = useRef<{ anchorX: number; scrollLeft: number; previousZoom: number } | null>(null);
-  const zoomLevelRef = useRef(zoomLevel);
-  zoomLevelRef.current = zoomLevel;
-
-  useEffect(() => {
-    const stack = stackRef.current;
-    if (stack === null) return;
-
-    const onWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      const zoomMultiplier = event.deltaY > 0 ? 1 / 1.1 : 1.1;
-      const previousZoom = zoomLevelRef.current;
-      const nextZoom = clampZoom(previousZoom * zoomMultiplier);
-      if (nextZoom === previousZoom) return;
-      zoomAnchorRef.current = {
-        anchorX: event.clientX - stack.getBoundingClientRect().left,
-        scrollLeft: stack.scrollLeft,
-        previousZoom
-      };
-      setZoomLevel(nextZoom);
-    };
-
-    stack.addEventListener('wheel', onWheel, { passive: false });
-    return () => stack.removeEventListener('wheel', onWheel);
-  }, [project === null]);
-
-  useLayoutEffect(() => {
-    const stack = stackRef.current;
-    const anchor = zoomAnchorRef.current;
-    if (stack === null || anchor === null) return;
-    zoomAnchorRef.current = null;
-    const contentX = (anchor.scrollLeft + anchor.anchorX) * (zoomLevel / anchor.previousZoom);
-    stack.scrollLeft = Math.max(0, contentX - anchor.anchorX);
-  }, [zoomLevel]);
+  const navigation = useCanvasNavigation({ viewport: stackRef, zoom: zoomLevel, setZoom: setZoomLevel, active: project !== null, fit: fitTimeline, surface: 'timeline', zoomRange: [1, 5] });
 
   // Adaptive ruler: measure the scale cell so tick/label intervals can follow
   // the real pixel density (re-measures on zoom and container resize).
@@ -799,7 +763,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
             onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
             style={{ width: '96px', accentColor: 'var(--primary)', cursor: 'ew-resize' }}
             aria-label="Timeline zoom level"
-            title="Adjust timeline zoom level (Ctrl/Cmd + scroll on the tracks)"
+            title="Adjust timeline zoom level (pinch or Ctrl/Cmd + scroll on the tracks)"
           />
           <Button variant="navigation" size="icon" className="timeline-toolbar-button"
             type="button"

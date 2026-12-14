@@ -83,7 +83,7 @@ it('keeps project actions left, resource tools right and settings at the sidebar
     expect(host.querySelector('.desktop-shell__chrome-leading .desktop-shell__settings')).toBeNull();
     expect(host.querySelector('.desktop-shell__chrome-trailing .desktop-shell__settings')).toBeNull();
     expect(host.querySelector('.desktop-sidebar__footer .desktop-shell__settings')).not.toBeNull();
-    expect(host.querySelectorAll('.desktop-shell__chrome-trailing [role=tab]')).toHaveLength(3);
+    expect(host.querySelectorAll('.desktop-shell__chrome-trailing [role=tab]')).toHaveLength(4);
     expect(host.querySelector('.desktop-resource-sidebar [role=tab]')).toBeNull();
     expect(host.querySelector('.desktop-shell__chrome-trailing [aria-controls="desktop-resource-sidebar"]')).not.toBeNull();
     if (process.env.OPENSCENE_THEME_SNAPSHOTS) {
