@@ -3,7 +3,6 @@ import { projectEditInput } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
 import { getSavedProjectFamily } from './projectEditFamily';
-import { INACTIVE_MEDIA_GENERATION } from '../shared/productScope';
 import { planAutoClipEdit } from '../shared/autoClipPlan';
 import { getMcpServerDefinition, McpResource, McpServer, McpTool } from '@theorvane/type-mcp';
 import { randomUUID } from 'node:crypto';
@@ -32,7 +31,7 @@ import { connectVideoClips } from '../shared/videoCanvas';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
-import { googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
+import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
@@ -83,10 +82,37 @@ async function defaultWatchFrameExtractor(input: {
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
-  // Keep legacy source calls harmless; generation is deliberately unregistered.
-  setGoogleFlowVideo(_service: GoogleFlowVideo): void {}
-  async generateGoogleFlowVideo(_params: z.input<typeof googleFlowVideoInput>, _signal?: AbortSignal) {
-    return { success: false, error: INACTIVE_MEDIA_GENERATION };
+  private googleFlowVideo: GoogleFlowVideo | undefined;
+
+  setGoogleFlowVideo(service: GoogleFlowVideo): void {
+    this.googleFlowVideo = service;
+  }
+
+  @McpTool({
+    description: 'Check Google Flow CLI installation, Chrome login status, remaining Flow credits, and active video/image models. Read-only and spends 0 credits.',
+    input: z.object({}).strict()
+  })
+  async getGoogleFlowStatus(_params: Record<string, never> = {}, signal?: AbortSignal) {
+    if (!this.googleFlowVideo) return { success: false, error: 'Google Flow is unavailable.' };
+    return this.googleFlowVideo.getStatus(signal);
+  }
+
+  @McpTool({
+    description: 'Generate a video using Google Flow credits via gflow-cli (veo-lite, veo-lite-lp 0-credit Ultra tier, or omni-1.2) and import it into the active project. Supports text-to-video, first/end-frame image-to-video, reference images, or continueTimeline to continue the final clip in a child edit. Requires explicit per-call user approval.',
+    input: googleFlowVideoInput
+  })
+  async generateGoogleFlowVideo(params: z.input<typeof googleFlowVideoInput>, signal?: AbortSignal) {
+    if (!this.googleFlowVideo) return { success: false, error: 'Google Flow is unavailable.' };
+    return this.googleFlowVideo.generate(params, signal);
+  }
+
+  @McpTool({
+    description: 'Generate a reference image in Google Flow using 0 Flow credits (Nano Banana 2.1 / 2 Lite / Pro / 3 daily image quota) and import it into the active project. Requires explicit per-call user approval.',
+    input: googleFlowImageInput
+  })
+  async generateGoogleFlowImage(params: z.input<typeof googleFlowImageInput>, signal?: AbortSignal) {
+    if (!this.googleFlowVideo) return { success: false, error: 'Google Flow is unavailable.' };
+    return this.googleFlowVideo.generateImage(params, signal);
   }
   async exportProjectVideoForChat(params: Parameters<OpenVideoMcpServer['exportProjectVideo']>[0], signal?: AbortSignal, onProgress?: (percent: number) => void) {
     signal?.throwIfAborted();

@@ -27,7 +27,9 @@ import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
 export const EXISTING_FOOTAGE_EDIT_POLICY =
-  'Source-video generation and production boards are inactive. Approved AI narration is available through generateProjectSpeech after discovering connected providers and voice IDs. Edit supplied media with the supported project tools. ' +
+  'Edit supplied media with the supported project tools by default. ' +
+  'Approved AI narration is available through generateProjectSpeech after discovering connected providers and voice IDs. ' +
+  'When the user explicitly asks to generate videos or 0-credit reference images with Google Flow credits, read the built-in google-flow skill, check getGoogleFlowStatus first, and require per-call approval before calling generateGoogleFlowVideo or generateGoogleFlowImage. ' +
   'Existing-footage montages are local timeline edits. When a project already has imported video assets and the user asks for a montage, frag movie, highlight reel, or cut, work with those assets. ' +
   'Inspect relevant source clips with watchProjectVideo when their content is unclear, and use project/timeline tools to place and trim existing asset IDs. ' +
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
@@ -397,7 +399,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         const verifiedRelated = (call.name === 'createProjectEdit' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech') && activeProjectId !== undefined
           && typeof targetProjectId === 'string' && targetProjectId !== activeProjectId
           && await options.canEditRelatedProject?.(activeProjectId, targetProjectId) === true;
-        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech')
+        if ((call.name === 'createProjectEdit' || call.name === 'saveProjectBrandStyle' || call.name === 'getProjectEditTree' || call.name === 'renderHyperframesTitle' || call.name === 'generateProjectSpeech' || call.name === 'saveGeneratedProjectSpeech' || call.name === 'generateGoogleFlowVideo' || call.name === 'generateGoogleFlowImage')
           && (!activeProjectId || (targetProjectId !== activeProjectId && !verifiedRelated))) {
           toolFailure = 'Open the project to edit and make the request from its chat.';
           results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
