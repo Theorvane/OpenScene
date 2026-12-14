@@ -1,7 +1,7 @@
 {
   "name": "video-window-recorder",
   "productName": "OpenScene",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "OpenScene local video editor with timeline, connected canvas and multimodal editing assistant.",
   "main": "./out/main/index.js",
   "type": "module",
