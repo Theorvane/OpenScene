@@ -95,6 +95,7 @@ Switch between light, dark and system appearance, choose a theme preset, adjust 
 Also included:
 
 - **Project and edit tree** — organize projects, switch edit versions, and keep each edit's conversation with its work.
+- **AI narration** — [OpenAI and ElevenLabs APIs](docs/voice-generation.md) generate approved voice previews that you can save and place on the timeline. Separate API keys and provider charges apply.
 - **Local transcription** — whisper.cpp and FFmpeg turn source speech into editable captions.
 - **Connected model choices** — use your own provider account or a configured local model. Provider availability and charges depend on your connection.
 - **Skills and MCP** — discover registered editing capabilities and apply validated, atomic project edits. [Tool boundaries →](docs/hybrid-ai-editor-direction.md)
@@ -126,7 +127,7 @@ npm run build
 
 Projects, imported media, transcripts and exports are stored locally. Connected model requests may send authorized project context, sampled frames and transcripts to your chosen provider. A local project does not make every model request local.
 
-OpenScene edits supplied footage. Source-video generation, production boards, voice synthesis and mobile apps are outside the active product scope. Program Monitor is a best-effort preview; the saved FFmpeg MP4 is the supported final output.
+OpenScene edits supplied footage. Approved OpenAI/ElevenLabs narration is available as an optional paid API feature. Source-video generation, production boards and mobile apps are outside the active product scope. Program Monitor is a best-effort preview; the saved FFmpeg MP4 is the supported final output.
 
 ## Documentation & contributing
 

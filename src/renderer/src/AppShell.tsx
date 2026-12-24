@@ -1,7 +1,8 @@
+import type { OpenVideoResult } from './VideoResultActions';
 import { ProviderUsageBar } from './ProviderUsageBar';
 import { EditorToolRail } from './editor/workbench/EditorToolRail';
 import { useI18n } from './i18n';
-import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui';
 import type { SettingsSectionId } from './SettingsWorkspace';
@@ -17,8 +18,9 @@ import { ExportPanel } from './editor/ExportPanel';
 import { TimelineEditorLeftDock } from './editor/TimelineEditorLeftDock';
 import { EditorLeftDockSplitter } from './editor/TimelineEditorLayoutControls';
 import { clampEditorLeftDockWidth, toggleEditorLeftDock } from './editor/editorLayoutPreferences';
+import { CompactInspectorHostProvider, isCompactInspectorLayout } from './editor/compactInspectorHost';
 import { useEditorLayoutPreference } from './editor/useEditorLayoutPreference';
-import type { EditorLeftDockTabId } from './editor/dockTabs';
+import type { EditorResourceTabId } from './editor/dockTabs';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './desktopNavigation.css';
 
@@ -26,11 +28,14 @@ import './desktopNavigation.css';
 
 type AppShellProps = {
   readonly inlineAgentChat?: boolean;
+  readonly productionLayout?: boolean;
   readonly nodeEditor?: boolean;
   readonly activePage: AppPage;
   readonly children: ReactNode;
   readonly sidebar?: ReactNode;
   readonly exportEditor?: TimelineEditorController;
+  readonly treeExportId?: string | null;
+  readonly onTreeExportHandled?: () => void;
   readonly editorTabs?: ReactNode;
   readonly hasActiveProject: boolean;
   readonly onPageChange: (pageId: AppPageId) => void;
@@ -49,23 +54,85 @@ type AppShellProps = {
   readonly onChatRestoreHandled?: () => void;
   readonly canNavigateBack?: boolean;
   readonly onNavigateBack?: () => void;
+  readonly onOpenVideoResult?: OpenVideoResult;
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, exportEditor, editorTabs }: AppShellProps): ReactElement {
+function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, productionLayout = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, onOpenVideoResult, exportEditor, editorTabs, treeExportId, onTreeExportHandled }: AppShellProps): ReactElement {
   const { t } = useI18n();
   const { isBusy, pendingApproval, input, setInput } = useAgentChat();
   const navigationLocked = isBusy || pendingApproval !== null;
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
-  const [resourceTab, setResourceTab] = useState<EditorLeftDockTabId>('media');
+  const [resourceTab, setResourceTab] = useState<EditorResourceTabId>('media');
+  const [compactWorkspace, setCompactWorkspace] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const { layoutPreference, updateLayoutPreference } = useEditorLayoutPreference();
   const settingsActive = activePage.id === 'settings';
   const sidebarVisible = sidebarOpen && !settingsActive;
-  const editorActive = activePage.id === 'edit';
+  const editorActive = activePage.id === 'edit' && !productionLayout;
   const naturalVisible = inlineAgentChat && isWorkspacePageId(activePage.id);
+  const precisionEditorActive = editorActive && !naturalVisible && !nodeEditor && exportEditor !== undefined;
+  const inspectorInRightSidebar = precisionEditorActive && compactWorkspace && layoutPreference.inspectorPlacement !== 'floating';
   const resourcesVisible = editorActive && layoutPreference.leftDockVisible && exportEditor !== undefined;
-  const canExport = editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
+  const canExport = activePage.id === 'edit' && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
+  useEffect(() => {
+    const element = workspaceRef.current;
+    if (!element) return;
+    const measure = (width?: number): void => {
+      const workspaceWidth = width ?? element.getBoundingClientRect().width;
+      const windowWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+      setCompactWorkspace(isCompactInspectorLayout(workspaceWidth, windowWidth));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver((entries) => {
+          const entry = entries?.[0];
+          measure(entry?.contentRect?.width);
+        });
+    observer?.observe(element);
+    const onResize = (): void => measure();
+    window.addEventListener('resize', onResize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+  useEffect(() => {
+    if (!inspectorInRightSidebar && resourceTab === 'properties') {
+      setResourceTab('media');
+    }
+  }, [inspectorInRightSidebar, resourceTab]);
+  const toggleCompactInspector = useCallback((): void => {
+    if (resourcesVisible && resourceTab === 'properties') {
+      updateLayoutPreference(current => ({ ...current, leftDockVisible: false }));
+      return;
+    }
+    setResourceTab('properties');
+    updateLayoutPreference(current => ({
+      ...current,
+      leftDockVisible: true,
+      inspectorVisible: true,
+      inspectorPlacement: current.inspectorPlacement === 'floating' ? 'right' : current.inspectorPlacement
+    }));
+  }, [resourceTab, resourcesVisible, updateLayoutPreference]);
+  const compactInspectorHost = useMemo(
+    () => ({ inspectorInRightSidebar, toggleCompactInspector }),
+    [inspectorInRightSidebar, toggleCompactInspector]
+  );
+  useEffect(() => {
+    if (treeExportId && treeExportId === exportEditor?.project?.id) {
+      setExportOpen(true);
+      onTreeExportHandled?.();
+    }
+  }, [treeExportId, exportEditor?.project?.id, onTreeExportHandled]);
+  const openExport = (): void => {
+    if (!canExport || !exportEditor) return;
+    void (async () => {
+      if (!exportEditor.hasUnsavedTimeline || await exportEditor.saveTimeline()) setExportOpen(true);
+    })();
+  };
   const toggleResources = (): void => updateLayoutPreference(toggleEditorLeftDock);
   const insertPrompt = (text: string): void => {
     if (!naturalVisible || navigationLocked) return;
@@ -78,13 +145,13 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
     const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
     if (asset) insertPrompt(projectAssetReference(asset));
   };
-  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible}
+  return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible} data-compact-inspector={inspectorInRightSidebar}
     style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>
     <header className="product-chrome desktop-shell__chrome" aria-label={t("Application chrome")}>
       <div className="desktop-shell__chrome-content" data-has-tabs={editorActive && Boolean(editorTabs)}>
         <div className="desktop-shell__chrome-leading">
         <ApplicationMenuBar brandLabel="OpenScene" editorActive={editorActive && !isBusy && !exportEditor?.isBusy}
-          onExport={exportEditor === undefined ? undefined : () => setExportOpen(true)}
+          onExport={exportEditor === undefined ? undefined : openExport}
           canExport={canExport} onProjects={() => { if (!navigationLocked) onPageChange('projects'); }} onSettings={() => { if (!navigationLocked) onPageChange('settings'); }} onToggleAssistant={() => {}} assistantVisible={naturalVisible} canToggleAssistant={false} />
         {!settingsActive && <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("프로젝트 사이드바 전환")} title={t("프로젝트 사이드바")} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
@@ -103,7 +170,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         <div className="desktop-shell__drag-space" aria-hidden="true" />
 
         <div className="desktop-shell__chrome-trailing">
-        {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} iconOnly />}
+        {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} includeProperties={inspectorInRightSidebar} iconOnly />}
 
         {editorActive && exportEditor && (
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
@@ -145,9 +212,9 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
             <DropdownMenuItem onSelect={() => onOpenSettingsSection('local-tools')}>{t('Local Tools')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}
-        {editorActive && exportEditor && <div className="desktop-sidebar__footer-editor">
+        {activePage.id === 'edit' && exportEditor && <div className="desktop-sidebar__footer-editor">
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Export video')} title={t('Export video')}
-            disabled={!canExport} onClick={() => setExportOpen(true)}>
+            disabled={!canExport} onClick={openExport}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
             </svg>
@@ -155,28 +222,31 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         </div>}
         </div>
       </aside>
-      <div className={`desktop-shell__content${naturalVisible ? ' desktop-shell__content--natural' : ''}`}>
-        <div className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>
-          {children}
+      <div className={`desktop-shell__content${naturalVisible ? productionLayout ? ' desktop-shell__content--production' : ' desktop-shell__content--natural' : ''}`}>
+        <div ref={workspaceRef} className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>
+          <CompactInspectorHostProvider value={compactInspectorHost}>
+            {children}
+          </CompactInspectorHostProvider>
         </div>
         <div className="desktop-shell__chat" hidden={!naturalVisible}>
           <AgentChatPanel inline projectAssets={exportEditor?.project?.assets ?? []} onOpenSettings={() => onPageChange('settings')}
-            onOpenShortsReview={onOpenShortsReview} onDropAsset={insertAssetReference} />
+            onOpenShortsReview={onOpenShortsReview} {...(onOpenVideoResult ? { onOpenVideoResult } : {})} onDropAsset={insertAssetReference} />
         </div>
       </div>
       {editorActive && exportEditor && <>
         <EditorLeftDockSplitter leftDockVisible={resourcesVisible} leftDockWidth={layoutPreference.leftDockWidth} rightAligned
           onLeftDockWidthChange={width => updateLayoutPreference(current => ({ ...current, leftDockWidth: clampEditorLeftDockWidth(width) }))} />
-        <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t("파일, 오디오, 텍스트")}
+        <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t(inspectorInRightSidebar ? "파일, 오디오, 텍스트, 속성" : "파일, 오디오, 텍스트")}
           style={{ width: layoutPreference.leftDockWidth }} hidden={!resourcesVisible} inert={navigationLocked}>
-          <TimelineEditorLeftDock hideToolRail activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
+          <TimelineEditorLeftDock hideToolRail includeProperties={inspectorInRightSidebar} activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
             projectPanelFloating={false} onActiveTabChange={setResourceTab}
             destination={naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline'} onInsertPrompt={insertPrompt} onInsertAssetReference={insertAssetReference} />
         </aside>
       </>}
     </div>
     <ProviderUsageBar onManageAccounts={() => { if (onOpenSettingsSection) onOpenSettingsSection('providers'); else onPageChange('settings'); }} />
-    {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }} />}
+    {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }}
+      onOpenPublishing={onOpenSettingsSection ? () => { setExportOpen(false); onOpenSettingsSection('publishing'); } : undefined} />}
   </main>;
 }
 

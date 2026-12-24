@@ -1,7 +1,7 @@
+import { accountUsageRows, type AccountUsageRow } from '../../shared/accountUsageRows';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProviderQuotaWindow, ProviderUsageSnapshot } from '../../shared/providerUsage';
-import { LOCAL_CHAT_MODEL_IDS, type LocalChatRuntime } from '../../shared/agentChat';
 import { LLM_PROVIDERS, isProviderConnected } from '../../shared/llmProviders';
 import { formatTokenCount } from '../../shared/agentChatUsage';
 import { useLlmModel } from './LlmProviderContext';
@@ -13,9 +13,6 @@ import { Button } from '../components/ui';
 function RefreshIcon(): ReactElement {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg>;
 }
-
-const CLI_LABELS = { codex: 'Codex CLI', 'claude-code': 'Claude Code', agy: 'Antigravity CLI', opencode: 'OpenCode CLI' } as const;
-type UsageRow = { id: string; label: string; windows?: readonly ProviderQuotaWindow[]; cli?: boolean };
 
 /** Account quota and per-request token observations are deliberately separate. */
 export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccounts?: () => void } = {}): ReactElement {
@@ -72,8 +69,9 @@ export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccoun
       document.removeEventListener('keydown', dismissWithEscape);
     };
   }, [open]);
-  const recent = (id: string): string => {
-    const request = snapshot?.recentRequests[id];
+  const requestFor = (row: AccountUsageRow) => row.requestIds.map(id => snapshot?.recentRequests[id]).filter(request => request !== undefined).sort((a,b) => b.reportedAt-a.reportedAt)[0];
+  const recent = (row: AccountUsageRow): string => {
+    const request = requestFor(row);
     return request ? `${t('최근 요청')} ${formatTokenCount(request.totalTokens)} tok` : t('사용량 미제공');
   };
   const refresh = (): void => setRevision(value => value + 1);
@@ -81,15 +79,7 @@ export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccoun
     lastTrigger.current = source;
     setOpen(value => !value);
   };
-  const rows: UsageRow[] = providers.map(provider => ({ id: provider.id, label: provider.label + (provider.id === 'openai' ? ' API' : '') }));
-  if (isConnected) rows.unshift({ id: 'codex', label: 'Codex', windows: snapshot?.codex?.windows ?? [] });
-  for (const runtime of Object.keys(CLI_LABELS) as LocalChatRuntime[]) {
-    const id = LOCAL_CHAT_MODEL_IDS[runtime];
-    const windows = snapshot?.cliQuotas?.[runtime];
-    if (windows?.length || snapshot?.recentRequests[id] || runtime === localChatRuntime) {
-      rows.push({ id, label: CLI_LABELS[runtime], cli: true, ...(windows?.length ? { windows } : {}) });
-    }
-  }
+  const rows = accountUsageRows(snapshot, isConnected, providers, localChatRuntime);
   const windowLabel = (window: ProviderQuotaWindow): string => {
     if (window.label) return window.label;
     if (window.windowSeconds === undefined) return t('한도');
@@ -111,11 +101,12 @@ export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccoun
       </div>
       <div className="provider-usage-panel__accounts">
         {rows.map(row => {
-          const request = snapshot?.recentRequests[row.id];
+          const request = requestFor(row);
           return <div className="provider-usage-panel__account" key={row.id}>
             <strong>{row.label}</strong>
+            {row.hint && <span>{t(row.hint)}</span>}
             {row.windows?.length === 0 && <span>{busy ? t('조회 중') : t('한도 확인 불가')}</span>}
-            {(!row.windows || request) && <span>{recent(row.id)}</span>}
+            {(!row.windows || request) && <span>{recent(row)}</span>}
             {view === 'detail' && request && <time dateTime={new Date(request.reportedAt).toISOString()}>{new Date(request.reportedAt).toLocaleString()}</time>}
             {row.windows?.map((window, index) => <div className="provider-usage-panel__quota" key={index}>
               <span>{windowLabel(window)}</span><meter min={0} max={100} value={window.usedPercent} aria-label={`${row.label} ${windowLabel(window)} ${t('사용 비율')}`} />
@@ -147,7 +138,7 @@ export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccoun
             <span>{formatPercent(window.usedPercent)}</span>
             {window.resetsAt !== undefined && <time dateTime={new Date(window.resetsAt).toISOString()}>{t('초기화')} {new Date(window.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
           </span>;
-        }) : <span className="provider-usage-bar__detail">{row.windows ? (busy ? t('조회 중') : t('한도 확인 불가')) : recent(row.id)}</span>}
+        }) : <span className="provider-usage-bar__detail">{row.windows ? (busy ? t('조회 중') : t('한도 확인 불가')) : recent(row)}</span>}
       </span>)}
       {rows.length === 0 && <span className="provider-usage-bar__detail">{t('공급자 연결 필요')}</span>}
       {failed && <span className="provider-usage-bar__detail">{t('사용량 조회 실패')}</span>}

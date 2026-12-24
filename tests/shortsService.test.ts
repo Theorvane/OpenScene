@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShortsService } from '../src/main/shortsService';
+import { ReaProcessError } from '../src/main/reaVideoAnalysisProcess';
 import { ProjectStore } from '../src/main/projectStore';
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { placeClip, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID } from '../src/shared/timelineLogic';
@@ -115,6 +116,48 @@ describe('local multi-shorts service', () => {
     expect(s.exports.discardTemporaryOutput).toHaveBeenCalledWith('export-1');
   });
 
+  it.each([false, true])('creates an editable visual short when no speech is available (has audio: %s)', async (hasSoundTrack) => {
+    const s = await setup({ transcript: false });
+    s.transcription.get.mockReturnValue({
+      id: 'transcription-1', status: 'failed', progressPercent: 90, draft: undefined,
+      errorCode: 'no_spoken_segments'
+    } as unknown as ReturnType<typeof s.transcription.get>);
+    const service = new ShortsService({
+      ...s.dependencies,
+      measureSource: async () => ({ durationMs: 12000, width: 640, height: 360, hasSoundTrack }),
+      detectSceneCuts: async () => [4500],
+      providerFor: () => { throw new Error('Visual fallback should work locally'); }
+    });
+
+    const started = value(await service.start({ ...s.request, requestedCount: 2, outputMode: 'edit-tabs' }));
+    const job = await settled(service, started.id);
+    expect(job).toMatchObject({ stage: 'completed', captions: [], cleanupComplete: true });
+    expect(job.items).toHaveLength(2);
+    expect(job.selection?.candidates.map(({ startMs, endMs }) => [startMs, endMs])).toEqual([[0, 4500], [4500, 12000]]);
+    for (const item of job.items) {
+      expect(item.status).toBe('ready');
+      const project = await s.projects.open(item.resultProjectId!);
+      expect(project?.timeline.tracks.flatMap((track) => track.clips)).toHaveLength(1);
+      expect(project?.timeline.titles ?? []).toEqual([]);
+    }
+    expect(s.transcription.start).toHaveBeenCalledTimes(hasSoundTrack ? 1 : 0);
+  });
+
+  it.each([
+    ['invalid-media', 'media', 'scene_media_invalid'],
+    ['runtime-unavailable', 'configuration', 'scene_runtime_unavailable']
+  ] as const)('reports a settled %s scene analysis failure', async (kind, failureKind, errorCode) => {
+    const s = await setup({ transcript: false });
+    const service = new ShortsService({
+      ...s.dependencies,
+      measureSource: async () => ({ durationMs: 12000, width: 640, height: 360, hasSoundTrack: false }),
+      detectSceneCuts: async () => { throw new ReaProcessError(kind); }
+    });
+    const job = await settled(service, value(await service.start(s.request)).id);
+    expect(job).toMatchObject({ stage: 'failed', failureKind, errorCode, cleanupComplete: true });
+    expect(s.transcription.start).not.toHaveBeenCalled();
+  });
+
   it('uses measured evidence, approves isolated editable projects and exports on fresh runs', async () => {
     const s = await setup();
     const before = await s.projects.open(s.project.id);
@@ -129,6 +172,7 @@ describe('local multi-shorts service', () => {
     expect(created.items.every(item => item.status === 'ready')).toBe(true);
     for (const [index, item] of created.items.entries()) {
       const output = await s.projects.open(item.resultProjectId!);
+      expect(output?.editVersion).toMatchObject({ rootProjectId: s.project.id, parentProjectId: s.project.id, kind: 'shorts' });
       const clip = output!.timeline.tracks.flatMap(track => track.clips)[0]!;
       expect([clip.timelineStartMs, clip.sourceStartMs, clip.sourceEndMs]).toEqual([0, cues[index]!.startMs, cues[index]!.endMs]);
       expect(output!.timeline.titles?.map(title => [title.text, title.timelineStartMs, title.timelineEndMs])).toEqual([[cues[index]!.text, 0, 4000]]);
@@ -148,6 +192,22 @@ describe('local multi-shorts service', () => {
     const reopened = new ShortsService(s.dependencies);
     expect(value(await reopened.list({ projectId: s.project.id }))).toHaveLength(3);
   });
+  it('publishes a child when a caption-based candidate ID exceeds the project name limit', async () => {
+    const longCues = cues.map((cue, index) => ({ ...cue, id: `imported-subtitle-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-${index}` }));
+    const s = await setup({ provider: async () => ({ candidates: longCues.map(cue => ({
+      firstEvidenceId: cue.id, lastEvidenceId: cue.id, evidenceIds: [cue.id], reason: cue.text,
+      context: { completeThought: true, notes: 'Complete passage' }
+    })) }) });
+    const source = (await s.projects.open(s.project.id))!;
+    const draft = source.ai.transcriptionDraft!;
+    await s.projects.saveAiProjectDocument(source.id, { ...source.ai, transcriptionDraft: { ...draft, cues: longCues } });
+    const ready = await settled(s.service, value(await s.service.start({ ...s.request, outputMode: 'edit-tabs', requestedCount: 1 })).id);
+    expect(ready.stage, JSON.stringify(ready.items)).toBe('completed');
+    expect(ready.items[0]?.candidateId.length).toBeGreaterThan(80);
+    const child = await s.projects.open(ready.items[0]!.resultProjectId!);
+    expect(child?.editVersion).toMatchObject({ kind: 'shorts', parentProjectId: source.id });
+  });
+
   it('automatically starts local transcription when missing and reports configuration separately', async () => {
     const s = await setup({ transcript: false });
     expect((await settled(s.service, value(await s.service.start(s.request)).id)).stage).toBe('review');

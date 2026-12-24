@@ -55,7 +55,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     sortOptions={MEDIA_LIBRARY_SORTS}
     selectedAssetId={editor.selectedAssetId}
     onFiltersChange={onFiltersChange}
-    onImport={() => { void editor.importAssets([kind]); }}
+    onImport={() => { void editor.importAssets([kind], { placeFirstVideo: true }); }}
     {...(filter === undefined ? { onImportReference: () => { void editor.importAssets(['image']); } } : {})}
     onSelect={(assetId) => {
       editor.setSelectedAssetId(assetId);

@@ -6,6 +6,8 @@ import type { ShortsCandidate, ShortsSelectionResult } from './shortsCandidateSe
 export type ShortsStartInput = {
   readonly outputMode?: 'edit-tabs';
   readonly sourceMode?: 'timeline';
+  readonly referenceNotes?: string;
+  readonly referenceAssetId?: string;
   readonly projectId: string;
   readonly assetId: string;
   readonly modelId: string;
@@ -49,8 +51,9 @@ export type ShortsJob = {
   readonly recipes?: readonly ShortsRecipe[];
   readonly items: readonly ShortsItem[];
   readonly error?: string;
-  readonly failureKind?: 'configuration' | 'transcription' | 'provider' | 'storage';
-  readonly errorCode?: 'transcription_not_configured' | 'transcription_failed' | 'llm_not_configured' | 'provider_failed' | 'storage_failed' | 'interrupted';
+  readonly failureKind?: 'configuration' | 'transcription' | 'provider' | 'media' | 'storage';
+  readonly errorCode?: 'transcription_not_configured' | 'transcription_failed' | 'llm_not_configured' | 'provider_failed' |
+    'scene_runtime_unavailable' | 'scene_media_invalid' | 'storage_failed' | 'interrupted';
 };
 export type ShortsRecipe = {
   readonly version: 1;

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const exportPanelSource = readFileSync(new URL('../src/renderer/src/editor/ExportPanel.tsx', import.meta.url), 'utf8');
+const exportDeliverySource = readFileSync(new URL('../src/renderer/src/editor/ExportDelivery.tsx', import.meta.url), 'utf8');
 
 describe('renderer export panel source contract', () => {
   it('uses only typed videoTool export calls from the renderer', () => {
@@ -23,7 +24,9 @@ describe('renderer export panel source contract', () => {
   });
 
   it('does not expose export paths, FFmpeg executable paths, or FFmpeg argv in renderer copy', () => {
-    expect(exportPanelSource).not.toMatch(/outputPath|executablePath|argv|args:/);
-    expect(exportPanelSource).toContain('never output paths or FFmpeg arguments');
+    for (const source of [exportPanelSource, exportDeliverySource]) {
+      expect(source).not.toMatch(/outputPath|executablePath|argv|args:/);
+    }
+    expect(exportPanelSource).toContain('It contains no prompts, credentials, rights-note text or local paths.');
   });
 });

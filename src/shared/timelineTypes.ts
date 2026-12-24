@@ -12,7 +12,16 @@ export const PROJECT_SCHEMA_VERSION = 4 as const;
 export const CLIP_EFFECT_PROPERTIES = ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume'] as const;
 export const KEYFRAME_INTERPOLATIONS = ['linear'] as const;
 export const TRANSITION_TYPES = ['fade', 'crossfade', 'dipToBlack'] as const;
+export const CLIP_EFFECT_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const;
+export const CLIP_MOTION_PRESETS = ['none', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'zoomIn', 'zoomOut', 'pop'] as const;
+export const CLIP_CONTINUOUS_MOTIONS = ['none', 'kenBurnsIn', 'kenBurnsOut', 'panLeft', 'panRight'] as const;
 
+export type EffectEasing = (typeof CLIP_EFFECT_EASINGS)[number];
+export type ClipMotionPreset = (typeof CLIP_MOTION_PRESETS)[number];
+export type ClipContinuousMotion = (typeof CLIP_CONTINUOUS_MOTIONS)[number];
+
+export const CLIP_FADE_MAX_MS = 30000;
+export const CLIP_MOTION_DEFAULT_MS = 600;
 export const CLIP_EFFECT_RANGES = {
   opacity: { min: 0, max: 1 },
   scale: { min: 0, max: 2 },
@@ -29,7 +38,13 @@ export const CLIP_EFFECT_RANGES = {
   // saturation is black and white, which is a filter rather than a mistake.
   contrast: { min: 0, max: 2 },
   saturation: { min: 0, max: 2 },
-  volumeDb: { min: -40, max: 0 }
+  blur: { min: 0, max: 24 },
+  hue: { min: -180, max: 180 },
+  volumeDb: { min: -40, max: 0 },
+  fadeInMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  fadeOutMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  motionInMs: { min: 0, max: CLIP_FADE_MAX_MS },
+  motionOutMs: { min: 0, max: CLIP_FADE_MAX_MS }
 } as const;
 
 export const AUDIO_TRACK_MIX_RANGES = {
@@ -56,6 +71,17 @@ export type ClipEffects = {
    * questions rather than the same subtraction.
    */
   readonly speed?: number;
+  /** Played timeline milliseconds; absent/zero is neutral. */
+  readonly fadeInMs?: number;
+  readonly fadeOutMs?: number;
+  /** Easing curve shared by fades and motion effects; absent is linear. */
+  readonly easing?: EffectEasing;
+  /** Entrance/exit and continuous camera motion; absent/'none' is neutral. */
+  readonly motionIn?: ClipMotionPreset;
+  readonly motionInMs?: number;
+  readonly motionOut?: ClipMotionPreset;
+  readonly motionOutMs?: number;
+  readonly motionPreset?: ClipContinuousMotion;
   /**
    * Colour, as three numbers that mean what every grading control means.
    *
@@ -68,6 +94,8 @@ export type ClipEffects = {
   readonly brightness?: number;
   readonly contrast?: number;
   readonly saturation?: number;
+  readonly hue?: number;
+  readonly blur?: number;
 };
 
 export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({
@@ -119,7 +147,7 @@ export type BrowserAssetMetadata = {
   readonly height?: number;
 };
 
-export const RESULT_ASSET_ORIGIN_KINDS = ['recording', 'ai-generation'] as const;
+export const RESULT_ASSET_ORIGIN_KINDS = ['recording', 'ai-generation', 'shot-reference'] as const;
 
 /** Path-free identity of a completed app result imported into the project. */
 export type ResultAssetOrigin = {
@@ -240,6 +268,7 @@ export type TimelineDocument = {
 
 export type ProjectEditVersion = {
   readonly kind?: 'shorts';
+  readonly shotNotes?: import('./productionAssets').ShotNotes;
   readonly autoClipRunId?: string;
   readonly rootProjectId: string;
   readonly parentProjectId?: string;
@@ -247,6 +276,7 @@ export type ProjectEditVersion = {
 };
 
 export type LocalProjectSnapshot = {
+  readonly brandStyle?: string;
   readonly editVersion?: ProjectEditVersion;
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly schemaVersion: typeof PROJECT_SCHEMA_VERSION;

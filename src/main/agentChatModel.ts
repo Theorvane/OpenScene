@@ -12,7 +12,7 @@ import { parseLlmModelKey } from '../shared/llmModels';
 import { getLlmProvider } from '../shared/llmProviders';
 import { isOpenAiCodexModelKey, type ReasoningEffort } from '../shared/openAiAuth';
 import type { OpenAiAuthMode } from '../shared/openAiAuth';
-import type { AIMessageChunk, BaseMessage } from '@langchain/core/messages';
+import { AIMessage, isAIMessage, type AIMessageChunk, type BaseMessage } from '@langchain/core/messages';
 import type { AgentChatModelFactory, AgentChatModelOptions } from './agentChatGraph';
 import type { CredentialStore } from './credentialStore';
 import { CHATGPT_CODEX_ENDPOINT_METADATA, chatGptCodexClientHeaders } from './chatGptOAuthService';
@@ -201,6 +201,37 @@ async function createCloudChatModel(
  * safe storage at call time (keys never enter the renderer or the graph
  * config).
  */
+export function modelUsesResponsesApi(modelId: string, openAiAuthMode?: OpenAiAuthMode): boolean {
+  try {
+    const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);
+    return spec.kind === 'chatgpt-codex' || (spec.kind === 'cloud' && spec.useResponsesApi === true);
+  } catch {
+    return false;
+  }
+}
+
+function stripResponsesOnlyPhase(messages: readonly BaseMessage[]): BaseMessage[] {
+  return messages.map((message) => {
+    if (!isAIMessage(message) || !Array.isArray(message.content)) return message;
+    let changed = false;
+    const cleaned = message.content.map((block) => {
+      if (typeof block === 'object' && block !== null && 'phase' in block) {
+        changed = true;
+        const { phase: _phase, ...rest } = block as Record<string, unknown>;
+        return rest;
+      }
+      return block;
+    });
+    if (!changed) return message;
+    return new AIMessage({
+      content: cleaned as AIMessage['content'],
+      ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}),
+      ...(message.additional_kwargs ? { additional_kwargs: message.additional_kwargs } : {}),
+      ...(message.response_metadata ? { response_metadata: message.response_metadata } : {})
+    });
+  });
+}
+
 async function invokeEditorModel(
   model: Pick<BaseChatModel, 'invoke' | 'stream'>,
   messages: BaseMessage[],
@@ -244,9 +275,15 @@ export function createAgentChatModel(
     }
     const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);
+    const usesResponsesApi = spec.kind === 'chatgpt-codex' || (spec.kind === 'cloud' && spec.useResponsesApi === true);
     const usageEpoch = providerRequestUsage.epoch();
-    const invokeAndRecord = async (...args: Parameters<typeof invokeEditorModel>): ReturnType<typeof invokeEditorModel> => {
-      const result = await invokeEditorModel(...args);
+    const invokeAndRecord = async (
+      model: Parameters<typeof invokeEditorModel>[0],
+      messages: Parameters<typeof invokeEditorModel>[1],
+      options: Parameters<typeof invokeEditorModel>[2]
+    ): ReturnType<typeof invokeEditorModel> => {
+      const prepared = usesResponsesApi ? messages : stripResponsesOnlyPhase(messages);
+      const result = await invokeEditorModel(model, prepared, options);
       providerRequestUsage.record(spec.kind === 'chatgpt-codex' ? 'codex' : spec.kind === 'ollama' ? 'local_ollama' : spec.providerId, result.usage_metadata, usageEpoch);
       return result;
     };

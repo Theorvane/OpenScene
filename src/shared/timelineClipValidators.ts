@@ -1,5 +1,6 @@
+import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
-import type { ClipEffects, PersistedTimelineClip, TimelineClip } from './timelineTypes';
+import type { ClipContinuousMotion, ClipEffects, ClipMotionPreset, EffectEasing, PersistedTimelineClip, TimelineClip } from './timelineTypes';
 import { parseClipKeyframes } from './timelineMetadataValidators';
 import {
   getFiniteNonNegative,
@@ -16,7 +17,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -42,19 +43,42 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     Colour, on the same terms as speed: absent stays absent so the document
     round-trips, and present-but-impossible is refused rather than clamped.
   */
-  const colour: { -readonly [K in 'brightness' | 'contrast' | 'saturation']?: number } = {};
-  for (const key of ['brightness', 'contrast', 'saturation'] as const) {
+  const optionalEffects: {
+    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
+  } & {
+    easing?: EffectEasing;
+    motionIn?: ClipMotionPreset;
+    motionOut?: ClipMotionPreset;
+    motionPreset?: ClipContinuousMotion;
+  } = {};
+  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
     const range = CLIP_EFFECT_RANGES[key];
     const parsed = getBoundedNumber(value, key, range.min, range.max);
     if (parsed === null) return null;
-    colour[key] = parsed;
+    optionalEffects[key] = parsed;
+  }
+  if (value.easing !== undefined) {
+    if (!isEffectEasing(value.easing)) return null;
+    optionalEffects.easing = value.easing;
+  }
+  if (value.motionIn !== undefined) {
+    if (!isClipMotionPreset(value.motionIn)) return null;
+    optionalEffects.motionIn = value.motionIn;
+  }
+  if (value.motionOut !== undefined) {
+    if (!isClipMotionPreset(value.motionOut)) return null;
+    optionalEffects.motionOut = value.motionOut;
+  }
+  if (value.motionPreset !== undefined) {
+    if (!isClipContinuousMotion(value.motionPreset)) return null;
+    optionalEffects.motionPreset = value.motionPreset;
   }
   if (opacity === null || scale === null || positionX === null || positionY === null || rotation === null || volume === null) {
     return null;
   }
   if (hasSpeed && speed === null) return null;
-  const base = { opacity, scale, positionX, positionY, rotation, volume, ...colour };
+  const base = { opacity, scale, positionX, positionY, rotation, volume, ...optionalEffects };
   return speed === null ? base : { ...base, speed };
 }
 
