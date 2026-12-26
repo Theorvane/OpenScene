@@ -217,10 +217,15 @@
 }
 .canvas-navigation-help p { margin: 0 0 6px; }
 .canvas-navigation-help ul { margin: 0; padding-inline-start: 20px; }
-/* The light mark is too pale against these presets' tinted canvas/grid.
-   Use the canonical contrast-safe accent only in that focus context. */
-:root[data-theme="light"]:is([data-preset="daylight-glass"], [data-preset="midnight-neon"]) .video-canvas__scroll {
+/* All node-editor surfaces share the contrast-safe canonical accent: starter,
+   toolbar, library, tinted node headers and the scroll canvas. */
+:is(.editor-node-start, .video-canvas) {
   --os-ui-focus-ring: var(--tv-accent);
+}
+/* Native controls do not consume the shared UI focus role by themselves. */
+:is(.editor-node-start, .video-canvas) :where(button:not(.os-ui-button), input:not(.os-ui-input), select):focus-visible {
+  outline: 2px solid var(--os-ui-focus-ring);
+  outline-offset: 1px;
 }
 .video-canvas__scroll:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
 .video-canvas__scroll[data-pan-ready] { cursor: grab; }
