@@ -65,7 +65,7 @@
 .video-canvas__wires { position: absolute; pointer-events: none; }
 .video-canvas__wires path { stroke: var(--os-ui-nav-indicator); stroke-width: 2; fill: none; }
 .video-node { position: absolute; width: 240px; border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); background: var(--os-ui-surface); box-shadow: var(--shadow-panel); overflow: hidden; }
-.video-node--selected { outline: 2px solid var(--os-ui-nav-indicator); }
+.video-node--selected { outline: 2px solid var(--os-ui-selection); }
 .video-node--connecting { outline: 2px solid var(--os-ui-warn); }
 .video-node.video-node--title header { cursor: default; }
 .video-node--title .os-ui-button { margin: 0 var(--os-space-2) var(--os-space-2); }

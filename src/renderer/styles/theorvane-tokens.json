@@ -1,0 +1,100 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "meta": {
+    "name": "Theorvane Design System",
+    "version": "1.0.0",
+    "accent": "Signal Coral / Orange",
+    "derivedFrom": ["Graphstead Diagonal Grid brand kit", "IAMRouter Handoff (r11cld-2) brand kit"],
+    "targets": ["Graphstead", "IAMRouter", "OpenScene"]
+  },
+  "brand": {
+    "orange": {
+      "50": { "$value": "#FFF3F0", "$type": "color" },
+      "100": { "$value": "#FFE4DC", "$type": "color" },
+      "200": { "$value": "#FFC9BA", "$type": "color" },
+      "300": { "$value": "#FFA18A", "$type": "color" },
+      "400": { "$value": "#FF8066", "$type": "color" },
+      "500": { "$value": "#FF6A4D", "$type": "color", "$description": "Exact dark-tile logo orange (6.50:1 with #141416)" },
+      "600": { "$value": "#F24E32", "$type": "color", "$description": "Exact light-mark logo orange (fills, icons, rings, playheads)" },
+      "700": { "$value": "#C6381F", "$type": "color", "$description": "AA text & primary button fill on light (5.27:1 with #FFFFFF)" },
+      "800": { "$value": "#B2301A", "$type": "color", "$description": "AA hover & tint badge text on light (5.72:1 on #FFF1ED)" },
+      "900": { "$value": "#7A2011", "$type": "color" },
+      "950": { "$value": "#2A1916", "$type": "color", "$description": "Dark-mode accent soft surface" }
+    },
+    "obsidian": {
+      "50": { "$value": "#FAFAFA", "$type": "color" },
+      "100": { "$value": "#F4F4F6", "$type": "color" },
+      "200": { "$value": "#E4E5E9", "$type": "color" },
+      "300": { "$value": "#CFD1D8", "$type": "color" },
+      "400": { "$value": "#9A9CA6", "$type": "color" },
+      "500": { "$value": "#6F727E", "$type": "color" },
+      "600": { "$value": "#5A5C66", "$type": "color" },
+      "700": { "$value": "#383A44", "$type": "color" },
+      "800": { "$value": "#2B2D35", "$type": "color" },
+      "850": { "$value": "#25262B", "$type": "color", "$description": "Icon tile gradient top" },
+      "900": { "$value": "#18181C", "$type": "color", "$description": "Icon tile gradient mid / dark surface" },
+      "925": { "$value": "#141416", "$type": "color", "$description": "Core brand ink & dark button foreground" },
+      "950": { "$value": "#111114", "$type": "color", "$description": "Icon tile gradient base / dark canvas" }
+    }
+  },
+  "semantic": {
+    "light": {
+      "bg": "#FAFAFA",
+      "surface": "#FFFFFF",
+      "surfaceElevated": "#F4F4F6",
+      "border": "#E4E5E9",
+      "borderStrong": "#CFD1D8",
+      "fg": "#141416",
+      "fgMuted": "#5A5C66",
+      "accent": "#C6381F",
+      "accentHover": "#B2301A",
+      "accentFg": "#FFFFFF",
+      "accentMark": "#F24E32",
+      "accentSoft": "#FFF1ED",
+      "accentSoftFg": "#B2301A",
+      "accentSoftBorder": "#FFC9BA",
+      "ring": "#F24E32",
+      "success": "#15803D",
+      "warning": "#B45309",
+      "danger": "#B91C1C",
+      "info": "#1D4ED8"
+    },
+    "dark": {
+      "bg": "#111114",
+      "surface": "#18181C",
+      "surfaceElevated": "#1E1F25",
+      "border": "#2B2D35",
+      "borderStrong": "#383A44",
+      "fg": "#F4F4F6",
+      "fgMuted": "#9A9CA6",
+      "accent": "#FF6A4D",
+      "accentHover": "#FF8066",
+      "accentFg": "#141416",
+      "accentMark": "#FF6A4D",
+      "accentSoft": "#2A1916",
+      "accentSoftFg": "#FF947E",
+      "accentSoftBorder": "#5C2B22",
+      "ring": "#FF6A4D",
+      "success": "#4ADE80",
+      "warning": "#FBBF24",
+      "danger": "#F87171",
+      "info": "#60A5FA"
+    }
+  },
+  "productMapping": {
+    "Graphstead": "Accent for active note indicator, primary CTA, focus ring, slash-menu selection, backlink highlight, and Diagonal Grid mark.",
+    "IAMRouter": "Accent for primary CTA, active sidebar tab, router strategy pill, Playground Send button, focus ring, and Handoff mark. Keep semantic green/amber/red for upstream health/status.",
+    "OpenScene": "Accent for timeline playhead, active clip/node selection, chat Send action, active tool highlight, and focus ring over dark obsidian editing canvas."
+  },
+  "typography": {
+    "sans": "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    "mono": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+  },
+  "radius": {
+    "sm": "6px",
+    "md": "10px",
+    "lg": "14px",
+    "tile": "22%",
+    "pill": "9999px"
+  }
+}

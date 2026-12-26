@@ -5,12 +5,12 @@
  * the same document preset; spacing/typography tokens remain scoped under --os-*.
  *
  * Visual rules:
- * - Pure achromatic neutral dark surfaces (#0a0a0a -> #262626)
+ * - Obsidian dark surfaces with Signal Orange interaction roles
  * - Crisp foreground hierarchy (#f0f0f0 -> #6b6b6b)
  * - Cross-platform Windows + macOS Korean/Latin typography scale (11-22px, body 13-14px)
  * - Strict 4px spacing scale (4/8/12/16/20/24px)
  * - Compact desktop controls (28px sm / 32px default), small radii (4-6px), hairline 1px dividers
- * - Single monochrome primary CTA (#e5e5e5 on #171717, hover #ffffff)
+ * - Contrast-safe Signal Orange actions
  * - Restrained semantic status tokens only (ok, warn, question, danger, info)
  * - Zero gradients, zero decorative glow shadows, zero pill soup
  * - Explicit z-index scale:
@@ -62,11 +62,11 @@
   --os-ui-border: var(--border);
   --os-ui-border-strong: var(--border-strong);
 
-  /* Monochrome primary CTA */
-  --os-ui-cta-bg: var(--primary);
-  --os-ui-cta-fg: var(--primary-foreground);
-  --os-ui-cta-bg-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
-  --os-ui-cta-bg-active: var(--primary);
+  /* Signal Orange primary CTA */
+  --os-ui-cta-bg: var(--tv-accent);
+  --os-ui-cta-fg: var(--tv-accent-fg);
+  --os-ui-cta-bg-hover: var(--tv-accent-hover);
+  --os-ui-cta-bg-active: var(--tv-accent);
 
   /* Theme-aware interactive feedback */
   --os-ui-input-border-hover: color-mix(in srgb, var(--foreground) 32%, var(--border));
@@ -76,7 +76,11 @@
   --os-ui-danger-bg-active: color-mix(in srgb, var(--destructive) 28%, transparent);
 
   /* Focus ring */
-  --os-ui-focus-ring: var(--ring);
+  --os-ui-focus-ring: var(--tv-ring);
+  --os-ui-playhead: var(--tv-accent-mark);
+  --os-ui-selection: var(--tv-accent);
+  --os-ui-tool-active-bg: var(--tv-accent-soft);
+  --os-ui-tool-active-fg: var(--tv-accent-soft-fg);
 
   /* Restrained semantic status tokens only */
   --os-ui-ok: var(--success);

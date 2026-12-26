@@ -927,7 +927,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     bottom: '-5px',
                     width: '11px',
                     height: '11px',
-                    background: 'var(--foreground)',
+                    background: 'var(--os-ui-playhead)',
                     border: '2px solid var(--card)',
                     borderRadius: '50%',
                     transform: 'translateX(-50%)',
@@ -953,7 +953,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                 bottom: 'var(--space-2)',
                 left: `calc(var(--space-3) + ${TRACK_RAIL_WIDTH} + (100% - (2 * var(--space-3)) - ${TRACK_RAIL_WIDTH}) * ${playheadPercent / 100})`,
                 width: '1.5px',
-                background: 'var(--foreground)',
+                background: 'var(--os-ui-playhead)',
                 zIndex: 4,
                 pointerEvents: 'none',
                 transition: 'left 80ms ease'
