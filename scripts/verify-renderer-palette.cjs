@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
   directory = mkdtempSync(join(tmpdir(), 'openscene-palette-'));
   const html = `<html><head>${styles.map(file => `<link rel="stylesheet" href="${pathToFileURL(resolve(file)).href}">`).join('')}</head><body>
     <aside class="desktop-sidebar"></aside><nav class="settings-workspace__nav"></nav>
-    <section class="video-canvas"><div class="video-node"></div></section>
+    <section class="video-canvas"><div class="video-canvas__scroll" tabindex="0"><div class="video-node"></div></div></section>
     <section class="rea-analysis"><select><option>Model</option></select></section>
     <label class="export-panel__frame">Export frame</label>
     <div class="text-style-presets"><button><small>Preset</small></button></div>
@@ -84,6 +84,8 @@ app.whenReady().then(async () => {
         const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
         await window.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: state === 'normal' ? [] : [state] });
       }
+      const { nodeId: canvasId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '.video-canvas__scroll' });
+      await window.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: canvasId, forcedPseudoClasses: ['focus-visible'] });
       const failures = await window.webContents.executeJavaScript(`(()=>{
         document.getAnimations().forEach(animation=>animation.finish());
         const reference=document.querySelector('#reference');

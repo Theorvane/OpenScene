@@ -12,6 +12,30 @@
   };
   const luminance = rgb => rgb.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
   const contrast = (a, b) => { const x = luminance(color(a)), y = luminance(color(b)); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  // The canvas scroll surface is transparent over its parent. Check its actual
+  // focused outline against the composed surface, not the root --ring token.
+  const scroll = document.querySelector('.video-canvas__scroll');
+  const scrollStyle = getComputedStyle(scroll);
+  const composedPixel = () => {
+    ctx.clearRect(0, 0, 1, 1);
+    for (const fill of [getComputedStyle(scroll.parentElement).backgroundColor, scrollStyle.backgroundColor]) {
+      reference.style.color = fill;
+      ctx.fillStyle = getComputedStyle(reference).color;
+      ctx.fillRect(0, 0, 1, 1);
+    }
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  reference.style.color = scrollStyle.outlineColor;
+  ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = getComputedStyle(reference).color; ctx.fillRect(0, 0, 1, 1);
+  const outline = luminance([...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3));
+  {
+    const background = luminance(composedPixel());
+    const ratio = (Math.max(outline, background) + .05) / (Math.min(outline, background) + .05);
+    checks++;
+    if (ratio < 3) failures.push({ kind: 'canvas-focus-contrast', context: 'composited-canvas', ratio });
+  }
+  checks++;
+  if (scrollStyle.outlineStyle !== 'solid' || scrollStyle.outlineWidth !== '2px' || scrollStyle.outlineOffset !== '-2px') failures.push({ kind: 'canvas-focus-geometry' });
   for (const background of ['--background', '--card', '--popover', '--sidebar', '--chrome', '--canvas', '--selection', '--input']) {
     for (const foreground of ['--foreground', '--muted-foreground', '--text-weaker']) {
       checks++;
