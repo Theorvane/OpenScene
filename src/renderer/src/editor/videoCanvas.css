@@ -65,7 +65,7 @@
 .video-canvas__wires { position: absolute; pointer-events: none; }
 .video-canvas__wires path { stroke: var(--os-ui-nav-indicator); stroke-width: 2; fill: none; }
 .video-node { position: absolute; width: 240px; border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); background: var(--os-ui-surface); box-shadow: var(--shadow-panel); overflow: hidden; }
-.video-node--selected { outline: 2px solid var(--os-ui-nav-indicator); }
+.video-node--selected { outline: 2px solid var(--os-ui-selection); }
 .video-node--connecting { outline: 2px solid var(--os-ui-warn); }
 .video-node.video-node--title header { cursor: default; }
 .video-node--title .os-ui-button { margin: 0 var(--os-space-2) var(--os-space-2); }
@@ -217,6 +217,16 @@
 }
 .canvas-navigation-help p { margin: 0 0 6px; }
 .canvas-navigation-help ul { margin: 0; padding-inline-start: 20px; }
+/* All node-editor surfaces share the contrast-safe canonical accent: starter,
+   toolbar, library, tinted node headers and the scroll canvas. */
+:is(.editor-node-start, .video-canvas) {
+  --os-ui-focus-ring: var(--tv-accent);
+}
+/* Native controls do not consume the shared UI focus role by themselves. */
+:is(.editor-node-start, .video-canvas) :where(button:not(.os-ui-button), input:not(.os-ui-input), select):focus-visible {
+  outline: 2px solid var(--os-ui-focus-ring);
+  outline-offset: 1px;
+}
 .video-canvas__scroll:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: -2px; }
 .video-canvas__scroll[data-pan-ready] { cursor: grab; }
 .video-canvas__scroll[data-panning], .video-canvas__scroll[data-panning] * { cursor: grabbing; user-select: none; }
