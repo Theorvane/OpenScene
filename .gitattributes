@@ -3,3 +3,8 @@ scripts/media-analysis/*.sh text eol=lf
 # Pinned upstream bytes are verified against UPSTREAM.json, including line ends.
 .agents/skills/ffmpeg-skill/** -text
 resources/rea-video/** -text
+# Approved brand bytes must survive Windows checkouts without line-ending changes.
+resources/brand/open-slate/** -text
+public/brand/** -text
+resources/icon.svg -text
+resources/logo-mark.svg -text
