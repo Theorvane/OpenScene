@@ -1,0 +1,44 @@
+[
+  {
+    "platform": "darwin",
+    "theme": "light",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  },
+  {
+    "platform": "darwin",
+    "theme": "dark",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  },
+  {
+    "platform": "win32",
+    "theme": "light",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  },
+  {
+    "platform": "win32",
+    "theme": "dark",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  },
+  {
+    "platform": "linux",
+    "theme": "light",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  },
+  {
+    "platform": "linux",
+    "theme": "dark",
+    "overflow": false,
+    "brandWidth": 24,
+    "visible": 1
+  }
+]

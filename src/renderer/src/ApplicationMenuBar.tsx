@@ -5,6 +5,10 @@ import type { WindowMenuAction } from '../../shared/windowMenuActions';
 import { useApplicationMenuController } from './ApplicationMenuContext';
 import { useI18n } from './i18n';
 
+import brandLight from '../../../resources/brand/open-slate/openscene-mark-light.svg';
+import brandDark from '../../../resources/brand/open-slate/openscene-mark-dark.svg';
+import './openSlateBrand.css';
+
 type Item = { readonly label: string; readonly run: () => void; readonly disabled?: boolean; readonly checked?: boolean; readonly shortcut?: string } | null;
 type Props = {
   readonly brandLabel?: string;
@@ -157,7 +161,10 @@ export function ApplicationMenuBar(props: Props): ReactElement {
         aria-haspopup="menu" aria-expanded={open !== null} aria-controls={open === null ? undefined : 'application-menu-popup'}
         onPointerDown={rememberFocus}
         onClick={() => { rememberFocus(); setOpen(current => current === null ? 'categories' : null); }}>
-        {props.brandLabel ?? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        {props.brandLabel ? <span className="open-slate-brand" aria-hidden="true">
+          <img className="open-slate-brand__light" src={brandLight} alt="" />
+          <img className="open-slate-brand__dark" src={brandDark} alt="" />
+        </span> : <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
         </svg>}
       </Button>

@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src="resources/icon-128.png" alt="" width="56" valign="middle" /> OpenScene
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/brand/open-slate/openscene-lockup-dark.svg" />
+    <img src="resources/brand/open-slate/openscene-lockup-light.svg" alt="OpenScene" width="360" />
+  </picture>
 </h1>
 
 <p align="center">

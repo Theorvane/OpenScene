@@ -36,6 +36,10 @@ extraResources:
   # Ship third-party notices and retained upstream MIT license texts beside resources.
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: resources/brand/open-slate/Inter-OFL.txt
+    to: licenses/Inter-OFL.txt
+  - from: resources/brand/open-slate/manifest.json
+    to: licenses/open-slate-manifest.json
   - from: resources/licenses/OpenCut-LICENSE.txt
     to: licenses/OpenCut-LICENSE.txt
   - from: external/autoclip/LICENSE
