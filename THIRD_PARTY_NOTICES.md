@@ -110,3 +110,7 @@ SOFTWARE.
 AutoClip, copyright (c) 2024 AutoClip Team, MIT. Source: https://github.com/zhouxiaoka/autoclip. Pinned source and full license: `external/autoclip/LICENSE`. OpenScene does not automatically execute the upstream runtime.
 
 Pinned version: 1.5.9, commit `39c856b0277cd22e730002f693ca333da1f625ba`. Desktop packages include the complete copyright and MIT permission/warranty notice at `licenses/AutoClip-LICENSE.txt`, alongside this inventory. The local shorts workflow calls OpenScene's shared source-range planner and existing editing/export code; it does not launch the upstream Python pipeline or redistribute its runtime/model dependencies.
+
+## Open Slate outlined wordmark
+
+The owner-selected oscld-2 OpenScene brand kit uses outlined Inter 4.001 (weight 600, optical size 32). Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter). Inter is licensed under the SIL Open Font License 1.1; the complete license is retained at `resources/brand/open-slate/Inter-OFL.txt` and included in desktop packages at `licenses/Inter-OFL.txt`. No font is loaded at runtime. Original kit geometry, palette, licensing notes and asset hashes are retained in `resources/brand/open-slate/manifest.json` (packaged at `licenses/open-slate-manifest.json`); adopted files and aliases are mapped in `resources/brand/open-slate/asset-map.json`.

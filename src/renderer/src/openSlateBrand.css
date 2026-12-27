@@ -1,5 +1,5 @@
-/* Canonical lockups include their own clear space; preserve the 360:80 ratio. */
-.open-slate-brand { display: inline-flex; inline-size: 120px; block-size: auto; }
+/* Keep canonical clear space and the 24px minimum inside the existing title bar. */
+.open-slate-brand { display: inline-flex; inline-size: 24px; block-size: auto; }
 .open-slate-brand img { inline-size: 100%; block-size: auto; }
 .open-slate-brand__dark { display: none; }
 [data-theme="dark"] .open-slate-brand__light { display: none; }

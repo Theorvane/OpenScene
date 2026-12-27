@@ -88,8 +88,9 @@ it('keeps project actions left, resource tools right and settings at the sidebar
     expect(host.querySelector('.desktop-resource-sidebar [role=tab]')).toBeNull();
     expect(host.querySelector('.desktop-shell__chrome-trailing [aria-controls="desktop-resource-sidebar"]')).not.toBeNull();
     if (process.env.OPENSCENE_THEME_SNAPSHOTS) {
-      const styles = ['src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css', 'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css'];
-      writeFileSync('/tmp/openscene-real-shell.html', `<!doctype html><html><head>${styles.map(path => `<link rel="stylesheet" href="file://${process.cwd()}/${path}">`).join('')}</head><body>${host.innerHTML.replace(/src="[^"]*icon-128[^"]*"/, `src="data:image/png;base64,${readFileSync('resources/icon-128.png').toString('base64')}"`)}</body></html>`);
+      const styles = ['src/renderer/src/desktopNavigation.css', 'src/renderer/src/styles.css', 'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css', 'src/renderer/src/openSlateBrand.css'];
+      const markup = host.innerHTML.replace(/src="[^"]*openscene-mark-(light|dark)[^"]*"/g, (_match, mode: string) => `src="data:image/svg+xml;base64,${readFileSync(`resources/brand/open-slate/openscene-mark-${mode}.svg`).toString('base64')}"`);
+      writeFileSync('/tmp/openscene-real-shell.html', `<!doctype html><html><head><meta charset="utf-8">${styles.map(path => `<style>${readFileSync(path, 'utf8')}</style>`).join('')}</head><body>${markup}</body></html>`);
     }
     expect(host.querySelector('.desktop-shell__chrome-leading [aria-controls="desktop-sidebar"]')).not.toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-controls="desktop-sidebar"]')!.click());

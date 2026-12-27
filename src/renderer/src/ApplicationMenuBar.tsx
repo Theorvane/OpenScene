@@ -5,8 +5,8 @@ import type { WindowMenuAction } from '../../shared/windowMenuActions';
 import { useApplicationMenuController } from './ApplicationMenuContext';
 import { useI18n } from './i18n';
 
-import brandLight from '../../../resources/brand/open-slate/openscene-lockup-light.svg';
-import brandDark from '../../../resources/brand/open-slate/openscene-lockup-dark.svg';
+import brandLight from '../../../resources/brand/open-slate/openscene-mark-light.svg';
+import brandDark from '../../../resources/brand/open-slate/openscene-mark-dark.svg';
 import './openSlateBrand.css';
 
 type Item = { readonly label: string; readonly run: () => void; readonly disabled?: boolean; readonly checked?: boolean; readonly shortcut?: string } | null;
