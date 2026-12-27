@@ -1,9 +1,51 @@
-# Signal Magenta / Pink desktop theme
+# Desktop appearance and Signal Magenta / Pink
 
-The canonical Theorvane Design System v2.0.0 is vendored unchanged in `src/renderer/styles/theorvane-tokens.json` from [Theorvane/design-system](https://github.com/Theorvane/design-system/blob/4b1ed24a2f53465ecaacc4967ded8371e5b76ff6/tokens/tokens.json) at `4b1ed24a2f53465ecaacc4967ded8371e5b76ff6`. The canonical v2 source uses DTCG typed colors; the generator and appearance previews read their sRGB hex values. `npm run theme:generate` emits its semantic colors as `--tv-*` properties, maps the default persisted `obsidian-pro` preset to Obsidian surfaces, and preserves other saved presets. Appearance previews read the same canonical source.
+Open **Settings → Appearance** and choose a theme family, then **Light**, **Dark** or **System**. System follows the operating system's appearance. The selected family applies to the workspace; it does not recolor imported media or user-authored titles.
 
-OpenScene uses CSS rather than Tailwind. Shared `--os-*` roles map Signal Magenta / Pink to the Send CTA, hover, focus, selected clips/nodes, timeline playhead and active tools. Light actions use the contrast-safe primary with white text; dark actions use dark ink. Active tools use the soft accent pair. Existing green, amber, red and media track semantics remain unchanged, as do shorts prompt and approval gates. Typography, spacing and geometry retain the desktop design system.
+The seven-family switcher uses `THEMES` and `applyTheme` from the pinned **Theorvane Design System v2.4.0** package. The default is **Theorvane**, the calm-flat Signal Magenta / Pink family. Catppuccin, Tokyo Night, Nord, GitHub, Gruvbox and Solarized offer alternative surfaces and accents. Existing saved legacy presets retain their appearance until a family is selected; persisted compatibility keys are unchanged.
 
-Empty and populated node-editor wrappers use the canonical contrast-safe accent for keyboard focus, including starter actions, toolbar/library controls and native node controls. This context role leaves theme palettes and focus outside the node editor unchanged. Electron palette verification exercises Tab/Shift+Tab on both starter actions, then checks the actual focused outline against composited surfaces across 15 sibling contexts, all presets and both modes. The scroll outline retains its 2px inset geometry; shared UI controls retain their existing geometry. Native controls receive an explicit 2px focus outline. `scripts/preview-canvas-focus.cjs` captures starter actions, scroll and toolbar focus from built CSS.
+OpenScene maps the package's theme roles into its shared `--os-*` controls. The renderer uses CSS rather than Tailwind. The vendored v2.0.0 `theorvane-tokens.json` and generated palette files remain part of the legacy preset path; they are not the source of the seven-family catalog. Keep palette previews synchronized with their respective source when changing themes.
 
-Run `npm run theme:check`, `npm run typecheck`, `npm test`, `npm run build` and `npm run verify:theme` after theme changes. `scripts/preview-desktop-design.cjs` produces static desktop review fixtures from built production CSS; these are not live project screenshots. Native Windows and Linux rendering needs verification on those systems.
+The [Open Slate brand kit](../../resources/brand/open-slate/README.md) supplies the app mark and light/dark wordmarks. Its approved Signal Magenta recolor is independent of a workspace family's action accent. The screenshots below show the actual mark in the app title bar.
+
+## Applied theme gallery
+
+These are native macOS Electron development-build screenshots of the merged seven-theme app, not HTML mockups. They show the same Appearance screen with an isolated empty profile and no connected account usage. Each image links to its original 1220 × 820 pixels. The README uses the default family; this gallery also shows one representative mode from every alternative family. All seven support both light and dark modes.
+
+### Theorvane — Light
+
+[![Theorvane light: neutral white settings surfaces, magenta Light action and selected Theorvane card](../assets/screenshots/themes/theorvane-light.png)](../assets/screenshots/themes/theorvane-light.png)
+
+### Theorvane — Dark
+
+[![Theorvane dark: charcoal settings surfaces with pink selection and action accents](../assets/screenshots/themes/theorvane-dark.png)](../assets/screenshots/themes/theorvane-dark.png)
+
+### Catppuccin — Mocha dark
+
+[![Catppuccin dark applied to OpenScene, with pastel lavender controls and the selected Catppuccin card](../assets/screenshots/themes/catppuccin-dark.png)](../assets/screenshots/themes/catppuccin-dark.png)
+
+### Tokyo Night — Night dark
+
+[![Tokyo Night dark applied to OpenScene, with indigo surfaces and blue controls](../assets/screenshots/themes/tokyo-night-dark.png)](../assets/screenshots/themes/tokyo-night-dark.png)
+
+### Nord — Polar Night dark
+
+[![Nord dark applied to OpenScene, with slate surfaces and frost-colored controls](../assets/screenshots/themes/nord-dark.png)](../assets/screenshots/themes/nord-dark.png)
+
+### GitHub — Light
+
+[![GitHub light applied to OpenScene, with neutral surfaces and blue selection accents](../assets/screenshots/themes/github-light.png)](../assets/screenshots/themes/github-light.png)
+
+### Gruvbox — Light
+
+[![Gruvbox light applied to OpenScene, with warm paper surfaces and orange controls](../assets/screenshots/themes/gruvbox-light.png)](../assets/screenshots/themes/gruvbox-light.png)
+
+### Solarized — Light
+
+[![Solarized light applied to OpenScene, with cream surfaces and blue controls](../assets/screenshots/themes/solarized-light.png)](../assets/screenshots/themes/solarized-light.png)
+
+## Capture and verification
+
+See [capture provenance and privacy checks](../assets/screenshots/themes/README.md) for the source revision, capture method and image hashes. These images document a development build; they do not establish native Windows/Linux rendering or installed distribution behavior.
+
+For theme implementation changes, run `npm run theme:check`, `npm run typecheck`, `npm test`, `npm run build` and `npm run verify:theme`. The native `scripts/verify-theme-families.cjs` checks all fourteen family/mode combinations. It can read host CLI account usage through normal app handlers: use isolated capture handlers before publishing its output. Static desktop fixtures from `scripts/preview-desktop-design.cjs` are separate from native app evidence.
