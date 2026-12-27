@@ -390,6 +390,7 @@ button {
 
 .preset-swatch,
 .settings-preset-card__swatch {
+  background: var(--preset-preview-bg);
   width: 100%;
   min-height: 42px;
   border-radius: var(--radius-sm);

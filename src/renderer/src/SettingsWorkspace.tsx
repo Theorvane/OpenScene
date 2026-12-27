@@ -14,7 +14,7 @@ import { TimelineShortcutMap } from './editor/TimelineEditorLayoutControls';
 import { useEditorShortcutPreference } from './editor/useEditorShortcutPreference';
 import { useLlmModel } from './LlmProviderContext';
 import { ProviderConnectDialog, type ProviderOAuthMethod } from './ProviderConnectDialog';
-import { THEME_PRESETS } from './theme';
+import { THEMES, THEME_PRESETS } from './theme';
 import { useTheme } from './ThemeProvider';
 import { Button, Input } from '../components/ui';
 import { MetadataList, StatusCard } from './ui';
@@ -94,7 +94,7 @@ function ffmpegStatusText(state: FfmpegStatusState): { readonly tone: 'neutral' 
 
 export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSectionId, onSectionChange, visible = true }: SettingsWorkspaceProps): ReactElement {
   const { t, language, setLanguage } = useI18n();
-  const { mode, preference, preset, setPreset, setPreference } = useTheme();
+  const { family, setFamily, mode, preference, preset, setPreset, setPreference } = useTheme();
   const { credentialStatus, providerConfig, accountRevision, refreshCredentialStatus } = useLlmModel();
   const { models: agentModels, selectedModel: selectedAgentModel, setSelectedModelId: setAgentModel, hasConnectedProvider, modelLoadErrors } = useAiDomainModel();
   const selectedModel = selectedAgentModel('edit-agent');
@@ -312,7 +312,15 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
                 </div>
               </div>
             </div>
-            <div className="settings-preset-grid">
+            <div className="settings-preset-grid" role="group" aria-label={t('Color theme')}>
+              {THEMES.map(item => (
+                <Button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === family} onClick={() => setFamily(item.id)}>
+                  <span aria-hidden="true" className="settings-preset-card__swatch preset-swatch" style={{ '--preset-preview-accent': item.swatches[mode][2], '--preset-preview-bg': item.swatches[mode][0] } as CSSProperties} />
+                  <strong>{item.label}</strong><small>{item.description}</small>
+                </Button>
+              ))}
+            </div>
+            {!family && <div className="settings-preset-grid" role="group" aria-label={t('Legacy theme presets')}>
               {THEME_PRESETS.map((item) => (
                 <Button key={item.id} className="settings-preset-card" type="button" aria-pressed={item.id === preset} onClick={() => setPreset(item.id)}>
                   <span aria-hidden="true" className={classNames('settings-preset-card__swatch', 'preset-swatch', `preset-swatch--${item.id}`)}
@@ -321,7 +329,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
                   <small>{t(item.description)}</small>
                 </Button>
               ))}
-            </div>
+            </div>}
           </>
         );
       case 'editor-layout':
