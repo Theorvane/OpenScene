@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none" role="img" aria-labelledby="openscene-slate-mark-dark-title">
   <title id="openscene-slate-mark-dark-title">OpenScene</title>
   <circle cx="30" cy="40.6" r="7.75" fill="#FFFFFF"/>
-  <path d="M53 36L98 27" stroke="#FF6A4D" stroke-width="14.8" stroke-linecap="round"/>
+  <path d="M53 36L98 27" stroke="#FF4D94" stroke-width="14.8" stroke-linecap="round"/>
   <path d="M30 64H98V98H30Z" stroke="#FFFFFF" stroke-width="14.8" stroke-linejoin="round"/>
 </svg>

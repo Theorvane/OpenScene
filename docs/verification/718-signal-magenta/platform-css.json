@@ -1,0 +1,56 @@
+[
+  {
+    "platform": "darwin",
+    "theme": "light",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "86px",
+    "overflow": false,
+    "loaded": true
+  },
+  {
+    "platform": "darwin",
+    "theme": "dark",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "86px",
+    "overflow": false,
+    "loaded": true
+  },
+  {
+    "platform": "win32",
+    "theme": "light",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "8px",
+    "overflow": false,
+    "loaded": true
+  },
+  {
+    "platform": "win32",
+    "theme": "dark",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "8px",
+    "overflow": false,
+    "loaded": true
+  },
+  {
+    "platform": "linux",
+    "theme": "light",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "8px",
+    "overflow": false,
+    "loaded": true
+  },
+  {
+    "platform": "linux",
+    "theme": "dark",
+    "visible": 1,
+    "brandWidth": 24,
+    "leadingInset": "8px",
+    "overflow": false,
+    "loaded": true
+  }
+]

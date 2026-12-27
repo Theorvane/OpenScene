@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-27",
+  "baseline": "a1ecb9617abbb57b93a6e4ddd319784327202902",
+  "platform": "macOS-26.5.2-arm64-arm-64bit",
+  "node": "v22.23.2",
+  "commands": [
+    {
+      "command": "npm run typecheck",
+      "result": "passed",
+      "log": "/tmp/magenta-718-typecheck-final.log"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed including postbuild Windows package-resource contract; no package generated",
+      "log": "/tmp/magenta-718-build-final.log"
+    },
+    {
+      "command": "npm test",
+      "result": "321 AppleDouble sidecar suites failed parsing; all 317 real files passed, 4 skipped; 1871 real tests passed, 12 skipped",
+      "log": "/tmp/magenta-718-tests-ordinary-clean.log"
+    },
+    {
+      "command": "npm test -- --exclude **/._* --maxWorkers=2 --testTimeout=15000",
+      "result": "317 files passed, 4 skipped; 1871 tests passed, 12 skipped",
+      "log": "/tmp/magenta-718-tests-final.log"
+    },
+    {
+      "command": "npm test -- --exclude **/._* --maxWorkers=2 --testTimeout=15000 tests/openSlateBrand.test.ts tests/desktopNavigation.test.ts tests/rendererTheme.test.ts tests/windowsPackageResources.test.ts",
+      "result": "4 files / 96 tests passed",
+      "log": "/tmp/magenta-718-affected-final.log"
+    },
+    {
+      "command": "npx electron scripts/regenerate-open-slate.cjs (twice)",
+      "result": "passed; second run PNG and manifest hashes byte-identical"
+    }
+  ],
+  "submodules": {
+    "external/autoclip": "39c856b0277cd22e730002f693ca333da1f625ba",
+    "external/ffmpeg-skill": "3145261a1c19f399b9520fad7fdac741871e1426"
+  },
+  "limitations": [
+    "NAS creates AppleDouble metadata files, including test-shaped ._*.test.ts files; default npm test discovers these as tests. Final ordinary command outcome is recorded in README.",
+    "Initial dependency setup stalled on NAS; node_modules uses an existing local cache installed from unchanged npm lockfile.",
+    "Initial full-suite attempts preceded complete pinned submodule checkouts and removal of generated metadata in the newly cloned FFmpeg tools; final full filtered suite passes.",
+    "Windows/Linux native execution and packaged ICNS/ICO/shell rendering are unverified locally; no packaging authorized."
+  ],
+  "release": {
+    "version": "0.12.0",
+    "held": true,
+    "packageReleaseDeployPerformed": false
+  }
+}
