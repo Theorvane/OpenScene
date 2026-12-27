@@ -240,10 +240,11 @@ describe('renderer theme contract', () => {
     expect(contrastRatio).toBeGreaterThanOrEqual(minimumNormalTextContrast);
   });
 
-  it.each(themeModes)('Given %s theme semantic action tokens, When primary is inspected, Then it uses the contrast-safe Signal Orange action color', (mode) => {
-    const primary = getThemeHexCustomProperty(mode, '--primary');
-
-    expect(primary).toBe(mode === 'light' ? '#c6381f' : '#ff6a4d');
+  it.each(themeModes)('keeps the owner-approved Signal Magenta / Pink roles in %s mode', mode => {
+    const expected = mode === 'light'
+      ? { '--primary': '#c8135b', '--tv-accent-hover': '#b00f50', '--tv-accent-fg': '#ffffff', '--tv-accent-mark': '#ea1c6f', '--tv-ring': '#ea1c6f', '--tv-accent-soft': '#fff0f6', '--tv-accent-soft-fg': '#b00f50' }
+      : { '--primary': '#ff4d94', '--tv-accent-hover': '#ff6ea8', '--tv-accent-fg': '#141416', '--tv-accent-mark': '#ff4d94', '--tv-ring': '#ff4d94', '--tv-accent-soft': '#2a121d', '--tv-accent-soft-fg': '#ff8ab8' };
+    for (const [role, color] of Object.entries(expected)) expect(getThemeHexCustomProperty(mode, role), role).toBe(color);
   });
 
   it.each(themeModes)('keeps %s selection backgrounds quiet and their labels readable', mode => {

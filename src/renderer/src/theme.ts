@@ -25,7 +25,7 @@ export interface ThemePreset {
 export const THEME_PRESETS: readonly ThemePreset[] = (['dark-zinc', 'daylight-glass', 'midnight-neon', 'obsidian-pro'] as const).map(id => {
   const preset = palettes.presets[id];
   const preview = (mode: ThemeMode): ThemePresetVariant => id === 'obsidian-pro'
-    ? { accentColor: family.semantic[mode].accent.toLowerCase(), bgPreview: family.semantic[mode].bg.toLowerCase() }
+    ? { accentColor: family.semantic[mode].accent.$value.hex.toLowerCase(), bgPreview: family.semantic[mode].bg.$value.hex.toLowerCase() }
     : { accentColor: preset[mode].primary, bgPreview: preset[mode].background };
   return { id, label: preset.label, description: preset.description, light: preview('light'), dark: preview('dark') };
 });

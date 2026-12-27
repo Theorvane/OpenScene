@@ -1,9 +1,0 @@
-# Signal Orange desktop theme
-
-The canonical Theorvane Design System v1.0.0 is vendored unchanged in `src/renderer/styles/theorvane-tokens.json`. `npm run theme:generate` emits its semantic colors as `--tv-*` properties, maps the default persisted `obsidian-pro` preset to Obsidian surfaces, and preserves other saved presets. Appearance previews read the same canonical source.
-
-OpenScene uses CSS rather than Tailwind. Shared `--os-*` roles map Signal Orange to the Send CTA, hover, focus, selected clips/nodes, timeline playhead and active tools. Light actions use the contrast-safe primary with white text; dark actions use dark ink. Active tools use the soft accent pair. Existing green, amber, red and media track semantics remain unchanged, as do shorts prompt and approval gates. Typography, spacing and geometry retain the desktop design system.
-
-Empty and populated node-editor wrappers use the canonical contrast-safe accent for keyboard focus, including starter actions, toolbar/library controls and native node controls. This context role leaves theme palettes and focus outside the node editor unchanged. Electron palette verification exercises Tab/Shift+Tab on both starter actions, then checks the actual focused outline against composited surfaces across 15 sibling contexts, all presets and both modes. The scroll outline retains its 2px inset geometry; shared UI controls retain their existing geometry. Native controls receive an explicit 2px focus outline. `scripts/preview-canvas-focus.cjs` captures starter actions, scroll and toolbar focus from built CSS.
-
-Run `npm run theme:check`, `npm run typecheck`, `npm test`, `npm run build` and `npm run verify:theme` after theme changes. `scripts/preview-desktop-design.cjs` produces static desktop review fixtures from built production CSS; these are not live project screenshots. Native Windows and Linux rendering needs verification on those systems.

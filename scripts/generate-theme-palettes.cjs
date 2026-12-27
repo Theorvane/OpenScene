@@ -12,7 +12,7 @@ const signalRoles = {
   primary: 'accent', 'primary-foreground': 'accentFg', link: 'accent', ring: 'ring', selection: 'accentSoft'
 };
 function block(selector, mode, preset) {
-  const familyTokens = Object.fromEntries(Object.entries(family.semantic[mode]).map(([key, value]) => [`tv-${kebab(key)}`, value.toLowerCase()]));
+  const familyTokens = Object.fromEntries(Object.entries(family.semantic[mode]).map(([key, value]) => [`tv-${kebab(key)}`, value.$value.hex.toLowerCase()]));
   const aliases = preset === data.presets['obsidian-pro']
     ? Object.fromEntries(Object.entries(signalRoles).map(([key, role]) => [key, `var(--tv-${kebab(role)})`])) : {};
   const tokens = { ...familyTokens, ...data.modes[mode], ...preset[mode], ...aliases };
