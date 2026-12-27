@@ -1,3 +1,10 @@
+import { THEMES, type ThemeId } from '@theorvane/design-system/themes';
+export { THEMES };
+export type { ThemeId };
+export const THEME_FAMILY_STORAGE_KEY = 'window-loom-theme-family';
+export function parseThemeFamily(value: string | null): ThemeId | null {
+  return THEMES.find(theme => theme.id === value)?.id ?? null;
+}
 import palettes from '../styles/theme-palettes.json';
 import family from '../styles/theorvane-tokens.json';
 

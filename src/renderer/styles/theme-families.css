@@ -1,0 +1,31 @@
+@media not (forced-colors: active) {
+/* Package palettes opt in only for advertised family IDs; legacy presets keep their stored appearance. */
+:root[data-theme-mode][data-theme]:not([data-theme="light"]):not([data-theme="dark"]) {
+  --background: var(--tv-bg);
+  --foreground: var(--tv-fg);
+  --card: var(--tv-surface);
+  --popover: var(--tv-surface-elevated);
+  --sidebar: var(--tv-surface);
+  --chrome: var(--tv-surface);
+  --canvas: var(--tv-bg);
+  --secondary: var(--tv-surface-elevated);
+  --muted-foreground: var(--tv-fg-muted);
+  --text-weaker: var(--tv-fg-muted);
+  --border: var(--tv-border);
+  --border-strong: var(--tv-border-strong);
+  --primary: var(--tv-accent);
+  --primary-foreground: var(--tv-accent-fg);
+  --link: var(--tv-accent);
+  --ring: var(--tv-ring);
+  --selection: var(--tv-accent-soft);
+  --input: var(--tv-surface);
+  --hover: var(--tv-surface-elevated);
+  --success: var(--tv-success);
+  --warning: var(--tv-warning);
+  --info: var(--tv-info);
+  --destructive: var(--tv-danger);
+  --shadow-panel: none;
+  --shadow-editorial: none;
+  --shadow-control: none;
+}
+}

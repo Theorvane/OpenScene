@@ -76,3 +76,11 @@ describe('theme preset configuration and helper functions', () => {
     }
   });
 });
+
+it('validates the seven advertised families without accepting unknown saved values', async () => {
+  const { THEMES, parseThemeFamily } = await import('../src/renderer/src/theme');
+  expect(THEMES.map(theme => theme.id)).toEqual(['theorvane', 'catppuccin', 'tokyo-night', 'nord', 'github', 'gruvbox', 'solarized']);
+  for (const theme of THEMES) expect(parseThemeFamily(theme.id)).toBe(theme.id);
+  expect(parseThemeFamily('unknown')).toBeNull();
+  expect(parseThemeFamily(null)).toBeNull();
+});
