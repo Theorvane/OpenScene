@@ -1,0 +1,161 @@
+{
+  "name": "OpenScene Open Slate",
+  "source": "oscld-2",
+  "family": "Theorvane (Graphstead diagonal-grid, IAMRouter handoff)",
+  "geometry": {
+    "before": {
+      "hingeCentre": [
+        30,
+        40
+      ],
+      "hingeRadius": 7.75,
+      "clapstick": "M53 35L98 24",
+      "frame": "M30 64H98V98H30Z",
+      "strokeWidth": 14.8
+    },
+    "after": {
+      "hingeCentre": [
+        30,
+        40.6
+      ],
+      "hingeRadius": 7.75,
+      "clapstick": "M53 36L98 27",
+      "frame": "M30 64H98V98H30Z",
+      "strokeWidth": 14.8
+    },
+    "favicon": {
+      "hingeCentre": [
+        32,
+        40
+      ],
+      "hingeRadius": 8.8,
+      "clapstick": "M56 35L96 24",
+      "frame": "M32 64H96V96H32Z",
+      "strokeWidth": 16
+    },
+    "noteKo": "클래퍼를 낮추고 경첩을 클래퍼의 연장선 위에 정확히 올려, 경첩 주변 두 간격을 약 8.3으로 맞췄습니다. 16px에서 프레임 선은 2px, 안쪽 빈칸은 2px 높이로 픽셀에 맞습니다."
+  },
+  "palette": {
+    "inkLight": "#141416",
+    "coralLight": "#F24E32",
+    "inkDark": "#FFFFFF",
+    "coralDark": "#FF6A4D",
+    "tileGradient": [
+      "#25262B 0%",
+      "#18181C 55%",
+      "#111114 100%"
+    ],
+    "tileRimWhiteOpacity": [
+      "0.14 0%",
+      "0.06 40%",
+      "0.02 100%"
+    ],
+    "lightTile": "#FFFFFF",
+    "lightTileHairline": "#E4E4E7"
+  },
+  "contrast": {
+    "coral #FF6A4D on tile #18181C": 6.26,
+    "coral #F24E32 on white": 3.55,
+    "ink #141416 on white": 18.4
+  },
+  "clearSpace": {
+    "rule": "1X on every side; X = stroke width (14.8 of 128 units)",
+    "noteKo": "마크와 로고 바깥쪽에 선 굵기만큼 여백을 둡니다. 타일 아이콘은 타일 가장자리부터 잽니다."
+  },
+  "minimumSize": {
+    "openscene-favicon.svg": "16px",
+    "openscene-icon.svg": "48px (use the favicon version below this)",
+    "mark": "24px artboard",
+    "horizontalLockup": "120px artboard width",
+    "stackedLockup": "88px artboard width"
+  },
+  "wordmark": {
+    "typeface": "Inter 4.001, weight 600, optical size 32, letter-spacing -0.012em, converted to outlines",
+    "licence": "SIL Open Font License 1.1",
+    "source": "github.com/google/fonts/tree/main/ofl/inter",
+    "note": "No font needed at runtime. The original oscld-2 lockup used live text."
+  },
+  "namingNoteKo": "단색 마크의 dark/light는 배경 기준입니다(mono-dark=흰색, mono-light=검정). Graphstead와 IAMRouter 키트는 반대로 잉크 색 기준(mono-dark=검정)입니다.",
+  "files": {
+    "svg": {
+      "openscene-icon.svg": {
+        "use": "앱 아이콘, 어두운 타일",
+        "sha256": "c21bfe53958c5275d1a743ef13b52c797c95dacefe6ba63a7c110d94432beb18"
+      },
+      "openscene-icon-light.svg": {
+        "use": "앱 아이콘, 흰 타일",
+        "sha256": "2c6cf273e76bbec19d6e786daa1f9875fdc535da119346b2ff93b2d34927a57b"
+      },
+      "openscene-favicon.svg": {
+        "use": "16·32px 전용 아이콘",
+        "sha256": "d8f70b04a1b789b87f739618eba967d78fc95db5145ef9584da3da6a019bfc6c"
+      },
+      "openscene-mark-light.svg": {
+        "use": "밝은 배경용 마크",
+        "sha256": "aabd1c257216cd9d6f00507c5f1596cc9c14d28cf9565e5612d4ff7414aa6b9b"
+      },
+      "openscene-mark-dark.svg": {
+        "use": "어두운 배경용 마크",
+        "sha256": "2f48f715b73cda8c926211d9a270c550e5f7378c1477b0986b047b1518bb4232"
+      },
+      "openscene-mark-mono-dark.svg": {
+        "use": "어두운 배경용 단색 흰색 마크",
+        "sha256": "9d8177a7b6aad7946a18c02fabe087d54c102c3dd53fcb59781a6147811a4444"
+      },
+      "openscene-mark-mono-light.svg": {
+        "use": "밝은 배경용 단색 검정 마크",
+        "sha256": "ac937edf509e9863a5fba688f9b39b7380dc69c2b2686c8556cf18d901d3300c"
+      },
+      "openscene-lockup-light.svg": {
+        "use": "밝은 배경용 가로 로고",
+        "sha256": "bd515e23f468fb28ce4882c35b9e39cf51d3789a2b741f4a7bad1d58200ac0d7"
+      },
+      "openscene-lockup-dark.svg": {
+        "use": "어두운 배경용 가로 로고",
+        "sha256": "1bf34ea4d42c7b344596ca94ec293060a4a99e96d63bbefd098aaaf08b9dfee5"
+      },
+      "openscene-lockup-stacked.svg": {
+        "use": "밝은 배경용 세로 로고",
+        "sha256": "9a347de2af686efe4d57ba1577040ae8533fbc7423fbe9f69ef679cca55ec472"
+      }
+    },
+    "png": {
+      "favicon-16.png": {
+        "size": "16x16",
+        "from": "openscene-favicon.svg",
+        "sha256": "0b3e45ebae3b3311b9d1992ff3f69d7da181af3aeb051ee54d82495e9d5f79e3"
+      },
+      "favicon-32.png": {
+        "size": "32x32",
+        "from": "openscene-favicon.svg",
+        "sha256": "e3aaa8d15b1a0c1570eef9bb2b5cff5069a0bcd326f59554c90fb16d809c079b"
+      },
+      "apple-touch-icon-180.png": {
+        "size": "180x180",
+        "from": "openscene-icon.svg (full-bleed square, rim removed, opaque)",
+        "sha256": "43d178e8dda33aec020a17b7ff60d828a49d695e51914288099f0ae6e08f4c34"
+      },
+      "icon-192.png": {
+        "size": "192x192",
+        "from": "openscene-icon.svg",
+        "sha256": "5b005c3279270f317068a91bbc49dc6f7b3bd02f063f0e61283ffc225402b569"
+      },
+      "icon-512.png": {
+        "size": "512x512",
+        "from": "openscene-icon.svg",
+        "sha256": "04d0f8fb5aceb515b6edb7509413fbc4dce31de051d0fa9273272116e5553e0a"
+      }
+    },
+    "html": {
+      "index.html": {
+        "sha256": "8ffb8a3b17155e7a4131dcd5a4d6f5043e52cf376dc509b064fddb97114f636b"
+      }
+    }
+  },
+  "legal": {
+    "statusKo": "상표 사용 가능 여부는 확인되지 않았습니다.",
+    "nameKo": "Open과 Scene은 모두 설명적인 단어라 이름 자체의 식별력이 약할 수 있습니다. 같은 이름의 서비스는 조사하지 않았습니다.",
+    "iconKo": "클래퍼보드는 영상 업계의 공용 상징이라 도형의 고유성이 낮을 수 있습니다. 공개 아이콘이나 등록 상표와 비교하지 않았습니다.",
+    "nextKo": "사용 전에 KIPRIS, USPTO, WIPO에서 이름과 도형을 9류와 42류로 검색하고 변리사 검토를 받아야 합니다."
+  }
+}

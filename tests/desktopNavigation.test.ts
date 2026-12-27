@@ -53,7 +53,8 @@ it('keeps the brand menu in the title bar and settings in the sidebar footer whi
     const leading = chrome.querySelector('.desktop-shell__chrome-leading')!;
     expect(leading.children[0]?.className).toBe('application-menu');
     expect(leading.children[1]?.getAttribute('aria-controls')).toBe('desktop-sidebar');
-    expect(leading.querySelector('#application-menu-trigger')?.textContent).toBe('OpenScene');
+    expect(leading.querySelector('#application-menu-trigger')?.getAttribute('aria-label')).toContain('OpenScene');
+    expect(leading.querySelectorAll('.open-slate-brand img')).toHaveLength(2);
     const menu = chrome.querySelector<HTMLButtonElement>('#application-menu-trigger')!;
     expect(chrome.querySelector('[role="menu"]')).toBeNull();
     await act(async () => menu.click());
