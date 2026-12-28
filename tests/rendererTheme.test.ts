@@ -12,7 +12,6 @@ const uiTokens = readFileSync(new URL('../src/renderer/styles/ui-tokens.css', im
 const appShellSource = readFileSync(new URL('../src/renderer/src/AppShell.tsx', import.meta.url), 'utf8');
 const settingsWorkspaceSource = readFileSync(new URL('../src/renderer/src/SettingsWorkspace.tsx', import.meta.url), 'utf8');
 const minimumNormalTextContrast = 4.5;
-const minimumExpressiveColorChroma = 24;
 const minimumDistinctSemanticColorDistance = 64;
 const minimumDistinctSurfaceColorDistance = 80;
 const commandDeskPresetTokens = [
@@ -183,9 +182,10 @@ describe('renderer theme contract', () => {
     const selector = `:root[data-preset="obsidian-pro"][data-theme="${mode}"] {`;
     const block = rendererStyles.slice(rendererStyles.lastIndexOf(selector)).split('}')[0]!;
     const color = (name: string): string => {
-      const value = new RegExp(`${name}:\\s*(#[0-9a-f]{6})(?:;|\\s)`, 'i').exec(block)?.[1];
+      const value = new RegExp(`${name}:\\s*([^;]+);`, 'i').exec(block)?.[1]?.trim();
       if (value === undefined) throw new Error(`Missing ${name} in the ${mode} preset`);
-      return value;
+      const reference = /^var\((--[a-z0-9-]+)\)$/.exec(value)?.[1];
+      return reference ? color(reference) : value;
     };
     expect(getContrastRatio(color('--foreground'), color('--card'))).toBeGreaterThanOrEqual(minimumNormalTextContrast);
     expect(getContrastRatio(color('--primary-foreground'), color('--primary'))).toBeGreaterThanOrEqual(minimumNormalTextContrast);
@@ -240,10 +240,11 @@ describe('renderer theme contract', () => {
     expect(contrastRatio).toBeGreaterThanOrEqual(minimumNormalTextContrast);
   });
 
-  it.each(themeModes)('Given %s theme semantic action tokens, When primary is inspected, Then it uses the restrained Orca neutral action hierarchy', (mode) => {
-    const primary = getThemeHexCustomProperty(mode, '--primary');
-
-    expect(getColorChroma(primary)).toBeLessThan(minimumExpressiveColorChroma);
+  it.each(themeModes)('keeps the owner-approved Signal Magenta / Pink roles in %s mode', mode => {
+    const expected = mode === 'light'
+      ? { '--primary': '#c8135b', '--tv-accent-hover': '#b00f50', '--tv-accent-fg': '#ffffff', '--tv-accent-mark': '#ea1c6f', '--tv-ring': '#ea1c6f', '--tv-accent-soft': '#fff0f6', '--tv-accent-soft-fg': '#b00f50' }
+      : { '--primary': '#ff4d94', '--tv-accent-hover': '#ff6ea8', '--tv-accent-fg': '#141416', '--tv-accent-mark': '#ff4d94', '--tv-ring': '#ff4d94', '--tv-accent-soft': '#2a121d', '--tv-accent-soft-fg': '#ff8ab8' };
+    for (const [role, color] of Object.entries(expected)) expect(getThemeHexCustomProperty(mode, role), role).toBe(color);
   });
 
   it.each(themeModes)('keeps %s selection backgrounds quiet and their labels readable', mode => {

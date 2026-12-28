@@ -40,6 +40,7 @@
     "@radix-ui/react-slot": "^1.5.0",
     "@radix-ui/react-tabs": "^1.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
+    "@theorvane/design-system": "https://github.com/Theorvane/design-system/releases/download/v2.4.0/theorvane-design-system-2.4.0.tgz",
     "@theorvane/type-mcp": "0.3.1",
     "@vitejs/plugin-react": "5.1.4",
     "electron-updater": "^6.8.9",

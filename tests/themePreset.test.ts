@@ -68,9 +68,19 @@ describe('theme preset configuration and helper functions', () => {
     for (const mode of ['light', 'dark'] as const) {
       const blocks = [...css.matchAll(new RegExp(`:root\\[data-preset="obsidian-pro"\\]\\[data-theme="${mode}"\\]\\s*\\{([^}]+)\\}`, 'g'))];
       const block = blocks.at(-1)?.[1];
-      expect(block).toContain(`--background: ${preset[mode].bgPreview};`);
-      expect(block).toContain(`--primary: ${preset[mode].accentColor};`);
+      expect(block).toContain(`--tv-bg: ${preset[mode].bgPreview};`);
+      expect(block).toContain(`--background: var(--tv-bg);`);
+      expect(block).toContain(`--tv-accent: ${preset[mode].accentColor};`);
+      expect(block).toContain(`--primary: var(--tv-accent);`);
       expect(block).toContain(`color-scheme: ${mode};`);
     }
   });
+});
+
+it('validates the seven advertised families without accepting unknown saved values', async () => {
+  const { THEMES, parseThemeFamily } = await import('../src/renderer/src/theme');
+  expect(THEMES.map(theme => theme.id)).toEqual(['theorvane', 'catppuccin', 'tokyo-night', 'nord', 'github', 'gruvbox', 'solarized']);
+  for (const theme of THEMES) expect(parseThemeFamily(theme.id)).toBe(theme.id);
+  expect(parseThemeFamily('unknown')).toBeNull();
+  expect(parseThemeFamily(null)).toBeNull();
 });

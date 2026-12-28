@@ -10,6 +10,9 @@ import '../styles/theme-palettes.css';
 import '../styles/design-roles.css';
 import '../styles/ui-tokens.css';
 import '../styles/ui-primitives.css';
+import '@theorvane/design-system/tokens.css';
+import '@theorvane/design-system/themes/all.css';
+import '../styles/theme-families.css';
 import { bootstrapRendererTheme, ThemeProvider } from './ThemeProvider';
 import { bootstrapLanguage } from './i18n';
 

@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src="resources/icon-128.png" alt="" width="56" valign="middle" /> OpenScene
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/brand/open-slate/openscene-lockup-dark.svg" />
+    <img src="resources/brand/open-slate/openscene-lockup-light.svg" alt="OpenScene" width="360" />
+  </picture>
 </h1>
 
 <p align="center">
@@ -83,14 +86,19 @@ Selection depends on transcript evidence and the configured model; it can return
 
 ### Make the workspace yours
 
-Switch between light, dark and system appearance, choose a theme preset, adjust panels and shortcuts, and connect your preferred editing model in Settings.
+Open **Settings → Appearance** to choose Theorvane, Catppuccin, Tokyo Night, Nord, GitHub, Gruvbox or Solarized. Each family supports light, dark and system appearance. The default Theorvane family pairs calm surfaces with Signal Magenta / Pink accents and the Open Slate mark.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/assets/screenshots/appearance-dark.jpg" alt="OpenScene Appearance settings in dark mode" width="100%" /></td>
-<td width="50%"><img src="docs/assets/screenshots/appearance-light.jpg" alt="OpenScene Appearance settings in light mode" width="100%" /></td>
-</tr>
-</table>
+<p align="center">
+  <a href="docs/assets/screenshots/themes/theorvane-light.png"><img src="docs/assets/screenshots/themes/theorvane-light.png" alt="Theorvane light applied to the native OpenScene Appearance settings, with all seven theme choices visible" width="100%" /></a>
+</p>
+
+<p align="center">
+  <a href="docs/assets/screenshots/themes/theorvane-dark.png"><img src="docs/assets/screenshots/themes/theorvane-dark.png" alt="Theorvane dark applied to the same OpenScene settings, with pink selection and action accents" width="100%" /></a>
+</p>
+
+*Actual desktop app captures with an isolated empty profile. [Browse the other six applied themes and full-size images →](docs/design/signal-magenta.md#applied-theme-gallery)*
+
+Adjust panels and shortcuts, and connect your preferred editing model in Settings.
 
 Also included:
 

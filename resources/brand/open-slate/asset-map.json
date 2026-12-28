@@ -1,0 +1,98 @@
+{
+  "resources/brand/open-slate/openscene-icon.svg": {
+    "source": "openscene-icon.svg",
+    "sha256": "3cd0c54cbe20edc02cb640a4e344cf6a115231189f627f6dc13b92acfbb739cb"
+  },
+  "resources/brand/open-slate/openscene-icon-light.svg": {
+    "source": "openscene-icon-light.svg",
+    "sha256": "1d2cdc99f817b1b2f7f2b4f870668c23d1177cd97f6fb04aa93537f66223d78e"
+  },
+  "resources/brand/open-slate/openscene-favicon.svg": {
+    "source": "openscene-favicon.svg",
+    "sha256": "1b4661e9579c3890149ce1a5c3a1337b06918a5ddfafbcb69a5200ab532ae1d7"
+  },
+  "resources/brand/open-slate/openscene-mark-light.svg": {
+    "source": "openscene-mark-light.svg",
+    "sha256": "0b50d36e8ce32dce5421a3d311fb4b6221871374c59337e3d4a8a9db780946d6"
+  },
+  "resources/brand/open-slate/openscene-mark-dark.svg": {
+    "source": "openscene-mark-dark.svg",
+    "sha256": "54e7944a164a8296aaf7eb1edf3f07a8d63079e6b3877ce096cccc3b9432f082"
+  },
+  "resources/brand/open-slate/openscene-mark-mono-dark.svg": {
+    "source": "openscene-mark-mono-dark.svg",
+    "sha256": "9d8177a7b6aad7946a18c02fabe087d54c102c3dd53fcb59781a6147811a4444"
+  },
+  "resources/brand/open-slate/openscene-mark-mono-light.svg": {
+    "source": "openscene-mark-mono-light.svg",
+    "sha256": "ac937edf509e9863a5fba688f9b39b7380dc69c2b2686c8556cf18d901d3300c"
+  },
+  "resources/brand/open-slate/openscene-lockup-light.svg": {
+    "source": "openscene-lockup-light.svg",
+    "sha256": "3c73b42a8013b52ca49f386bc4b0c078d00cc14fb7e8e17194fa2d154e82255e"
+  },
+  "resources/brand/open-slate/openscene-lockup-dark.svg": {
+    "source": "openscene-lockup-dark.svg",
+    "sha256": "5ce99de396779aa7e7a5915d9dfb289fd7df5f30d359e1eb2d5ceb1544828a7e"
+  },
+  "resources/brand/open-slate/openscene-lockup-stacked.svg": {
+    "source": "openscene-lockup-stacked.svg",
+    "sha256": "607038a19ffb4bc576025cb19fb9dd5c4252e9805777d487a2bddbca5cf2a2ec"
+  },
+  "resources/brand/open-slate/favicon-16.png": {
+    "source": "favicon-16.png",
+    "sha256": "960a7a20a8624cb74d7b8690f63cb1b2c452d79dfa84aae8aa10671a1ff4ace4"
+  },
+  "resources/brand/open-slate/favicon-32.png": {
+    "source": "favicon-32.png",
+    "sha256": "0d89e0cb0ac243db162d735faa1d52bab5a05e28bf71ce7a7ea3c58aee550b4a"
+  },
+  "resources/brand/open-slate/apple-touch-icon-180.png": {
+    "source": "apple-touch-icon-180.png",
+    "sha256": "9e97312972d68faa4fc192549707d4d96f40b3967425d1bd530df49827a2b851"
+  },
+  "resources/brand/open-slate/icon-192.png": {
+    "source": "icon-192.png",
+    "sha256": "19b89a42ecb45b90c07f31a68878892186fabaa5ee857ae304aa98a18b0a0b65"
+  },
+  "resources/brand/open-slate/icon-512.png": {
+    "source": "icon-512.png",
+    "sha256": "40387bf3417c737bdc2735bde9b319223ccf14cfce9e82d4bf957c0b43c0f662"
+  },
+  "build/icon.png": {
+    "source": "icon-512.png",
+    "sha256": "40387bf3417c737bdc2735bde9b319223ccf14cfce9e82d4bf957c0b43c0f662"
+  },
+  "resources/icon.png": {
+    "source": "icon-512.png",
+    "sha256": "40387bf3417c737bdc2735bde9b319223ccf14cfce9e82d4bf957c0b43c0f662"
+  },
+  "resources/icon-512.png": {
+    "source": "icon-512.png",
+    "sha256": "40387bf3417c737bdc2735bde9b319223ccf14cfce9e82d4bf957c0b43c0f662"
+  },
+  "resources/icon.svg": {
+    "source": "openscene-icon.svg",
+    "sha256": "3cd0c54cbe20edc02cb640a4e344cf6a115231189f627f6dc13b92acfbb739cb"
+  },
+  "resources/logo-mark.svg": {
+    "source": "openscene-mark-light.svg",
+    "sha256": "0b50d36e8ce32dce5421a3d311fb4b6221871374c59337e3d4a8a9db780946d6"
+  },
+  "public/brand/favicon-16.png": {
+    "source": "favicon-16.png",
+    "sha256": "960a7a20a8624cb74d7b8690f63cb1b2c452d79dfa84aae8aa10671a1ff4ace4"
+  },
+  "public/brand/favicon-32.png": {
+    "source": "favicon-32.png",
+    "sha256": "0d89e0cb0ac243db162d735faa1d52bab5a05e28bf71ce7a7ea3c58aee550b4a"
+  },
+  "public/brand/openscene-favicon.svg": {
+    "source": "openscene-favicon.svg",
+    "sha256": "1b4661e9579c3890149ce1a5c3a1337b06918a5ddfafbcb69a5200ab532ae1d7"
+  },
+  "public/brand/apple-touch-icon-180.png": {
+    "source": "apple-touch-icon-180.png",
+    "sha256": "9e97312972d68faa4fc192549707d4d96f40b3967425d1bd530df49827a2b851"
+  }
+}

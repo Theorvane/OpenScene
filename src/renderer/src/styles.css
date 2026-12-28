@@ -390,6 +390,7 @@ button {
 
 .preset-swatch,
 .settings-preset-card__swatch {
+  background: var(--preset-preview-bg);
   width: 100%;
   min-height: 42px;
   border-radius: var(--radius-sm);
@@ -2462,8 +2463,8 @@ button {
 
 .editor-tool-rail .editor-tool-tab--active,
 .editor-tool-rail .editor-tool-tab--active:is(:hover, :active) {
-  background: var(--os-ui-nav-selected);
-  color: var(--os-ui-fg);
+  background: var(--os-ui-tool-active-bg);
+  color: var(--os-ui-tool-active-fg);
   font-weight: 600;
 }
 

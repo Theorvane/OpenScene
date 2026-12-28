@@ -1,12 +1,6 @@
-<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OpenVideo">
-  <defs>
-    <linearGradient id="ovMark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#a690ff"/><stop offset="1" stop-color="#78f7bc"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="15" fill="#14121f"/>
-  <!-- Simplified for small sizes: the play mark alone, with the timeline
-       reduced to one rule so it survives at 24px. -->
-  <path d="M25 19.5 L25 40 L43 29.75 Z" fill="url(#ovMark)" stroke="url(#ovMark)" stroke-width="7" stroke-linejoin="round"/>
-  <rect x="17" y="47" width="30" height="4" rx="2" fill="url(#ovMark)" opacity="0.55"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none" role="img" aria-labelledby="openscene-slate-mark-light-title">
+  <title id="openscene-slate-mark-light-title">OpenScene</title>
+  <circle cx="30" cy="40.6" r="7.75" fill="#141416"/>
+  <path d="M53 36L98 27" stroke="#EA1C6F" stroke-width="14.8" stroke-linecap="round"/>
+  <path d="M30 64H98V98H30Z" stroke="#141416" stroke-width="14.8" stroke-linejoin="round"/>
 </svg>

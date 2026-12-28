@@ -1,3 +1,5 @@
+import { applyTheme } from '@theorvane/design-system/themes';
+import { THEME_FAMILY_STORAGE_KEY, parseThemeFamily, type ThemeId } from './theme';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 
 import {
@@ -17,6 +19,8 @@ import {
 const DARK_THEME_QUERY = '(prefers-color-scheme: dark)';
 
 type ThemeContextValue = {
+  readonly family: ThemeId | null;
+  readonly setFamily: (family: ThemeId) => void;
   readonly mode: ThemeMode;
   readonly preference: ThemePreference;
   readonly preset: ThemePresetId;
@@ -82,11 +86,29 @@ function persistThemePreset(preset: ThemePresetId): void {
   }
 }
 
-function applyDocumentTheme(mode: ThemeMode, preset: ThemePresetId): void {
+function getStoredFamily(): ThemeId | null {
+  if (typeof window === 'undefined') return 'theorvane';
+  try {
+    const saved = parseThemeFamily(window.localStorage.getItem(THEME_FAMILY_STORAGE_KEY));
+    if (saved) return saved;
+    const legacy = window.localStorage.getItem(THEME_PRESET_STORAGE_KEY);
+    return legacy && legacy !== 'obsidian-pro' && ['dark-zinc', 'daylight-glass', 'midnight-neon'].includes(legacy) ? null : 'theorvane';
+  } catch (error) {
+    if (isDomStorageError(error)) return 'theorvane';
+    throw error;
+  }
+}
+
+function applyDocumentTheme(mode: ThemeMode, preset: ThemePresetId, family: ThemeId | null): void {
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
-  root.dataset.theme = mode;
+  root.dataset.themeMode = mode;
+  if (family) applyTheme(root, family, mode);
+  else {
+    root.dataset.theme = mode;
+    root.classList.toggle('dark', mode === 'dark');
+  }
   root.dataset.preset = preset;
   root.style.colorScheme = mode;
   window.videoTool?.setWindowCaptionTheme?.(mode);
@@ -98,10 +120,15 @@ export function bootstrapRendererTheme(): void {
   const mode = resolveThemeMode(preference, systemMode);
   const storedPreset = getStoredThemePreset(mode);
   const effectivePreset = resolveThemePreset(storedPreset, mode);
-  applyDocumentTheme(mode, effectivePreset);
+  applyDocumentTheme(mode, effectivePreset, getStoredFamily());
 }
 
 export function ThemeProvider({ children }: ThemeProviderProps): ReactElement {
+  const [family, setFamilyState] = useState<ThemeId | null>(getStoredFamily);
+  const setFamily = useCallback((next: ThemeId): void => {
+    setFamilyState(next);
+    try { window.localStorage.setItem(THEME_FAMILY_STORAGE_KEY, next); } catch (error) { if (!isDomStorageError(error)) throw error; }
+  }, []);
   const [preference, setPreferenceState] = useState<ThemePreference>(() => getStoredThemePreference());
   const [systemMode, setSystemMode] = useState<ThemeMode>(() => getSystemThemeMode());
   const mode = resolveThemeMode(preference, systemMode);
@@ -110,8 +137,8 @@ export function ThemeProvider({ children }: ThemeProviderProps): ReactElement {
   const effectivePreset = resolveThemePreset(presetState, mode);
 
   useLayoutEffect(() => {
-    applyDocumentTheme(mode, effectivePreset);
-  }, [mode, effectivePreset]);
+    applyDocumentTheme(mode, effectivePreset, family);
+  }, [mode, effectivePreset, family]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
@@ -159,8 +186,8 @@ export function ThemeProvider({ children }: ThemeProviderProps): ReactElement {
   );
 
   const value = useMemo<ThemeContextValue>(
-    () => ({ mode, preference, preset: effectivePreset, toggleTheme, setPreset, setPreference }),
-    [mode, preference, effectivePreset, toggleTheme, setPreset, setPreference]
+    () => ({ family, setFamily, mode, preference, preset: effectivePreset, toggleTheme, setPreset, setPreference }),
+    [family, setFamily, mode, preference, effectivePreset, toggleTheme, setPreset, setPreference]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

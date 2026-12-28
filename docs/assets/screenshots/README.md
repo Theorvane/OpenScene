@@ -7,7 +7,7 @@ using an isolated temporary userData profile and a demo project named
 - `editor.jpg`: Edit view with four source clips and a styled caption.
 - `canvas.jpg`: Nodes view of the same edit.
 - `chat.jpg`: actual Chat view with the Program Monitor and media library; 1600×1000 JPEG, 134917 bytes. The displayed conversation is an illustrative offline fixture, not a live model response or an applied edit.
-- `appearance-dark.jpg` and `appearance-light.jpg`: actual Appearance settings.
+- `appearance-dark.jpg` and `appearance-light.jpg`: historical Appearance settings before the seven-family switcher; retained for existing links. Current README images are in [`themes/`](themes/README.md).
 
 The imported demo files are `ai_talk_en.mp4` and `ai_talk.mp4` from the pinned
 [FFmpeg skill demo footage](https://github.com/kajisho5/ffmpeg-skill/blob/3145261a1c19f399b9520fad7fdac741871e1426/demos/footage/README.md).

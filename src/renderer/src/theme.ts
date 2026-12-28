@@ -1,4 +1,12 @@
+import { THEMES, type ThemeId } from '@theorvane/design-system/themes';
+export { THEMES };
+export type { ThemeId };
+export const THEME_FAMILY_STORAGE_KEY = 'window-loom-theme-family';
+export function parseThemeFamily(value: string | null): ThemeId | null {
+  return THEMES.find(theme => theme.id === value)?.id ?? null;
+}
 import palettes from '../styles/theme-palettes.json';
+import family from '../styles/theorvane-tokens.json';
 
 export const THEME_STORAGE_KEY = 'window-loom-theme';
 export const THEME_PRESET_STORAGE_KEY = 'window-loom-theme-preset';
@@ -23,9 +31,10 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: readonly ThemePreset[] = (['dark-zinc', 'daylight-glass', 'midnight-neon', 'obsidian-pro'] as const).map(id => {
   const preset = palettes.presets[id];
-  return { id, label: preset.label, description: preset.description,
-    light: { accentColor: preset.light.primary, bgPreview: preset.light.background },
-    dark: { accentColor: preset.dark.primary, bgPreview: preset.dark.background } };
+  const preview = (mode: ThemeMode): ThemePresetVariant => id === 'obsidian-pro'
+    ? { accentColor: family.semantic[mode].accent.$value.hex.toLowerCase(), bgPreview: family.semantic[mode].bg.$value.hex.toLowerCase() }
+    : { accentColor: preset[mode].primary, bgPreview: preset[mode].background };
+  return { id, label: preset.label, description: preset.description, light: preview('light'), dark: preview('dark') };
 });
 
 export function parseThemePreference(storedTheme: string | null | undefined): ThemePreference {
