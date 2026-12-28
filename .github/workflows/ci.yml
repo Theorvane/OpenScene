@@ -5,6 +5,10 @@ on:
     branches: [dev, main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -22,7 +26,10 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - run: brew install ffmpeg
+      - run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          fi
       - name: Calibrate synthetic shorts media checks
         run: node scripts/shorts-media.mjs self-test "$RUNNER_TEMP/shorts-media-smoke" smoke
       - run: npm run typecheck
