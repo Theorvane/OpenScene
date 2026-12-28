@@ -9,6 +9,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Product and setup](../README.md): editing flow, installation and commands.
 - [Canvas workflows](canvas-workflows.md): quick starts, 12 blocks, original inputs and arrangement.
 - [Menus and layout](editor-menu-layout.md): desktop controls.
+- [Appearance and applied themes](design/signal-magenta.md): seven theme families, light/dark modes and native app screenshots.
 - [Precise clip manipulation](timeline-snapping.md): snapping, trims and manual checks.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.
 

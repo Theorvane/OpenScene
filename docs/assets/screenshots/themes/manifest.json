@@ -1,0 +1,110 @@
+{
+  "sourceRevision": "23d38ba0aa42ec9d6d10fb6073ef91ce0a7dbe2f",
+  "platform": "macOS",
+  "images": [
+    {
+      "file": "theorvane-light.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 88759,
+      "sha256": "31c8e7a2d42e78981c61a121ef3d353eeaf193b6b26ff9a9b7cd8678f2e9c12d",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "theorvane-dark.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 88998,
+      "sha256": "74b80cfa34b1cdafc4ad8f60efc5ce6641dc64c91e4cd69978d07cf8dc2feb67",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "catppuccin-dark.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 89919,
+      "sha256": "63993de9f6641b8e30cbd6d7d1bbbd9d94aeab0e6e2e1930f85bff709a8d6811",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "tokyo-night-dark.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 88904,
+      "sha256": "1f84750f51516b3bd661ec4cc4d04b215638797ce8617f7e40e599a4c92d0650",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "nord-dark.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 88614,
+      "sha256": "ac66c3826532523e53ea3ea9b8251522dcded6f2c54daa3a2c9c41528e6504fc",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "github-light.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 90179,
+      "sha256": "7455c805558f2d70f304b98116d2ea987cea05a2a8523b6fbc1cb6b76bb30bb8",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "gruvbox-light.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 90935,
+      "sha256": "c64de74e69d63e4f40280725f5ace579f1568c389e97171bb415248dcf4ac8c9",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    },
+    {
+      "file": "solarized-light.png",
+      "width": 1220,
+      "height": 820,
+      "bytes": 88083,
+      "sha256": "ef5731ce4b93b07658beb9972948eb757683b32ae2fcffb4c66beba06c2d7348",
+      "chunks": [
+        "IHDR",
+        "IDAT",
+        "IDAT",
+        "IEND"
+      ]
+    }
+  ]
+}
