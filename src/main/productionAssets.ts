@@ -7,7 +7,7 @@ import { SHOT_REFERENCES } from '../shared/productionAssets';
 import type { ApiResponse } from '../shared/models';
 import type { MediaAsset, ResultAssetOrigin } from '../shared/timelineTypes';
 import type { AssetLibraryStore } from './assetLibraryStore';
-import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
+import { GoogleFlowError, type GenerationGuard, type GoogleFlowCliService } from './googleFlowCli';
 import { fail, ok } from './ipcResponses';
 import type { ProjectStore } from './projectStore';
 
@@ -76,7 +76,7 @@ export function createProductionAssetService(
   referenceDirectory: string,
   getGeminiKey: () => Promise<string | undefined>,
   googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateImage'>,
-  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean | (() => boolean | Promise<boolean>)> = async () => false
+  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean | GenerationGuard> = async () => false
 ) {
   let generating = false;
   const shutdown = new AbortController();
@@ -131,11 +131,11 @@ export function createProductionAssetService(
         if (input.provider === 'google-flow') {
           if (!googleFlow) return fail('INVALID_INPUT', 'Google Flow image generation is unavailable.');
           const flowBefore = await googleFlow.getStatus({ checkCredits: false }).catch(() => null);
-          if (!flowBefore?.installed || !flowBefore.authenticated) {
+          if (!flowBefore?.installed || !flowBefore.authenticated || !flowBefore.userEmail?.trim()) {
             return fail('INVALID_INPUT', 'Sign in to Google Flow in Settings → Video generation APIs and try again.');
           }
           const flowKey = flowSessionKey(flowBefore);
-          const account = `${flowBefore.userEmail ?? 'unknown Google account'} (profile ${flowBefore.settings.profile})`;
+          const account = `${flowBefore.userEmail} (profile ${flowBefore.settings.profile})`;
           const destination = flowBefore.settings.projectId ?? 'Google Flow default project';
           const referenceAssetIds = input.referenceAssetIds ?? [];
           const referenceLabels = referenceAssetIds.map(refId => project.assets.find(asset => asset.id === refId)?.displayName ?? refId);
@@ -189,7 +189,11 @@ export function createProductionAssetService(
             aspectRatio: input.aspectRatio ?? '16:9',
             ...(referenceImagePaths.length ? { referenceImagePaths } : {}),
             outputDirectory: directory,
-            approvedSettings: { ...flowBefore.settings }
+            approval: {
+              settings: { ...flowBefore.settings },
+              userEmail: flowBefore.userEmail,
+              ...(approvalGuard?.workspaceIsCurrent ? { workspaceIsCurrent: approvalGuard.workspaceIsCurrent } : {})
+            }
           }, signal);
           const bytes = await readFile(generated.filePath);
           const format = detectImageFormat(bytes);
@@ -222,10 +226,13 @@ export function createProductionAssetService(
           return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
         }
         if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
+        if (approvalGuard && !await approvalGuard()) {
+          return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
+        }
         if (await getGeminiKey() !== key) {
           return fail('INVALID_INPUT', 'The Gemini connection changed before generation. Review the request again.');
         }
-        if (approvalGuard && !await approvalGuard()) {
+        if (shutdown.signal.aborted || approvalGuard?.workspaceIsCurrent?.() === false) {
           return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
         }
         const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(180_000)]);

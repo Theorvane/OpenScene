@@ -79,6 +79,26 @@ describe('video generation connections', () => {
     await expect(service.configure({ kind: 'disconnect', provider: 'byteplus' })).resolves.toEqual({ ok: true, value: [] });
   });
 
+  it('rejects a video account disconnect during the final workspace read', async () => {
+    const f = fixture();
+    const connection = await f.connect('byteplus');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    let release!: (active: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { release = resolve; });
+    const guard = vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(pending);
+    f.confirmGeneration.mockResolvedValueOnce(guard);
+    const rendering = f.service.render('project', {
+      provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+      format: 'landscape', durationSeconds: 5, approved: true
+    }, 'Disconnect', 'out.mp4', new AbortController().signal, vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledTimes(2));
+    await f.service.configure({ kind: 'disconnect', provider: 'byteplus' });
+    release(true);
+    await expect(rendering).rejects.toThrow(/connection changed/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('requires explicit approval in the main process and rejects local result URLs', () => {
     expect(cloudVideoShotSchema.safeParse({}).success).toBe(false);
     expect(cloudVideoShotSchema.safeParse({
@@ -308,6 +328,42 @@ describe('video generation connections', () => {
       await rm(root, { recursive: true, force: true });
     }
   }
+  );
+
+  it.each(['same-profile login', 'missing email', 'workspace teardown'])(
+    'blocks Flow video dispatch after %s during CLI discovery',
+    async change => {
+      const root = await mkdtemp(join(tmpdir(), 'openscene-flow-discovery-'));
+      try {
+        let email = 'first@example.com';
+        let active = true;
+        let release!: (path: string) => void;
+        const pending = new Promise<string>(resolve => { release = resolve; });
+        const discover = vi.fn(async () => '/bin/gflow')
+          .mockResolvedValueOnce('/bin/gflow').mockResolvedValueOnce('/bin/gflow').mockReturnValueOnce(pending);
+        const runner = vi.fn<GflowCommandRunner>(async ({ args }) => {
+          if (args[1] === 'login') email = 'second@example.com';
+          return { exitCode: 0, stdout: JSON.stringify({ status: 'authenticated', user_email: email }), stderr: '' };
+        });
+        const cli = new GoogleFlowCliService(join(root, 'settings.json'), runner, discover, async () => '/bin/uv');
+        const f = fixture();
+        const guard = Object.assign(async () => active, { workspaceIsCurrent: () => active });
+        const service = new VideoGenerationService(f.store, f.assets as never, f.download, 0, cli, async () => guard);
+        const rendering = service.render('project', {
+          provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+          format: 'landscape', durationSeconds: 8, approved: true
+        }, 'Discovery race', join(root, 'out.mp4'), new AbortController().signal, vi.fn(), vi.fn());
+        await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
+        if (change === 'same-profile login') await cli.login();
+        else if (change === 'missing email') email = '   ';
+        else active = false;
+        release('/bin/gflow');
+        await expect(rendering).rejects.toThrow(change === 'workspace teardown' ? /workspace/i : /account/i);
+        expect(runner.mock.calls.some(([call]) => call.args.includes('generate'))).toBe(false);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
   );
 
   it('stops before provider launch when the workspace guard turns false during status refresh', async () => {

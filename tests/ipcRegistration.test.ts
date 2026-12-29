@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => {
     dialogResponse: 0,
     flowLoginResult: null as unknown,
     flowLoginCalls: [] as unknown[],
+    generateImage: vi.fn(),
     flowStatusHook: null as (() => void) | null
   };
   const ipcHandlers = new Map<string, AnyFunction>();
@@ -161,11 +162,11 @@ vi.mock('../src/main/googleFlowCli', async importOriginal => {
     }
     async getStatus() {
       mocks.state.flowStatusHook?.();
-      return { installed: true, uvAvailable: true, authenticated: true, settings: { profile: 'default', browserVisibility: 'auto' } };
+      return { installed: true, uvAvailable: true, authenticated: true, userEmail: 'flow@example.com', settings: { profile: 'default', browserVisibility: 'auto' } };
     }
     async install() { return this.getStatus(); }
     async updateSettings() {}
-    async generateImage() { throw new Error('Unexpected Flow image provider call in registration test.'); }
+    generateImage = mocks.state.generateImage;
     async generateVideo() { throw new Error('Unexpected Flow video provider call in registration test.'); }
   }
   return { ...actual, GoogleFlowCliService: FakeGoogleFlowCliService };
@@ -324,7 +325,11 @@ describe('production startup IPC registration', () => {
     }
   });
 
-  it('rejects approval when the workspace tears down during the awaited project reopen', async () => {
+  it.each([
+    ['initial reopen', 'close'],
+    ['final guard', 'close'],
+    ['final guard', 'replace frame']
+  ])('rejects approval during the %s on workspace %s', async (stage, teardown) => {
     const activeWindow = mocks.windows[0]!;
     const trusted = { sender: activeWindow.webContents, senderFrame: activeWindow.webContents.mainFrame };
     const originalOpenDialog = mocks.electron.dialog.showOpenDialog;
@@ -334,10 +339,14 @@ describe('production startup IPC registration', () => {
     const reopenGate = new Promise<void>(resolve => { releaseReopen = resolve; });
     let markReopenStarted!: () => void;
     const reopenStarted = new Promise<void>(resolve => { markReopenStarted = resolve; });
-    let openCalls = 0;
+    let deferNextOpen = false;
+    let statusCalls = 0;
+    mocks.state.flowStatusHook = () => {
+      if (++statusCalls === 2 && stage === 'final guard') deferNextOpen = true;
+    };
     const openSpy = vi.spyOn(ProjectStore.prototype, 'open').mockImplementation(async function (this: ProjectStore, projectId: string) {
-      openCalls += 1;
-      if (openCalls === 3) {
+      if (deferNextOpen) {
+        deferNextOpen = false;
         markReopenStarted();
         await reopenGate;
       }
@@ -348,16 +357,22 @@ describe('production startup IPC registration', () => {
       const created: unknown = await mocks.ipcHandlers.get(IPC_CHANNELS.projectsCreate)!(trusted, { name: 'Deferred reopen' });
       expect(created).toMatchObject({ ok: true, value: { cancelled: false } });
       const projectId = (created as { value: { project: { id: string } } }).value.project.id;
-      openCalls = 0;
-      mocks.electron.dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      mocks.electron.dialog.showMessageBox = async () => {
+        deferNextOpen = stage === 'initial reopen';
+        return { response: 1, checkboxChecked: false };
+      };
       const approving = mocks.ipcHandlers.get(PRODUCTION_ASSET_CHANNELS.generateImage)!(trusted, {
         projectId, prompt: 'Teardown during reopen', provider: 'google-flow', model: 'nano2'
       });
       await reopenStarted;
-      activeWindow.destroyed = true;
+      if (teardown === 'close') activeWindow.destroyed = true;
+      else activeWindow.webContents.mainFrame = {};
       releaseReopen();
       expect(await approving).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+      expect(mocks.state.generateImage).not.toHaveBeenCalled();
     } finally {
+      mocks.state.flowStatusHook = null;
+      activeWindow.webContents.mainFrame = trusted.senderFrame;
       activeWindow.destroyed = false;
       openSpy.mockRestore();
       mocks.electron.dialog.showOpenDialog = originalOpenDialog;

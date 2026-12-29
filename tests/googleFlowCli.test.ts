@@ -212,12 +212,39 @@ describe('Google Flow CLI adapter', () => {
       });
       await service.updateSettings({ maxCredits: 9 });
       await expect(service.generateVideo({
-        prompt: 'Approved settings drift', model: 'veo-lite', aspectRatio: '16:9', outputDirectory: root, approvedSettings: approved
+        prompt: 'Approved settings drift', model: 'veo-lite', aspectRatio: '16:9', outputDirectory: root, approval: { settings: approved, userEmail: 'first@example.com' }
       })).rejects.toThrow(/settings changed after approval/i);
       await expect(service.generateImage({
-        prompt: 'Approved settings drift', model: 'nano2', aspectRatio: '1:1', outputDirectory: root, approvedSettings: approved
+        prompt: 'Approved settings drift', model: 'nano2', aspectRatio: '1:1', outputDirectory: root, approval: { settings: approved, userEmail: 'first@example.com' }
       })).rejects.toThrow(/settings changed after approval/i);
       expect(runner).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('holds the image profile lock during account verification and rechecks teardown before spawn', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'openscene-flow-lock-'));
+    try {
+      let active = true;
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      const runner = vi.fn<GflowCommandRunner>(async () => {
+        await pending;
+        return { exitCode: 0, stdout: JSON.stringify({ status: 'authenticated', email: 'first@example.com' }), stderr: '' };
+      });
+      const cli = new GoogleFlowCliService(join(root, 'settings.json'), runner, async () => '/bin/gflow');
+      const generating = cli.generateImage({
+        prompt: 'Profile lock', model: 'nano2', aspectRatio: '1:1', outputDirectory: root,
+        approval: { settings: DEFAULT_GOOGLE_FLOW_SETTINGS, userEmail: 'first@example.com', workspaceIsCurrent: () => active }
+      });
+      await vi.waitFor(() => expect(runner).toHaveBeenCalledOnce());
+      expect(runner.mock.calls[0]![0].args.slice(0, 2)).toEqual(['auth', 'status']);
+      await expect(cli.login()).rejects.toThrow(/already running/i);
+      active = false;
+      release();
+      await expect(generating).rejects.toThrow(/workspace/i);
+      expect(runner).toHaveBeenCalledOnce();
     } finally {
       await rm(root, { recursive: true, force: true });
     }

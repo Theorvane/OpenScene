@@ -163,6 +163,42 @@ describe('production reference images with Google Flow (0 credits)', () => {
     }
   });
 
+  it('rejects a Gemini disconnect during the final workspace read', async () => {
+    const f = await fixture();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      let release!: (active: boolean) => void;
+      const pending = new Promise<boolean>(resolve => { release = resolve; });
+      const guard = vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(pending);
+      f.confirmGeneration.mockResolvedValueOnce(guard);
+      f.getGeminiKey.mockResolvedValue('first-key');
+      const generating = f.service.generateImage({ projectId: f.project.id, prompt: 'Disconnect', provider: 'gemini' });
+      await vi.waitFor(() => expect(guard).toHaveBeenCalledTimes(2));
+      f.getGeminiKey.mockResolvedValue(undefined);
+      release(true);
+      expect(await generating).toMatchObject({ ok: false, error: { message: expect.stringMatching(/connection changed/i) } });
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(f.root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects Flow images without an identifiable account before confirmation', async () => {
+    const f = await fixture();
+    try {
+      const { userEmail, ...anonymous } = f.flowStatus;
+      f.getStatus.mockResolvedValue(anonymous);
+      expect(await f.service.generateImage({ projectId: f.project.id, prompt: 'Anonymous', provider: 'google-flow' }))
+        .toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      expect(f.confirmGeneration).not.toHaveBeenCalled();
+      expect(f.generateImage).not.toHaveBeenCalled();
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  });
+
   it('rejects a changed Gemini account before the provider request', async () => {
     const f = await fixture();
     const keys = ['first-key', 'rotated-key'];

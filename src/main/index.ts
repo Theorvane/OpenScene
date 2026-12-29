@@ -16,7 +16,7 @@ import { GOOGLE_FLOW_CHANNELS } from '../shared/googleFlow';
 import { GENERATION_PER_CALL_APPROVAL_TOOL_NAMES } from '../shared/productScope';
 import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from './videoGenerationService';
 import { createHyperframesTool } from './hyperframesTool';
-import { GoogleFlowCliService } from './googleFlowCli';
+import { GoogleFlowCliService, type GenerationGuard } from './googleFlowCli';
 import { GoogleFlowVideo } from './googleFlowVideo';
 import { createSubtitleExportTool } from './subtitleExportTool';
 import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
@@ -132,7 +132,7 @@ type DirectGenerationRequest = {
 };
 
 /** Main-owned per-invocation consent for direct UI provider calls. */
-async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean | (() => Promise<boolean>)> {
+async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean | GenerationGuard> {
   const workspaceWindow = reaAnalysisWindow;
   if (!workspaceWindow || workspaceWindow.isDestroyed()) return false;
   const workspaceContents = workspaceWindow.webContents;
@@ -149,7 +149,8 @@ async function confirmDirectGeneration(request: DirectGenerationRequest): Promis
   };
   const assertWorkspaceActive = async (): Promise<boolean> => {
     if (!workspaceIsCurrent()) return false;
-    return await projectStore.open(request.projectId).catch(() => null) !== null;
+    const current = await projectStore.open(request.projectId).catch(() => null);
+    return current !== null && workspaceIsCurrent();
   };
   if (!workspaceIsCurrent()) return false;
   const project = await projectStore.open(request.projectId).catch(() => null);
@@ -174,7 +175,7 @@ async function confirmDirectGeneration(request: DirectGenerationRequest): Promis
   if (!workspaceIsCurrent() || result.response !== 1) return false;
   const reopened = await projectStore.open(request.projectId).catch(() => null);
   if (!reopened || !workspaceIsCurrent()) return false;
-  return assertWorkspaceActive;
+  return Object.assign(assertWorkspaceActive, { workspaceIsCurrent });
 }
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);
