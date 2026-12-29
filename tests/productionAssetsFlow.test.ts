@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { type GoogleFlowStatus } from '../src/shared/googleFlow';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { createProductionAssetService, type ProductionImageApprovalRequest } from '../src/main/productionAssets';
 import { ProjectStore } from '../src/main/projectStore';
@@ -18,13 +19,32 @@ async function fixture(confirmGeneration = vi.fn(async (_request: ProductionImag
   const assets = new AssetLibraryStore(join(root, 'projects'), projects);
   const project = await projects.create({ name: 'Lookbook' });
   const getGeminiKey = vi.fn(async () => undefined as string | undefined);
+  const flowStatus: GoogleFlowStatus = {
+    installed: true,
+    uvAvailable: true,
+    authenticated: true,
+    userEmail: 'flow@example.com',
+    settings: { profile: 'default', browserVisibility: 'auto', projectId: 'flow-project', maxCredits: 5 }
+  };
+  const getStatus = vi.fn(async (): Promise<GoogleFlowStatus> => structuredClone(flowStatus));
   const generateImage = vi.fn(async ({ outputDirectory }: { outputDirectory: string }) => {
     const filePath = join(outputDirectory, 'out.png');
     await writeFile(filePath, VALID_PNG);
     return { filePath, mediaId: 'nano-01' };
   });
-  const service = createProductionAssetService(projects, assets, root, getGeminiKey, { generateImage }, confirmGeneration);
-  return { root, projects, assets, project, getGeminiKey, generateImage, confirmGeneration, service };
+  const service = createProductionAssetService(projects, assets, root, getGeminiKey, { getStatus, generateImage }, confirmGeneration);
+  return { root, projects, assets, project, getGeminiKey, flowStatus, getStatus, generateImage, confirmGeneration, service };
+}
+
+function changeFlowSettings(status: GoogleFlowStatus, change: 'projectId' | 'profile' | 'email' | 'clearedCap'): void {
+  const mutable = status as unknown as {
+    userEmail?: string;
+    settings: { profile: string; projectId?: string; maxCredits?: number };
+  };
+  if (change === 'projectId') mutable.settings.projectId = 'other-project';
+  else if (change === 'profile') mutable.settings.profile = 'other-profile';
+  else if (change === 'email') mutable.userEmail = 'second@example.com';
+  else delete mutable.settings.maxCredits;
 }
 
 describe('production reference images with Google Flow (0 credits)', () => {
@@ -44,8 +64,8 @@ describe('production reference images with Google Flow (0 credits)', () => {
         provider: 'Google Flow',
         model: 'nano2',
         input: 'Soft morning studio light over ceramic mug',
-        transmission: expect.stringMatching(/Google Flow/i),
-        cost: expect.stringMatching(/0 Flow credits/i)
+        transmission: expect.stringMatching(/flow@example\.com \(profile default\).*destination project: flow-project/i),
+        cost: expect.stringMatching(/0 Flow credits.*credit cap: none/i)
       });
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -114,8 +134,13 @@ describe('production reference images with Google Flow (0 credits)', () => {
     const project = await projects.create({ name: 'Lookbook' });
     const generateImage = vi.fn();
     const confirmGeneration = vi.fn(async () => true);
+    const flow: GoogleFlowStatus = {
+      installed: true, uvAvailable: true, authenticated: true, userEmail: 'flow@example.com',
+      settings: { profile: 'default', browserVisibility: 'auto', projectId: 'flow-project' }
+    };
+    const getStatus = vi.fn(async () => flow);
     try {
-      const unconfirmed = createProductionAssetService(projects, assets, root, async () => undefined, { generateImage });
+      const unconfirmed = createProductionAssetService(projects, assets, root, async () => undefined, { getStatus, generateImage });
       expect(await unconfirmed.generateImage({
         projectId: project.id, prompt: 'No callback', provider: 'google-flow', model: 'nano2'
       })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
@@ -125,7 +150,7 @@ describe('production reference images with Google Flow (0 credits)', () => {
         await projects.delete(second.id);
         return true;
       });
-      const service = createProductionAssetService(projects, assets, root, async () => undefined, { generateImage }, confirmGeneration);
+      const service = createProductionAssetService(projects, assets, root, async () => undefined, { getStatus, generateImage }, confirmGeneration);
       const result = await service.generateImage({
         projectId: second.id, prompt: 'Project disappears', provider: 'google-flow', model: 'nano2'
       });
@@ -154,4 +179,51 @@ describe('production reference images with Google Flow (0 credits)', () => {
       await rm(f.root, { recursive: true, force: true });
     }
   });
+
+  it.each(['projectId', 'profile', 'email', 'clearedCap'] as const)(
+    'rejects Flow settings changes during image confirmation: %s',
+    async change => {
+      const f = await fixture();
+      try {
+        f.confirmGeneration.mockImplementationOnce(async () => {
+          changeFlowSettings(f.flowStatus, change);
+          return true;
+        });
+        const result = await f.service.generateImage({
+          projectId: f.project.id, prompt: 'Settings changed in dialog', provider: 'google-flow', model: 'nano2'
+        });
+        expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', message: expect.stringMatching(/changed before generation/i) } });
+        expect(f.generateImage).not.toHaveBeenCalled();
+      } finally {
+        await rm(f.root, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.each(['projectId', 'profile', 'email', 'clearedCap'] as const)(
+    'rejects Flow settings changes during image reference preparation: %s',
+    async change => {
+      const f = await fixture();
+      try {
+        const referencePath = join(f.root, 'reference.png');
+        await writeFile(referencePath, VALID_PNG);
+        const reference = await f.assets.import({
+          projectId: f.project.id, sourcePath: referencePath, displayName: 'Reference.png', kind: 'image', mimeType: 'image/png'
+        });
+        const originalOpen = f.assets.openPlaybackSource.bind(f.assets);
+        vi.spyOn(f.assets, 'openPlaybackSource').mockImplementation(async (...args) => {
+          changeFlowSettings(f.flowStatus, change);
+          return originalOpen(...args);
+        });
+        const result = await f.service.generateImage({
+          projectId: f.project.id, prompt: 'Settings changed during preparation', provider: 'google-flow', model: 'nano2',
+          referenceAssetIds: [reference.id]
+        });
+        expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', message: expect.stringMatching(/changed before generation/i) } });
+        expect(f.generateImage).not.toHaveBeenCalled();
+      } finally {
+        await rm(f.root, { recursive: true, force: true });
+      }
+    }
+  );
 });

@@ -2,7 +2,7 @@
 import { GoogleFlowError } from '../src/main/googleFlowCli';
 import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot, type CloudVideoApprovalRequest } from '../src/main/videoGenerationService';
 import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
-import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS, type GoogleFlowStatus } from '../src/shared/googleFlow';
 import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
 
 function fixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => true)) {
@@ -24,6 +24,34 @@ function fixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRe
     return result.value.find(item => item.provider === provider)!;
   };
   return { store, service, connect, download, assets, file, confirmGeneration };
+}
+
+type FlowChange = 'projectId' | 'profile' | 'email' | 'clearedCap';
+function changeFlowSettings(status: GoogleFlowStatus, change: FlowChange): void {
+  const mutable = status as unknown as {
+    userEmail?: string;
+    settings: { profile: string; projectId?: string; maxCredits?: number };
+  };
+  if (change === 'projectId') mutable.settings.projectId = 'flow-project-b';
+  else if (change === 'profile') mutable.settings.profile = 'other-profile';
+  else if (change === 'email') mutable.userEmail = 'second@example.com';
+  else delete mutable.settings.maxCredits;
+}
+function flowFixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => true)) {
+  const base = fixture(confirmGeneration);
+  const status: GoogleFlowStatus = {
+    installed: true,
+    uvAvailable: true,
+    authenticated: true,
+    userEmail: 'first@example.com',
+    settings: { profile: 'default', browserVisibility: 'auto', projectId: 'flow-project-a', maxCredits: 5 }
+  };
+  const googleFlow = {
+    getStatus: vi.fn(async (): Promise<GoogleFlowStatus> => structuredClone(status)),
+    generateVideo: vi.fn(async () => ({ filePath: '/tmp/out.mp4', mediaId: 'flow-media-77' }))
+  };
+  const service = new VideoGenerationService(base.store, base.assets as never, base.download, 0, googleFlow, confirmGeneration);
+  return { ...base, service, googleFlow, confirmGeneration, status };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -134,6 +162,11 @@ describe('video generation connections', () => {
 
     await service.render('project', input, 'A scene', 'out.mp4', signal, progress, onTaskId);
     expect(confirmGeneration).toHaveBeenCalledOnce();
+    expect(confirmGeneration).toHaveBeenCalledWith(expect.objectContaining({
+      transmission: expect.stringMatching(new RegExp(
+        `Duration 5s; format portrait \\(9:16\\); resolution 720p${image ? '; inputs: first-frame asset first-frame' : ''}`, 'u'
+      ))
+    }));
     const [url, request] = fetch.mock.calls[0]!;
     expect(url).toBe(endpoint);
     expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture-key' } });
@@ -177,6 +210,106 @@ describe('video generation connections', () => {
       .rejects.toThrow(/connection changed/i);
     expect(confirmGeneration).toHaveBeenCalledOnce();
     expect(googleFlow.generateVideo).not.toHaveBeenCalled();
+  });
+
+  it.each(['projectId', 'profile', 'email', 'clearedCap'] as const)(
+    'rejects Flow settings changes during video confirmation: %s',
+    async change => {
+      const f = flowFixture();
+      f.confirmGeneration.mockImplementationOnce(async () => {
+        changeFlowSettings(f.status, change);
+        return true;
+      });
+      await expect(f.service.render('project', {
+        provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+        format: 'landscape', durationSeconds: 8, approved: true
+      }, 'Settings changed in dialog', '/tmp/out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+        .rejects.toThrow(/connection changed before generation/i);
+      expect(f.confirmGeneration).toHaveBeenCalledOnce();
+      expect(f.googleFlow.generateVideo).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['projectId', 'profile', 'email', 'clearedCap'] as const)(
+    'rejects Flow settings changes during video frame preparation: %s',
+    async change => {
+      const f = flowFixture();
+      const originalOpen = f.assets.openPlaybackSource.getMockImplementation()!;
+      f.assets.openPlaybackSource.mockImplementation(async () => {
+        changeFlowSettings(f.status, change);
+        return originalOpen();
+      });
+      await expect(f.service.render('project', {
+        provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+        format: 'landscape', durationSeconds: 8, referenceAssetId: 'first-frame', approved: true
+      }, 'Settings changed during preparation', '/tmp/out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+        .rejects.toThrow(/connection changed before generation/i);
+      expect(f.googleFlow.generateVideo).not.toHaveBeenCalled();
+    }
+  );
+
+  it('stops before provider launch when cancelled during the Flow status refresh', async () => {
+    const controller = new AbortController();
+    const f = flowFixture();
+    f.googleFlow.getStatus
+      .mockResolvedValueOnce(structuredClone(f.status))
+      .mockImplementationOnce(async () => {
+        controller.abort();
+        return structuredClone(f.status);
+      });
+    await expect(f.service.render('project', {
+      provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+      format: 'landscape', durationSeconds: 8, approved: true
+    }, 'Cancelled during status refresh', '/tmp/out.mp4', controller.signal, vi.fn(), vi.fn()))
+      .rejects.toThrow();
+    expect(f.confirmGeneration).toHaveBeenCalledOnce();
+    expect(f.googleFlow.generateVideo).not.toHaveBeenCalled();
+  });
+
+  it('includes duration, format, resolution, and frame identities in Flow consent matching the submitted request', async () => {
+    const f = flowFixture();
+    await f.service.render('project', {
+      provider: 'google-flow', connectionId: 'google-flow', model: 'omni-1.2',
+      format: 'landscape', durationSeconds: 6, resolution: '360p',
+      referenceAssetId: 'first-asset', endReferenceAssetId: 'end-asset', approved: true
+    }, 'Detailed Flow shot', '/tmp/out.mp4', new AbortController().signal, vi.fn(), vi.fn());
+    expect(f.confirmGeneration).toHaveBeenCalledOnce();
+    expect(f.confirmGeneration).toHaveBeenCalledWith(expect.objectContaining({
+      transmission: expect.stringMatching(
+        /first@example\.com \(profile default\).*destination project: flow-project-a.*Duration 6s; format landscape \(16:9\); resolution 360p; inputs: first-frame asset first-asset, end-frame asset end-asset/u
+      ),
+      cost: expect.stringMatching(/Effective credit cap: 5 Flow credits \(from Flow settings\)/u)
+    }));
+    expect(f.googleFlow.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'omni-1.2',
+      aspectRatio: '16:9',
+      durationSeconds: 6,
+      resolution: '360p',
+      initialFramePath: expect.stringMatching(/first\.png$/u),
+      endFramePath: expect.stringMatching(/end\.png$/u)
+    }), expect.any(AbortSignal));
+  });
+
+  it('shows distinct consent details for 4-second and 30-second Seedance requests', async () => {
+    const confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => false);
+    const { service, connect } = fixture(confirmGeneration);
+    const connection = await connect('byteplus');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    for (const durationSeconds of [4, 30]) {
+      await expect(service.render('project', {
+        provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+        format: 'portrait', durationSeconds, approved: true
+      }, 'Seedance shot', 'out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+        .rejects.toThrow(/cancelled or not approved/i);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(confirmGeneration).toHaveBeenCalledTimes(2);
+    const first = confirmGeneration.mock.calls[0]![0].transmission;
+    const second = confirmGeneration.mock.calls[1]![0].transmission;
+    expect(first).toContain('Duration 4s; format portrait (9:16); resolution 720p');
+    expect(second).toContain('Duration 30s; format portrait (9:16); resolution 720p');
+    expect(first).not.toBe(second);
   });
 
   it('exposes authenticated Google Flow connections and routes google-flow renders through gflow-cli', async () => {
@@ -225,8 +358,8 @@ describe('video generation connections', () => {
       provider: 'Google Flow (Flow credits)',
       model: expect.stringContaining('Veo 3.1 Lite'),
       input: 'Slow dolly zoom',
-      transmission: expect.stringMatching(/first-frame image and end-frame image/i),
-      cost: expect.stringMatching(/0 Flow credits on Ultra/i)
+      transmission: expect.stringMatching(/ultra@example\.com \(profile default\).*Duration 8s; format portrait \(9:16\); resolution provider default; inputs: first-frame asset start-img, end-frame asset end-img/i),
+      cost: expect.stringMatching(/0 Flow credits on Ultra.*Effective credit cap: 5 Flow credits \(requested\)/i)
     }));
     expect(googleFlow.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
       prompt: 'Slow dolly zoom',

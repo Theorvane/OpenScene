@@ -1,9 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { AIMessage } from '@langchain/core/messages';
+import { tool } from '@langchain/core/tools';
+import { z } from 'zod';
 import { createSpeechGenerationTools } from '../src/main/speechGenerationTools';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { buildAgentChatGraph } from '../src/main/agentChatGraph';
 import { areSavedProjectVersionsRelated } from '../src/main/projectEditFamily';
+import { GENERATE_PROJECT_SPEECH_TOOL_NAME } from '../src/shared/productScope';
 const args = { projectId: 'child', provider: 'openai_tts', connectionId: 'connection', voiceId: 'marin', script: 'Hello', delivery: 'neutral', speed: 1 } as const;
 const context = { projectId: 'root', name: 'Talk', assetCount: 1, trackCount: 2 };
 function fixture() {
@@ -24,14 +27,43 @@ it('requires fresh same-family metadata before synthesis and returns opaque save
 });
 it('does not reuse an always approval for another paid voice request', async () => {
   const { tools, projects, service } = fixture(); let step = 0;
-  const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: new Set(), perCallApprovalToolNames: new Set(['generateProjectSpeech']),
+  const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: new Set(), perCallApprovalToolNames: new Set([GENERATE_PROJECT_SPEECH_TOOL_NAME]),
     canEditRelatedProject: (active, target) => areSavedProjectVersionsRelated(projects as never, active, target),
-    createModel: () => ({ invoke: async () => step < 2 ? new AIMessage({ content: '', tool_calls: [{ id: `speech-${step++}`, name: 'generateProjectSpeech', args }] }) : new AIMessage('Finished') }) }));
+    createModel: () => ({ invoke: async () => step < 2 ? new AIMessage({ content: '', tool_calls: [{ id: `speech-${step++}`, name: GENERATE_PROJECT_SPEECH_TOOL_NAME, args }] }) : new AIMessage('Finished') }) }));
   const first = await session.sendMessage({ conversationId: 'voice', text: 'Generate narration', modelId: 'qwen2.5-coder', activeProject: context });
   expect(first.pendingApproval?.toolCallId).toBe('speech-0'); expect(service.start).not.toHaveBeenCalled();
   const second = await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-0', decision: 'always' });
   expect(service.start).toHaveBeenCalledOnce(); expect(second.pendingApproval?.toolCallId).toBe('speech-1');
   await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
+});
+it('does not let an ordinary edit approval authorize speech generation', async () => {
+  const { tools, projects, service } = fixture();
+  const edit = vi.fn(async () => JSON.stringify({ success: true }));
+  const editTool = tool(edit, { name: 'trimTimelineClip', description: 'Trim a clip', schema: z.object({ projectId: z.string().min(1) }) });
+  let step = 0;
+  const session = new AgentChatSessionManager(buildAgentChatGraph({
+    tools: [...tools, editTool],
+    mutatingToolNames: new Set(['trimTimelineClip']),
+    perCallApprovalToolNames: new Set([GENERATE_PROJECT_SPEECH_TOOL_NAME]),
+    spendToolNames: new Set([GENERATE_PROJECT_SPEECH_TOOL_NAME]),
+    canEditRelatedProject: (active, target) => areSavedProjectVersionsRelated(projects as never, active, target),
+    createModel: () => ({
+      invoke: async () => {
+        step += 1;
+        if (step === 1) return new AIMessage({ content: '', tool_calls: [{ id: 'reused-call', name: 'trimTimelineClip', args: { projectId: 'root' } }] });
+        if (step === 2) return new AIMessage({ content: '', tool_calls: [{ id: 'reused-call', name: GENERATE_PROJECT_SPEECH_TOOL_NAME, args }] });
+        return new AIMessage('Finished');
+      }
+    })
+  }));
+  const first = await session.sendMessage({ conversationId: 'voice-edit', text: 'Trim then narrate', modelId: 'qwen2.5-coder', activeProject: context });
+  expect(first.pendingApproval).toMatchObject({ toolName: 'trimTimelineClip', toolCallId: 'reused-call' });
+  const second = await session.respondToApproval({ conversationId: 'voice-edit', toolCallId: 'reused-call', decision: 'always' });
+  expect(edit).toHaveBeenCalledOnce();
+  expect(second.pendingApproval).toMatchObject({ toolName: GENERATE_PROJECT_SPEECH_TOOL_NAME, toolCallId: 'reused-call' });
+  expect(service.start).not.toHaveBeenCalled();
+  await session.respondToApproval({ conversationId: 'voice-edit', toolCallId: 'reused-call', decision: 'deny' });
+  expect(service.start).not.toHaveBeenCalled();
 });
 it('saves already-generated speech without starting another generation', async () => {
   const { tools, service } = fixture();

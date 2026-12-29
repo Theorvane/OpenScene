@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ProjectStore } from '../src/main/projectStore';
 import { GOOGLE_FLOW_CHANNELS } from '../src/shared/googleFlow';
 import { IPC_CHANNELS } from '../src/shared/ipc';
 import { JEV_CREDENTIAL_CHANNELS } from '../src/shared/jevCredentials';
@@ -289,6 +290,47 @@ describe('production startup IPC registration', () => {
     } finally {
       activeWindow.destroyed = false;
       mocks.electron.dialog.showOpenDialog = originalOpen;
+      mocks.electron.dialog.showMessageBox = originalMessage;
+    }
+  });
+
+  it('rejects approval when the workspace tears down during the awaited project reopen', async () => {
+    const activeWindow = mocks.windows[0]!;
+    const trusted = { sender: activeWindow.webContents, senderFrame: activeWindow.webContents.mainFrame };
+    const originalOpenDialog = mocks.electron.dialog.showOpenDialog;
+    const originalMessage = mocks.electron.dialog.showMessageBox;
+    const realOpen = ProjectStore.prototype.open;
+    let releaseReopen!: () => void;
+    const reopenGate = new Promise<void>(resolve => { releaseReopen = resolve; });
+    let markReopenStarted!: () => void;
+    const reopenStarted = new Promise<void>(resolve => { markReopenStarted = resolve; });
+    let openCalls = 0;
+    const openSpy = vi.spyOn(ProjectStore.prototype, 'open').mockImplementation(async function (this: ProjectStore, projectId: string) {
+      openCalls += 1;
+      if (openCalls === 3) {
+        markReopenStarted();
+        await reopenGate;
+      }
+      return realOpen.call(this, projectId);
+    });
+    try {
+      mocks.electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [userDataDir] });
+      const created: unknown = await mocks.ipcHandlers.get(IPC_CHANNELS.projectsCreate)!(trusted, { name: 'Deferred reopen' });
+      expect(created).toMatchObject({ ok: true, value: { cancelled: false } });
+      const projectId = (created as { value: { project: { id: string } } }).value.project.id;
+      openCalls = 0;
+      mocks.electron.dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      const approving = mocks.ipcHandlers.get(PRODUCTION_ASSET_CHANNELS.generateImage)!(trusted, {
+        projectId, prompt: 'Teardown during reopen', provider: 'google-flow', model: 'nano2'
+      });
+      await reopenStarted;
+      activeWindow.destroyed = true;
+      releaseReopen();
+      expect(await approving).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    } finally {
+      activeWindow.destroyed = false;
+      openSpy.mockRestore();
+      mocks.electron.dialog.showOpenDialog = originalOpenDialog;
       mocks.electron.dialog.showMessageBox = originalMessage;
     }
   });

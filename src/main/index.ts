@@ -133,11 +133,24 @@ type DirectGenerationRequest = {
 
 /** Main-owned per-invocation consent for direct UI provider calls. */
 async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean> {
-  const window = reaAnalysisWindow;
-  if (!window || window.isDestroyed()) return false;
+  const workspaceWindow = reaAnalysisWindow;
+  if (!workspaceWindow || workspaceWindow.isDestroyed()) return false;
+  const workspaceContents = workspaceWindow.webContents;
+  const workspaceFrame = workspaceContents.mainFrame;
+  const workspaceFrameUrl = typeof workspaceFrame?.url === 'string' ? workspaceFrame.url : undefined;
+  const workspaceIsCurrent = (): boolean => {
+    if (reaAnalysisWindow !== workspaceWindow) return false;
+    if (workspaceWindow.isDestroyed() || workspaceContents.isDestroyed()) return false;
+    if (workspaceWindow.webContents !== workspaceContents || workspaceContents.mainFrame !== workspaceFrame) return false;
+    const frame = workspaceFrame as { isDestroyed?: () => boolean; url?: string };
+    if (typeof frame.isDestroyed === 'function' && frame.isDestroyed()) return false;
+    if (workspaceFrameUrl !== undefined && frame.url !== workspaceFrameUrl) return false;
+    return true;
+  };
+  if (!workspaceIsCurrent()) return false;
   const project = await projectStore.open(request.projectId).catch(() => null);
-  if (!project) return false;
-  const result = await dialog.showMessageBox(window, {
+  if (!project || !workspaceIsCurrent()) return false;
+  const result = await dialog.showMessageBox(workspaceWindow, {
     type: 'warning',
     title: 'Confirm provider generation',
     message: `${request.provider} · ${request.model}`,
@@ -154,9 +167,10 @@ async function confirmDirectGeneration(request: DirectGenerationRequest): Promis
     cancelId: 0,
     noLink: true
   }).catch(() => ({ response: 0 }));
-  if (!window || window.isDestroyed()) return false;
-  if (!await projectStore.open(request.projectId).catch(() => null)) return false;
-  return result.response === 1;
+  if (!workspaceIsCurrent() || result.response !== 1) return false;
+  const reopened = await projectStore.open(request.projectId).catch(() => null);
+  if (!reopened || !workspaceIsCurrent()) return false;
+  return true;
 }
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);

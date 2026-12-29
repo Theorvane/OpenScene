@@ -7,6 +7,7 @@ import type { SpeechGenerationService } from './speechGenerationService';
 import type { ProjectStore } from './projectStore';
 import { areSavedProjectVersionsRelated } from './projectEditFamily';
 import { toolProgressReporter } from './agentToolProgress';
+import { GENERATE_PROJECT_SPEECH_TOOL_NAME } from '../shared/productScope';
 async function verifiedSpeechTarget(projects: Pick<ProjectStore, 'open'>, target: string, raw: unknown): Promise<boolean> {
   try {
     const active = typeof raw === 'string' ? parseEditAgentProjectContext(JSON.parse(raw))?.projectId : undefined;
@@ -44,7 +45,7 @@ export function createSpeechGenerationTools(service: Pick<SpeechGenerationServic
       }
     } catch { return { success: false, error: 'Voice generation stopped or timed out. The provider may still charge. Do not automatically regenerate.' }; }
     finally { if (signal.aborted) await service.cancel(request); }
-  }, { name: 'generateProjectSpeech', description: 'Generate paid AI narration from the exact script and save it as an audio asset in the explicitly selected verified project-family edit. Discover providers/voices first with getSpeechGenerationOptions. Requires separate approval for every request, even after always. Returns saved asset ID/duration; timeline placement requires a separate approved createProjectEdit batch. Listen before claiming exact speech accuracy.', schema: speechInputSchema }),
+  }, { name: GENERATE_PROJECT_SPEECH_TOOL_NAME, description: 'Generate paid AI narration from the exact script and save it as an audio asset in the explicitly selected verified project-family edit. Discover providers/voices first with getSpeechGenerationOptions. Requires separate approval for every request, even after always. Returns saved asset ID/duration; timeline placement requires a separate approved createProjectEdit batch. Listen before claiming exact speech accuracy.', schema: speechInputSchema }),
   tool(async (input, config) => {
     if (!await verifiedSpeechTarget(projects, input.projectId, config?.configurable?.editProjectContext)) return { success: false, error: 'Choose a verified saved edit in this project for narration.' };
     config?.signal?.throwIfAborted();

@@ -15,6 +15,7 @@ import { GOOGLE_FLOW_IMAGE_TOOL, GOOGLE_FLOW_VIDEO_TOOL } from '../src/main/goog
 import { executeRegisteredEditorTool } from '../src/main/mcpToolDispatch';
 import { OpenVideoMcpServer, getOpenVideoMcpDefinition } from '../src/main/openVideoMcpServer';
 import {
+  GENERATE_PROJECT_SPEECH_TOOL_NAME,
   GENERATION_PER_CALL_APPROVAL_TOOL_NAMES,
   GENERIC_MCP_BLOCKED_GENERATION_TOOL_NAMES,
   GOOGLE_FLOW_IMAGE_TOOL_NAME,
@@ -71,7 +72,7 @@ it('declares the desktop product scope and generation approval policy from one s
   expect(GENERATION_PER_CALL_APPROVAL_TOOL_NAMES).toEqual([
     GOOGLE_FLOW_VIDEO_TOOL_NAME,
     GOOGLE_FLOW_IMAGE_TOOL_NAME,
-    'generateProjectSpeech'
+    GENERATE_PROJECT_SPEECH_TOOL_NAME
   ]);
   expect(GENERIC_MCP_BLOCKED_GENERATION_TOOL_NAMES).toEqual([GOOGLE_FLOW_VIDEO_TOOL_NAME, GOOGLE_FLOW_IMAGE_TOOL_NAME]);
   expect(GOOGLE_FLOW_VIDEO_TOOL).toBe(GOOGLE_FLOW_VIDEO_TOOL_NAME);

@@ -153,7 +153,7 @@ describe('Google Flow desktop renderer surfaces', () => {
     }
   });
 
-  it('keeps CloudVideoDialog open and resets consent when main denies generation', async () => {
+  it('queues a denial, resets consent, and allows retry in CloudVideoDialog', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     setLanguage('en');
     Object.assign(window, {
@@ -164,7 +164,10 @@ describe('Google Flow desktop renderer surfaces', () => {
         }))
       }
     });
-    const onRender = vi.fn(async () => 'Generation was cancelled or not approved. No provider request was sent.');
+    let resolveQueued!: (problem: string | null) => void;
+    const onRender = vi.fn()
+      .mockImplementationOnce(() => new Promise<string | null>(resolve => { resolveQueued = resolve; }))
+      .mockImplementationOnce(async () => null);
     const editor = { project: { id: 'proj-1', assets: [] } };
 
     const host = document.createElement('div');
@@ -185,10 +188,28 @@ describe('Google Flow desktop renderer surfaces', () => {
       await act(async () => approvalBox.click());
       expect(approvalBox.checked).toBe(true);
       const submit = document.body.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-      await act(async () => submit.click());
+      await act(async () => { submit.click(); });
       expect(onRender).toHaveBeenCalledExactlyOnceWith('Denied shot', 'Denied cloud clip', expect.objectContaining({ approved: true }));
+      expect(document.body.querySelector('[role="alert"]')).toBeNull();
+      expect(document.body.querySelector('fieldset')!.disabled).toBe(true);
+
+      await act(async () => {
+        resolveQueued('Generation was cancelled or not approved. No provider request was sent.');
+        await Promise.resolve();
+      });
       expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('cancelled or not approved');
       expect(document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+      expect(document.body.querySelector('fieldset')!.disabled).toBe(false);
+
+      const retryBox = document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      await act(async () => retryBox.click());
+      expect(retryBox.checked).toBe(true);
+      const retrySubmit = document.body.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => { retrySubmit.click(); });
+      expect(onRender).toHaveBeenCalledTimes(2);
+      expect(onRender).toHaveBeenLastCalledWith('Denied shot', 'Denied cloud clip', expect.objectContaining({ approved: true }));
+      expect(document.body.querySelector('[role="alert"]')).toBeNull();
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
     }

@@ -211,6 +211,7 @@ const AgentChatState = Annotation.Root({
     reducer: (current, update) => ({ ...current, ...update }),
     default: () => ({})
   }),
+  /** Approvals bound to the exact call id, tool name and proposal arguments. */
   toolDecisions: Annotation<Record<string, AgentToolApprovalDecision>>({
     reducer: (current, update) => ({ ...current, ...update }),
     default: () => ({})
@@ -323,14 +324,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const autoEditProjectId = config.configurable?.approvalMode === 'auto-edit' && typeof projectContext === 'string'
         ? getEditProjectContext(projectContext)?.projectId : undefined;
       for (const call of last.tool_calls) {
-        if (!call.id || (!options.mutatingToolNames.has(call.name)
-          && !perCallApprovalToolNames.has(call.name)) || state.toolDecisions[call.id]) {
+        const perCall = perCallApprovalToolNames.has(call.name);
+        if (!call.id || (!options.mutatingToolNames.has(call.name) && !perCall)) {
           continue;
         }
+        if (perCall && state.executedPerCallIds.includes(call.id)) continue;
+        const decisionKey = JSON.stringify([call.id, call.name, call.args ?? {}]);
         // A spend tool re-asks even after "always": that answer was given about
         // one charge, and cannot stand in for consent to every later one.
-        const spends = (options.spendToolNames?.has(call.name) ?? false)
-          || perCallApprovalToolNames.has(call.name);
+        const spends = (options.spendToolNames?.has(call.name) ?? false) || perCall;
         const group = !spends ? agentApprovalGroup(call.name) : undefined;
         const scope = group && activeProjectId && call.args?.projectId === activeProjectId
           ? JSON.stringify([group, activeProjectId, config.configurable?.modelId, config.configurable?.openAiAuthMode ?? null, config.configurable?.ollamaBaseUrl ?? null])
@@ -338,7 +340,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         const autoApprove = autoEditProjectId !== undefined && call.args?.projectId === autoEditProjectId
           && AUTO_APPROVABLE_EDITS.has(call.name);
         if (!spends && (autoApprove || (scope !== undefined && approvedToolScopes.includes(scope)))) {
-          decisions[call.id] = 'approve';
+          decisions[decisionKey] = 'approve';
           continue;
         }
         const proposal: AgentToolCallProposal = {
@@ -347,8 +349,8 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           ...(scope !== undefined && group ? { approvalGroup: group } : {}),
           args: (call.args ?? {}) as Record<string, unknown>
         };
-        decisions[call.id] = interrupt<AgentToolCallProposal, AgentToolApprovalDecision>(proposal);
-        if (decisions[call.id] === 'always' && !spends && scope !== undefined) {
+        decisions[decisionKey] = interrupt<AgentToolCallProposal, AgentToolApprovalDecision>(proposal);
+        if (decisions[decisionKey] === 'always' && !spends && scope !== undefined) {
           approvedToolScopes.push(scope);
         }
       }
@@ -383,7 +385,8 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
 
-        const decision = (perCall || options.mutatingToolNames.has(call.name)) ? state.toolDecisions[call.id] : 'approve';
+        const decisionKey = JSON.stringify([call.id, call.name, call.args ?? {}]);
+        const decision = (perCall || options.mutatingToolNames.has(call.name)) ? state.toolDecisions[decisionKey] : 'approve';
         if (decision !== 'approve' && decision !== 'always') {
           // A denial with feedback reads as a correction, so the model can act
           // on the reason instead of only learning that it was refused.

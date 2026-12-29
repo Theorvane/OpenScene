@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { GOOGLE_FLOW_IMAGE_ASPECTS, GOOGLE_FLOW_IMAGE_MODEL_IDS } from '../shared/googleFlow';
+import { GOOGLE_FLOW_IMAGE_ASPECTS, GOOGLE_FLOW_IMAGE_MODEL_IDS, type GoogleFlowStatus } from '../shared/googleFlow';
 import { SHOT_REFERENCES } from '../shared/productionAssets';
 import type { ApiResponse } from '../shared/models';
 import type { MediaAsset, ResultAssetOrigin } from '../shared/timelineTypes';
@@ -45,6 +45,18 @@ function promptSummary(prompt: string): string {
   return prompt.length > 500 ? `${prompt.slice(0, 500)}…` : prompt;
 }
 
+function flowSessionKey(status: GoogleFlowStatus): string {
+  return JSON.stringify({
+    installed: status.installed,
+    authenticated: status.authenticated,
+    userEmail: status.userEmail ?? null,
+    profile: status.settings.profile,
+    browserVisibility: status.settings.browserVisibility,
+    projectId: status.settings.projectId ?? null,
+    maxCredits: status.settings.maxCredits ?? null
+  });
+}
+
 export function detectImageFormat(bytes: Buffer): { readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; readonly extension: '.png' | '.jpg' | '.webp' } | null {
   if (bytes.length >= 8 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
     return { mimeType: 'image/png', extension: '.png' };
@@ -63,7 +75,7 @@ export function createProductionAssetService(
   assets: AssetLibraryStore,
   referenceDirectory: string,
   getGeminiKey: () => Promise<string | undefined>,
-  googleFlow?: Pick<GoogleFlowCliService, 'generateImage'>,
+  googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateImage'>,
   confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean> = async () => false
 ) {
   let generating = false;
@@ -118,6 +130,13 @@ export function createProductionAssetService(
 
         if (input.provider === 'google-flow') {
           if (!googleFlow) return fail('INVALID_INPUT', 'Google Flow image generation is unavailable.');
+          const flowBefore = await googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+          if (!flowBefore?.installed || !flowBefore.authenticated) {
+            return fail('INVALID_INPUT', 'Sign in to Google Flow in Settings → Video generation APIs and try again.');
+          }
+          const flowKey = flowSessionKey(flowBefore);
+          const account = `${flowBefore.userEmail ?? 'unknown Google account'} (profile ${flowBefore.settings.profile})`;
+          const destination = flowBefore.settings.projectId ?? 'Google Flow default project';
           const referenceAssetIds = input.referenceAssetIds ?? [];
           const referenceLabels = referenceAssetIds.map(refId => project.assets.find(asset => asset.id === refId)?.displayName ?? refId);
           const approved = await confirmGeneration({
@@ -125,8 +144,8 @@ export function createProductionAssetService(
             provider: 'Google Flow',
             model: input.model ?? 'nano2',
             input: promptSummary(input.prompt),
-            transmission: `Sends the prompt${referenceLabels.length ? ` and selected reference image(s): ${referenceLabels.join(', ')}` : ''} through your signed-in Google Flow session.`,
-            cost: '0 Flow credits (daily image quota); other provider charges are unknown.'
+            transmission: `Sends the prompt${referenceLabels.length ? ` and selected reference image(s): ${referenceLabels.join(', ')}` : ''} through your signed-in Google Flow session as ${account}, destination project: ${destination}.`,
+            cost: '0 Flow credits (daily image quota); applicable credit cap: none for image generation. Other provider charges are unknown.'
           });
           if (!approved || shutdown.signal.aborted) {
             return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
@@ -151,6 +170,13 @@ export function createProductionAssetService(
             } finally {
               await source.file.close();
             }
+          }
+          const flowAfter = await googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+          if (!flowAfter || flowSessionKey(flowAfter) !== flowKey) {
+            return fail('INVALID_INPUT', 'The Google Flow connection changed before generation (account, profile, destination project, or credit-cap settings). Review the request again.');
+          }
+          if (signal.aborted) {
+            return fail('PERMISSION_DENIED', 'Image generation was cancelled before sending. No provider request was sent.');
           }
           const generated = await googleFlow.generateImage({
             prompt: input.prompt,
