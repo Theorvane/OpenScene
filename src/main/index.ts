@@ -13,10 +13,11 @@ import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
 import { VIDEO_GENERATION_CHANNELS } from '../shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS } from '../shared/googleFlow';
+import { GENERATION_PER_CALL_APPROVAL_TOOL_NAMES } from '../shared/productScope';
 import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from './videoGenerationService';
 import { createHyperframesTool } from './hyperframesTool';
 import { GoogleFlowCliService } from './googleFlowCli';
-import { GOOGLE_FLOW_IMAGE_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GoogleFlowVideo } from './googleFlowVideo';
+import { GoogleFlowVideo } from './googleFlowVideo';
 import { createSubtitleExportTool } from './subtitleExportTool';
 import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
 import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
@@ -119,6 +120,44 @@ const recordingStore = new RecordingFileStore(resolveRecordingsDirectory());
 const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'), 'project-locations.json'));
 const projectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations);
 const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
+let reaAnalysisWindow: BrowserWindow | null = null;
+
+type DirectGenerationRequest = {
+  readonly projectId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly input: string;
+  readonly transmission: string;
+  readonly cost: string;
+};
+
+/** Main-owned per-invocation consent for direct UI provider calls. */
+async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean> {
+  const window = reaAnalysisWindow;
+  if (!window || window.isDestroyed()) return false;
+  const project = await projectStore.open(request.projectId).catch(() => null);
+  if (!project) return false;
+  const result = await dialog.showMessageBox(window, {
+    type: 'warning',
+    title: 'Confirm provider generation',
+    message: `${request.provider} · ${request.model}`,
+    detail: [
+      `Project: ${project.name} (${project.id})`,
+      `Provider: ${request.provider}`,
+      `Model: ${request.model}`,
+      `Input: ${request.input}`,
+      `Transmission: ${request.transmission}`,
+      `Cost: ${request.cost}`
+    ].join('\n'),
+    buttons: ['Cancel', 'Generate'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  }).catch(() => ({ response: 0 }));
+  if (!window || window.isDestroyed()) return false;
+  if (!await projectStore.open(request.projectId).catch(() => null)) return false;
+  return result.response === 1;
+}
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);
   const source = await assetLibraryStore.getPlaybackSource(projectId, assetId);
@@ -219,11 +258,11 @@ function notifyProjectTimelineChanged(projectId: string): void {
 const googleFlowCli = new GoogleFlowCliService(join(app.getPath('userData'), 'google-flow-settings.json'));
 const productionAssets = createProductionAssetService(projectStore, assetLibraryStore,
   join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'),
-  () => credentialStore.getCredentialValue('geminiApiKey'), googleFlowCli);
+  () => credentialStore.getCredentialValue('geminiApiKey'), googleFlowCli, confirmDirectGeneration);
 const speechGeneration = new SpeechGenerationService(join(app.getPath('userData'), 'speech-previews'), projectStore, assetLibraryStore, credentialStore, (projectId, asset) => {
   for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send(SPEECH_SAVED_CHANNEL, { projectId, asset });
-});
-const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore, undefined, undefined, googleFlowCli);
+}, { confirmGeneration: confirmDirectGeneration });
+const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore, undefined, undefined, googleFlowCli, confirmDirectGeneration);
 const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async () => {
   const ffmpeg = await discoverFfmpeg();
   if (ffmpeg.kind === 'unavailable') throw new Error('Install FFmpeg and FFprobe in Settings to import a generated shot.');
@@ -297,7 +336,6 @@ function getScreenPermissionStatus(): string {
  * still shows Electron; this is what a packaged build and the About panel use.
  */
 const APP_NAME = 'OpenScene';
-let reaAnalysisWindow: BrowserWindow | null = null;
 let activeAgentChatSessions: AgentChatSessionManager | null = null;
 /** Window icon for platforms that take one; macOS uses the bundle icon. */
 function appIconPath(): string | undefined {
@@ -695,7 +733,7 @@ async function installIpcHandlers(): Promise<void> {
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
+    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, ...GENERATION_PER_CALL_APPROVAL_TOOL_NAMES, 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle']),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);

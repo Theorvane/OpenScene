@@ -18,7 +18,7 @@ function fixture() {
 it('requires fresh same-family metadata before synthesis and returns opaque saved audio references', async () => {
   const { generate, service } = fixture();
   expect(await generate.invoke(args, { configurable: { editProjectContext: JSON.stringify(context) } })).toMatchObject({ success: true, projectId: 'child', assetId: 'audio', durationMs: 1000 });
-  expect(service.start).toHaveBeenCalledWith({ ...args, approved: true }, undefined);
+  expect(service.start).toHaveBeenCalledWith({ ...args, approved: true }, undefined, 'agent-graph');
   expect(await generate.invoke({ ...args, projectId: 'foreign' }, { configurable: { editProjectContext: JSON.stringify(context) } })).toMatchObject({ success: false });
   expect(service.start).toHaveBeenCalledOnce();
 });
@@ -32,6 +32,15 @@ it('does not reuse an always approval for another paid voice request', async () 
   const second = await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-0', decision: 'always' });
   expect(service.start).toHaveBeenCalledOnce(); expect(second.pendingApproval?.toolCallId).toBe('speech-1');
   await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
+});
+it('saves already-generated speech without starting another generation', async () => {
+  const { tools, service } = fixture();
+  const save = tools.find(item => item.name === 'saveGeneratedProjectSpeech')!;
+  expect(await save.invoke({ projectId: 'child', jobId: '11111111-1111-4111-8111-111111111111' },
+    { configurable: { editProjectContext: JSON.stringify(context) } }))
+    .toMatchObject({ success: true, projectId: 'child', assetId: 'audio' });
+  expect(service.start).not.toHaveBeenCalled();
+  expect(service.import).toHaveBeenCalledOnce();
 });
 it('maps a saved connection ID to the strict voice-list request during agent discovery', async()=>{
   const {speechVoiceRequest}=await import('../src/shared/speechGeneration');

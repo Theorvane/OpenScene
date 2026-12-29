@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { REA_VIDEO_CREDENTIAL_SLOT, type ReaGenerationCapability } from '../shared/reaGenerationApi';
+import { REA_GENERATION_POLICY } from '../shared/reaGeneration';
 import { freezeGenerationPlan } from './reaGenerationPlan';
 import type { ReaGenerationJobStore } from './reaGenerationJobStore';
 import type { CredentialStore } from './credentialStore';
@@ -25,7 +26,7 @@ export class ReaGenerationService {
     // A configured key says nothing about video access or permission to spend.
     const key = await this.credentials.getCredentialValue(REA_VIDEO_CREDENTIAL_SLOT);
     return { provider: REA_VIDEO_CREDENTIAL_SLOT, region: 'global', billing: 'PAYG', documentationCheckedAt: '2026-11-27',
-      adapterImplemented: Boolean(this.submission), offlineAdapterImplemented: true, credentialConfigured: Boolean(key?.trim()), accountAccessVerified: false, paidExecutionAllowed: false };
+      adapterImplemented: Boolean(this.submission), offlineAdapterImplemented: true, credentialConfigured: Boolean(key?.trim()), accountAccessVerified: false, paidExecutionAllowed: REA_GENERATION_POLICY.paidExecutionAllowed };
   }
   async setCredential(payload: unknown) {
     const { value } = z.strictObject({ value: z.string().min(1).max(4096).refine(v => v.trim() === v && !/[\r\n\0]/.test(v)) }).parse(payload);

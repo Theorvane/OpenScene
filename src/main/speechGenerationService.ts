@@ -15,6 +15,17 @@ import { ok, fail } from './ipcResponses';
 import { synthesizeSpeech, readSpeechBytes } from './speechGenerationProviders';
 const savedConnection = z.object({ id: z.string().uuid(), label: z.string().max(80), apiKey: z.string().min(1).max(4096) });
 const slot = (provider: SpeechProvider) => `speech-generation:${provider}`;
+export type SpeechGenerationApprovalRequest = {
+  readonly projectId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly input: string;
+  readonly transmission: string;
+  readonly cost: string;
+};
+function scriptSummary(script: string): string {
+  return script.length > 500 ? `${script.slice(0, 500)}…` : script;
+}
 type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: AbortController; done: Promise<void>; settled: boolean; directory?: string | undefined; path?: string | undefined; byteLength?: number; handles: Set<FileHandle>; cleanupPromise?: Promise<void> | undefined; importPromise?: Promise<ApiResponse<{ projectId: string; asset: MediaAsset }>>; importedAssetId?: string };
 export class SpeechGenerationService {
   private entries = new Map<string, Entry>();
@@ -27,7 +38,7 @@ export class SpeechGenerationService {
     private readonly assets: Pick<AssetLibraryStore, 'import' | 'updateMetadata'>,
     private readonly credentials: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
     private readonly notify: (projectId: string, asset: MediaAsset) => void,
-    private readonly dependencies: { synthesize?: typeof synthesizeSpeech; fetcher?: typeof fetch } = {}) {}
+    private readonly dependencies: { synthesize?: typeof synthesizeSpeech; fetcher?: typeof fetch; confirmGeneration?: (request: SpeechGenerationApprovalRequest) => Promise<boolean> } = {}) {}
   private async credential(provider: SpeechProvider) {
     const raw = await this.credentials.getCredentialValue(slot(provider)); return raw ? savedConnection.parse(JSON.parse(raw)) : null;
   }
@@ -57,7 +68,7 @@ export class SpeechGenerationService {
       return ok(data.voices.map(voice => ({ id: voice.voice_id, name: voice.name })));
     } catch { return fail('UNKNOWN_ERROR', 'Could not load voices. Check the speech API key and connection.'); }
   }
-  async start(payload: unknown, cancellation?: AbortSignal): Promise<ApiResponse<SpeechJob>> {
+  async start(payload: unknown, cancellation?: AbortSignal, approvalContext?: 'agent-graph'): Promise<ApiResponse<SpeechJob>> {
     const parsed = speechStartSchema.safeParse(payload); if (!parsed.success) return fail('INVALID_INPUT', 'Review the script, voice and paid API consent before generating.');
     if (cancellation?.aborted || this.stopped || this.pending + [...this.entries.values()].filter(entry => entry.job.status === 'generating').length >= 2) return fail('INVALID_INPUT', 'Wait for an active voice generation to finish.');
     const input = parsed.data, epoch = this.epochs[input.provider];
@@ -70,6 +81,22 @@ export class SpeechGenerationService {
       const saved = await this.credential(input.provider);
       if (this.configuring[input.provider] || !saved || saved.id !== input.connectionId || epoch !== this.epochs[input.provider] || cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
       if (input.provider === 'openai_tts' && !(OPENAI_SPEECH_VOICES as readonly string[]).includes(input.voiceId)) return fail('INVALID_INPUT', 'Choose an available OpenAI voice.');
+      if (approvalContext !== 'agent-graph') {
+        const approved = await (this.dependencies.confirmGeneration ?? (async () => false))({
+          projectId: input.projectId,
+          provider: SPEECH_PROVIDERS[input.provider].label,
+          model: SPEECH_PROVIDERS[input.provider].model,
+          input: scriptSummary(input.script),
+          transmission: `Sends the script and voice settings (${input.voiceId}, ${input.delivery}, ${input.speed}x) to the ${SPEECH_PROVIDERS[input.provider].label} speech API using the saved connection.`,
+          cost: 'Unknown — paid provider API charges may apply even if generation is cancelled.'
+        });
+        if (!approved) return fail('PERMISSION_DENIED', 'Voice generation was cancelled or not approved. No provider request was sent.');
+        if (cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Voice generation was cancelled before sending.');
+        if (this.configuring[input.provider] || epoch !== this.epochs[input.provider]) return fail('INVALID_INPUT', 'The speech connection changed before generation. Review the request again.');
+        const current = await this.credential(input.provider);
+        if (!current || current.id !== saved.id || current.apiKey !== saved.apiKey) return fail('INVALID_INPUT', 'The speech connection changed before generation. Review the request again.');
+        if (!await savedProjectRoot(this.projects, input.projectId)) return fail('INVALID_INPUT', 'The voice target project is unavailable.');
+      }
       const job: SpeechJob = { jobId: randomUUID(), projectId: input.projectId, provider: input.provider, status: 'generating' };
       const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), settled: false, handles: new Set() };
       const abort = () => entry.controller.abort();

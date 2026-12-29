@@ -1,1 +1,38 @@
-export const INACTIVE_MEDIA_GENERATION = 'Source-video generation is inactive in OpenScene. Import media and use Timeline, Canvas or the supported editing assistant.';
+/**
+ * Single source for active OpenScene desktop surfaces and provider-spend rules.
+ * A capability flag or configured credential never records approval for a spend.
+ */
+export const PRODUCT_SCOPE = Object.freeze({
+  localEditing: 'active',
+  localFfmpegExport: 'active',
+  localHyperframesRendering: 'active',
+  googleFlowStatus: 'read-only',
+  googleFlowImage: 'active-per-call-approval',
+  googleFlowVideo: 'active-per-call-approval',
+  geminiReferenceImage: 'active-per-call-approval',
+  paidSpeech: 'active-per-call-approval',
+  cloudVideo: 'active-per-call-approval',
+  generatedSpeechSave: 'separate-no-double-billing',
+  minimaxReaPaidExecution: 'disabled',
+  externalPublicMediaHosting: 'disabled-by-default'
+} as const);
+
+/** Frozen provider-specific prohibition; provider credentials confer no spending permission. */
+export const MINIMAX_REA_PAID_EXECUTION_ALLOWED = false as const;
+
+export const GOOGLE_FLOW_VIDEO_TOOL_NAME = 'generateGoogleFlowVideo';
+export const GOOGLE_FLOW_IMAGE_TOOL_NAME = 'generateGoogleFlowImage';
+export const GENERATE_PROJECT_SPEECH_TOOL_NAME = 'generateProjectSpeech';
+
+/** Provider-billed agent tools; each invocation requires fresh approval. */
+export const GENERATION_PER_CALL_APPROVAL_TOOL_NAMES = Object.freeze([
+  GOOGLE_FLOW_VIDEO_TOOL_NAME,
+  GOOGLE_FLOW_IMAGE_TOOL_NAME,
+  GENERATE_PROJECT_SPEECH_TOOL_NAME
+] as const);
+
+/** Generation tools that generic `mcpExecuteTool` must reject before dispatch. */
+export const GENERIC_MCP_BLOCKED_GENERATION_TOOL_NAMES = Object.freeze([
+  GOOGLE_FLOW_VIDEO_TOOL_NAME,
+  GOOGLE_FLOW_IMAGE_TOOL_NAME
+] as const);

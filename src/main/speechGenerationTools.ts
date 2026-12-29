@@ -25,7 +25,7 @@ export function createSpeechGenerationTools(service: Pick<SpeechGenerationServic
   tool(async (input, config) => {
     if (!await verifiedSpeechTarget(projects, input.projectId, config?.configurable?.editProjectContext)) return { success: false, error: 'Choose a verified saved edit in this project for narration.' };
     config?.signal?.throwIfAborted();
-    const started = await service.start({ ...input, approved: true }, config?.signal);
+    const started = await service.start({ ...input, approved: true }, config?.signal, 'agent-graph');
     if (!started.ok) return { success: false, error: started.error.message };
     const request = { projectId: input.projectId, jobId: started.value.jobId };
     const signal = AbortSignal.any([AbortSignal.timeout(4 * 60_000), ...(config?.signal ? [config.signal] : [])]);

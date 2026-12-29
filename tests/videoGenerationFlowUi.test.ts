@@ -153,6 +153,47 @@ describe('Google Flow desktop renderer surfaces', () => {
     }
   });
 
+  it('keeps CloudVideoDialog open and resets consent when main denies generation', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    setLanguage('en');
+    Object.assign(window, {
+      videoTool: {
+        listVideoGenerationConnections: vi.fn(async () => ({
+          ok: true,
+          value: [{ provider: 'google-flow', id: 'google-flow', label: 'ultra@example.com' }]
+        }))
+      }
+    });
+    const onRender = vi.fn(async () => 'Generation was cancelled or not approved. No provider request was sent.');
+    const editor = { project: { id: 'proj-1', assets: [] } };
+
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(CloudVideoDialog, {
+        editor: editor as never,
+        disabled: false,
+        initialPrompt: 'Denied cloud clip',
+        initialName: 'Denied shot',
+        initialImage: undefined,
+        onOpenSettings: vi.fn(),
+        onRender
+      })));
+      await act(async () => host.querySelector('button')!.click());
+      const approvalBox = document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      await act(async () => approvalBox.click());
+      expect(approvalBox.checked).toBe(true);
+      const submit = document.body.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => submit.click());
+      expect(onRender).toHaveBeenCalledExactlyOnceWith('Denied shot', 'Denied cloud clip', expect.objectContaining({ approved: true }));
+      expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('cancelled or not approved');
+      expect(document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it('offers 0-credit Google Flow Nano Banana image generation in GenerateReferenceImage', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     setLanguage('en');

@@ -32,6 +32,19 @@ const generateImageSchema = z.strictObject({
   referenceAssetIds: z.array(assetId).max(4).optional()
 });
 
+export type ProductionImageApprovalRequest = {
+  readonly projectId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly input: string;
+  readonly transmission: string;
+  readonly cost: string;
+};
+
+function promptSummary(prompt: string): string {
+  return prompt.length > 500 ? `${prompt.slice(0, 500)}…` : prompt;
+}
+
 export function detectImageFormat(bytes: Buffer): { readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; readonly extension: '.png' | '.jpg' | '.webp' } | null {
   if (bytes.length >= 8 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
     return { mimeType: 'image/png', extension: '.png' };
@@ -50,7 +63,8 @@ export function createProductionAssetService(
   assets: AssetLibraryStore,
   referenceDirectory: string,
   getGeminiKey: () => Promise<string | undefined>,
-  googleFlow?: Pick<GoogleFlowCliService, 'generateImage'>
+  googleFlow?: Pick<GoogleFlowCliService, 'generateImage'>,
+  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean> = async () => false
 ) {
   let generating = false;
   const shutdown = new AbortController();
@@ -99,14 +113,29 @@ export function createProductionAssetService(
       generating = true;
       let directory: string | undefined;
       try {
-        if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'Open a project before generating an image.');
+        const project = await projects.open(input.projectId);
+        if (!project) return fail('PROJECT_NOT_FOUND', 'Open a project before generating an image.');
 
         if (input.provider === 'google-flow') {
           if (!googleFlow) return fail('INVALID_INPUT', 'Google Flow image generation is unavailable.');
+          const referenceAssetIds = input.referenceAssetIds ?? [];
+          const referenceLabels = referenceAssetIds.map(refId => project.assets.find(asset => asset.id === refId)?.displayName ?? refId);
+          const approved = await confirmGeneration({
+            projectId: input.projectId,
+            provider: 'Google Flow',
+            model: input.model ?? 'nano2',
+            input: promptSummary(input.prompt),
+            transmission: `Sends the prompt${referenceLabels.length ? ` and selected reference image(s): ${referenceLabels.join(', ')}` : ''} through your signed-in Google Flow session.`,
+            cost: '0 Flow credits (daily image quota); other provider charges are unknown.'
+          });
+          if (!approved || shutdown.signal.aborted) {
+            return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
+          }
+          if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
           const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5 * 60_000)]);
           directory = await mkdtemp(join(tmpdir(), 'openscene-flow-image-'));
           const referenceImagePaths: string[] = [];
-          for (const [index, refId] of (input.referenceAssetIds ?? []).entries()) {
+          for (const [index, refId] of referenceAssetIds.entries()) {
             const source = await assets.openPlaybackSource(input.projectId, refId);
             if (!source) return fail('INVALID_INPUT', 'Choose reference images from this project.');
             try {
@@ -147,6 +176,21 @@ export function createProductionAssetService(
 
         const key = await getGeminiKey();
         if (!key) return fail('INVALID_INPUT', 'Connect Gemini API in AI provider accounts to generate an image.');
+        const approved = await confirmGeneration({
+          projectId: input.projectId,
+          provider: 'Gemini API',
+          model,
+          input: promptSummary(input.prompt),
+          transmission: 'Sends the prompt to Gemini using the connected Gemini API key.',
+          cost: 'Unknown — provider API charges may apply to the connected Gemini account.'
+        });
+        if (!approved || shutdown.signal.aborted) {
+          return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
+        }
+        if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
+        if (await getGeminiKey() !== key) {
+          return fail('INVALID_INPUT', 'The Gemini connection changed before generation. Review the request again.');
+        }
         const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(180_000)]);
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST', redirect: 'error', signal,

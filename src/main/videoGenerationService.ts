@@ -73,6 +73,26 @@ export class CloudVideoError extends Error {
   }
 }
 
+export type CloudVideoApprovalRequest = {
+  readonly projectId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly input: string;
+  readonly transmission: string;
+  readonly cost: string;
+};
+
+function promptSummary(prompt: string): string {
+  return prompt.length > 500 ? `${prompt.slice(0, 500)}…` : prompt;
+}
+
+function cloudVideoCostDisclosure(input: CloudVideoShot): string {
+  if (input.provider !== 'google-flow') return 'Unknown — provider API charges may apply to the saved video API connection.';
+  const cap = input.maxCredits === undefined ? '' : ` Requested cap: ${input.maxCredits} Flow credits.`;
+  if (input.model === 'veo-lite-lp') return `0 Flow credits on Ultra; other Google Flow plans may spend Flow credits.${cap} Final provider charge is unknown.`;
+  return `May spend Google Flow credits; final provider charge is unknown.${cap}`;
+}
+
 export function validateCloudVideoShot(input: CloudVideoShot, prompt: string): void {
   const model = VIDEO_GENERATION_PROVIDERS[input.provider].models.find(item => item.id === input.model);
   if (!model) throw new CloudVideoError('Choose settings supported by the selected video model.');
@@ -195,7 +215,8 @@ export class VideoGenerationService {
     private readonly assets: Pick<AssetLibraryStore, 'openPlaybackSource'>,
     private readonly download = downloadCloudVideoResult,
     private readonly pollIntervalMs = 5000,
-    private readonly googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateVideo'>
+    private readonly googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateVideo'>,
+    private readonly confirmGeneration: (request: CloudVideoApprovalRequest) => Promise<boolean> = async () => false
   ) {}
 
   private async credentialFor(provider: VideoGenerationApiProviderId) {
@@ -281,9 +302,31 @@ export class VideoGenerationService {
   async render(projectId: string, input: CloudVideoShot, prompt: string, output: string, signal: AbortSignal,
     progress: (percent: number) => void, onTaskId: (id: string) => void): Promise<void> {
     validateCloudVideoShot(input, prompt);
+    const providerInfo = VIDEO_GENERATION_PROVIDERS[input.provider];
+    const modelLabel = providerInfo.models.find(item => item.id === input.model)?.label ?? input.model;
+    const frameInputs = [input.referenceAssetId ? 'first-frame image' : undefined, input.endReferenceAssetId ? 'end-frame image' : undefined].filter(Boolean);
     if (input.provider === 'google-flow') {
       if (!this.googleFlow || input.connectionId !== 'google-flow') {
         throw new CloudVideoError('Sign in to Google Flow in Settings → Video generation APIs and try again.');
+      }
+      const flowBefore = await this.googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+      if (!flowBefore?.installed || !flowBefore.authenticated) {
+        throw new CloudVideoError('Sign in to Google Flow in Settings → Video generation APIs and try again.');
+      }
+      const approved = await this.confirmGeneration({
+        projectId,
+        provider: providerInfo.label,
+        model: modelLabel,
+        input: promptSummary(prompt),
+        transmission: `Sends the prompt${frameInputs.length ? ` and selected ${frameInputs.join(' and ')}` : ''} through your signed-in Google Flow session${flowBefore.userEmail ? ` (${flowBefore.userEmail})` : ''}.`,
+        cost: cloudVideoCostDisclosure(input)
+      });
+      if (!approved) throw new CloudVideoError('Generation was cancelled or not approved. No provider request was sent.');
+      signal.throwIfAborted();
+      const flowAfter = await this.googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+      if (!flowAfter?.installed || !flowAfter.authenticated || flowAfter.userEmail !== flowBefore.userEmail
+        || flowAfter.settings.profile !== flowBefore.settings.profile) {
+        throw new CloudVideoError('The Google Flow connection changed before generation. Review the request again.');
       }
       let frameDir: string | undefined;
       try {
@@ -334,15 +377,29 @@ export class VideoGenerationService {
     const apiProvider: VideoGenerationApiProviderId = input.provider;
     const saved = await this.credentialFor(apiProvider);
     if (!saved || saved.id !== input.connectionId) throw new CloudVideoError('Refresh the video generation connection and try again.');
+    const approved = await this.confirmGeneration({
+      projectId,
+      provider: providerInfo.label,
+      model: modelLabel,
+      input: promptSummary(prompt),
+      transmission: `Sends the prompt${frameInputs.length ? ` and selected ${frameInputs.join(' and ')}` : ''} to ${providerInfo.label} using the saved video API connection.`,
+      cost: cloudVideoCostDisclosure(input)
+    });
+    if (!approved) throw new CloudVideoError('Generation was cancelled or not approved. No provider request was sent.');
+    signal.throwIfAborted();
+    const current = await this.credentialFor(apiProvider);
+    if (!current || current.id !== saved.id || current.apiKey !== saved.apiKey) {
+      throw new CloudVideoError('The video generation connection changed before generation. Review the request again.');
+    }
     const image = input.referenceAssetId ? await this.firstFrame(projectId, input.referenceAssetId, signal) : undefined;
     const start = createRequest(apiProvider, input, prompt, image);
     signal.throwIfAborted();
-    const { id } = await requestJson(start.url, apiProvider, saved.apiKey, task, signal, start.body);
+    const { id } = await requestJson(start.url, apiProvider, current.apiKey, task, signal, start.body);
     onTaskId(id);
     const url = taskUrl(apiProvider, id);
     for (;;) {
       await delay(this.pollIntervalMs, undefined, { signal });
-      const status = await readStatus(url, apiProvider, saved.apiKey, signal);
+      const status = await readStatus(url, apiProvider, current.apiKey, signal);
       if (status.progress !== undefined) progress(status.progress);
       if (status.running) continue;
       if (!status.video) throw new CloudVideoError('The provider did not finish the video. Check the task in its dashboard.');

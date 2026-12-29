@@ -1,11 +1,11 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GoogleFlowError } from '../src/main/googleFlowCli';
-import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
+import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot, type CloudVideoApprovalRequest } from '../src/main/videoGenerationService';
 import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
 import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
 
-function fixture() {
+function fixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => true)) {
   const keys = new Map<string, string>();
   const store = {
     getCredentialValue: vi.fn(async (id: string) => keys.get(id)),
@@ -17,13 +17,13 @@ function fixture() {
   };
   const assets = { openPlaybackSource: vi.fn(async () => ({ file, mimeType: 'image/png', byteLength: 3 })) };
   const download = vi.fn(async () => 100);
-  const service = new VideoGenerationService(store, assets as never, download, 0);
+  const service = new VideoGenerationService(store, assets as never, download, 0, undefined, confirmGeneration);
   const connect = async (provider: VideoGenerationApiProviderId) => {
     const result = await service.configure({ kind: 'connect', provider, apiKey: 'fixture-key' });
     if (!result.ok) throw new Error(result.error.message);
     return result.value.find(item => item.provider === provider)!;
   };
-  return { store, service, connect, download, assets, file };
+  return { store, service, connect, download, assets, file, confirmGeneration };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -54,6 +54,62 @@ describe('video generation connections', () => {
     }
   });
 
+  it('requires main-owned confirmation before cloud video submission even with renderer approved: true', async () => {
+    const { service, connect, confirmGeneration } = fixture(vi.fn(async () => false));
+    const connection = await connect('byteplus');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(service.render('project', {
+      provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+      format: 'landscape', durationSeconds: 5, approved: true
+    }, 'A scene', 'out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toThrow(/cancelled or not approved/i);
+    expect(confirmGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      projectId: 'project', provider: 'BytePlus ModelArk', model: expect.stringContaining('Seedance'),
+      input: 'A scene', cost: expect.stringMatching(/Unknown/i)
+    }));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse consent when the cloud video connection changes while confirmation is pending', async () => {
+    let release!: (value: boolean) => void;
+    const confirmation = new Promise<boolean>(resolve => { release = resolve; });
+    const confirmGeneration = vi.fn(async () => confirmation);
+    const { service, connect } = fixture(confirmGeneration);
+    const connection = await connect('byteplus');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const rendering = service.render('project', {
+      provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+      format: 'landscape', durationSeconds: 5, approved: true
+    }, 'Changed connection', 'out.mp4', new AbortController().signal, vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(confirmGeneration).toHaveBeenCalledOnce());
+    await service.configure({ kind: 'connect', provider: 'byteplus', apiKey: 'rotated-key' });
+    release(true);
+    await expect(rendering).rejects.toThrow(/connection changed/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not submit when the request is cancelled during confirmation', async () => {
+    let release!: (value: boolean) => void;
+    const confirmation = new Promise<boolean>(resolve => { release = resolve; });
+    const confirmGeneration = vi.fn(async () => confirmation);
+    const { service, connect } = fixture(confirmGeneration);
+    const connection = await connect('byteplus');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const controller = new AbortController();
+    const rendering = service.render('project', {
+      provider: 'byteplus', connectionId: connection.id, model: 'dreamina-seedance-2-5-260628',
+      format: 'landscape', durationSeconds: 5, approved: true
+    }, 'Cancelled request', 'out.mp4', controller.signal, vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(confirmGeneration).toHaveBeenCalledOnce());
+    controller.abort();
+    release(true);
+    await expect(rendering).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['byteplus', 'dreamina-seedance-2-5-260628', 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks',
       { status: 'succeeded', content: { video_url: 'https://example.com/video.mp4' } }],
@@ -62,7 +118,7 @@ describe('video generation connections', () => {
     ['luma', 'ray-2', 'https://api.lumalabs.ai/dream-machine/v1/generations/video',
       { state: 'completed', assets: { video: 'https://example.com/video.mp4' } }]
   ] as const)('submits once, polls and downloads the %s result', async (provider, model, endpoint, final) => {
-    const { service, connect, download, assets, file } = fixture();
+    const { service, connect, download, assets, file, confirmGeneration } = fixture();
     const connection = await connect(provider);
     const image = provider === 'byteplus';
     const fetch = vi.fn<typeof globalThis.fetch>()
@@ -77,6 +133,7 @@ describe('video generation connections', () => {
     const signal = new AbortController().signal;
 
     await service.render('project', input, 'A scene', 'out.mp4', signal, progress, onTaskId);
+    expect(confirmGeneration).toHaveBeenCalledOnce();
     const [url, request] = fetch.mock.calls[0]!;
     expect(url).toBe(endpoint);
     expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture-key' } });
@@ -99,6 +156,29 @@ describe('video generation connections', () => {
     expect(download).toHaveBeenCalledWith('https://example.com/video.mp4', 'out.mp4', signal);
   });
 
+  it('does not reuse consent when the Google Flow account changes while confirmation is pending', async () => {
+    const { store, assets, download } = fixture();
+    const status = {
+      installed: true, uvAvailable: true, authenticated: true, userEmail: 'first@example.com',
+      settings: DEFAULT_GOOGLE_FLOW_SETTINGS
+    };
+    const googleFlow = {
+      getStatus: vi.fn()
+        .mockResolvedValueOnce(status)
+        .mockResolvedValueOnce({ ...status, userEmail: 'second@example.com' }),
+      generateVideo: vi.fn(async () => ({ filePath: '/tmp/out.mp4', mediaId: 'flow-media-77' }))
+    };
+    const confirmGeneration = vi.fn(async () => true);
+    const service = new VideoGenerationService(store, assets as never, download, 0, googleFlow, confirmGeneration);
+    await expect(service.render('project', {
+      provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+      format: 'landscape', durationSeconds: 8, approved: true
+    }, 'Account changed', '/tmp/out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toThrow(/connection changed/i);
+    expect(confirmGeneration).toHaveBeenCalledOnce();
+    expect(googleFlow.generateVideo).not.toHaveBeenCalled();
+  });
+
   it('exposes authenticated Google Flow connections and routes google-flow renders through gflow-cli', async () => {
     const { store, assets, file, download } = fixture();
     const googleFlow = {
@@ -111,7 +191,8 @@ describe('video generation connections', () => {
       })),
       generateVideo: vi.fn(async () => ({ filePath: '/tmp/out.mp4', mediaId: 'flow-media-77' }))
     };
-    const service = new VideoGenerationService(store, assets as never, download, 0, googleFlow);
+    const confirmGeneration = vi.fn(async () => true);
+    const service = new VideoGenerationService(store, assets as never, download, 0, googleFlow, confirmGeneration);
     expect(await service.connections()).toEqual({
       ok: true,
       value: [{ provider: 'google-flow', id: 'google-flow', label: 'ultra@example.com' }]
@@ -139,6 +220,14 @@ describe('video generation connections', () => {
       approved: true
     }, 'Slow dolly zoom', '/tmp/out.mp4', new AbortController().signal, progress, onTaskId);
 
+    expect(confirmGeneration).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 'project',
+      provider: 'Google Flow (Flow credits)',
+      model: expect.stringContaining('Veo 3.1 Lite'),
+      input: 'Slow dolly zoom',
+      transmission: expect.stringMatching(/first-frame image and end-frame image/i),
+      cost: expect.stringMatching(/0 Flow credits on Ultra/i)
+    }));
     expect(googleFlow.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
       prompt: 'Slow dolly zoom',
       model: 'veo-lite-lp',
@@ -152,6 +241,7 @@ describe('video generation connections', () => {
     expect(onTaskId).toHaveBeenCalledWith('flow-media-77');
     expect(progress).toHaveBeenCalledWith(100);
     expect(file.close).toHaveBeenCalledTimes(2);
+    expect(confirmGeneration).toHaveBeenCalledTimes(1);
 
     // Propagates charged/nextAction metadata and non-truncatable credit warning onto CloudVideoError.
     googleFlow.generateVideo.mockRejectedValueOnce(new GoogleFlowError({

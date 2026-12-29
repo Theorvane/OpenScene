@@ -317,7 +317,8 @@ describe('PR #672 consolidated review regressions', () => {
           setCredential: async () => {}
         },
         () => {},
-        { synthesize: async () => encodeSpeechWav(Buffer.alloc(960)) }
+        { synthesize: async () => encodeSpeechWav(Buffer.alloc(960)), confirmGeneration: async () => true }
+
       );
       const started = await service.start({
         projectId: 'proj-1',
