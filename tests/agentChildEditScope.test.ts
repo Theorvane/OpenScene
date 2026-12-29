@@ -38,7 +38,7 @@ it('allows an explicitly approved follow-up on a verified child while leaving ot
     const first = await session.sendMessage({ conversationId: id!, text: 'Add titles', modelId: 'qwen2.5-coder', activeProject: { projectId: 'original', name: 'Original', assetCount: 1, trackCount: 1 } });
     expect(first.status).toBe('awaiting-approval');
     expect(run).not.toHaveBeenCalled();
-    const result = await session.respondToApproval({ conversationId: id!, toolCallId: id!, decision: 'approve' });
+    const result = await session.respondToApproval({ conversationId: id!, proposalId: first.pendingApproval!.proposalId, toolCallId: id!, decision: 'approve' });
     if (target === 'child' && name === 'createProjectEdit') {
       expect(run).toHaveBeenCalledOnce();
       expect(result.messages.find(m => m.role === 'tool')?.text).toContain('child-next');
@@ -84,12 +84,12 @@ it('continues a 5m12 highlight with five titles through real saved projects with
       } })
     }));
     const input = { conversationId: 'followup', modelId: 'qwen2.5-coder', activeProject: { projectId: originalProject.id, name: 'Talk', assetCount: 1, trackCount: 2 } };
-    await session.sendMessage({ ...input, text: 'Make a five minute highlight' });
-    await session.respondToApproval({ conversationId: 'followup', toolCallId: 'cut', decision: 'always' });
+    const cut = await session.sendMessage({ ...input, text: 'Make a five minute highlight' });
+    await session.respondToApproval({ conversationId: 'followup', proposalId: cut.pendingApproval!.proposalId, toolCallId: 'cut', decision: 'always' });
     expect(highlightId).not.toBe('');
     const question = await session.sendMessage({ ...input, text: 'Add an intro and four chapter titles to the highlight' });
     expect(question.pendingApproval).toMatchObject({ toolCallId: 'titles', args: { projectId: highlightId } });
-    const result = await session.respondToApproval({ conversationId: 'followup', toolCallId: 'titles', decision: 'approve' });
+    const result = await session.respondToApproval({ conversationId: 'followup', proposalId: question.pendingApproval!.proposalId, toolCallId: 'titles', decision: 'approve' });
     expect(result.status).toBe('idle');
     const titled = await projects.open(titledId);
     expect(titled?.timeline.titles).toHaveLength(5);

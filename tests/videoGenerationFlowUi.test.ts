@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
 
+vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null }) }));
+
 const i18nPath = '../src/renderer/src/i18n';
 const { setLanguage } = await import(i18nPath);
 const settingsPath = '../src/renderer/src/VideoGenerationSettings';
@@ -12,6 +14,8 @@ const dialogPath = '../src/renderer/src/CloudVideoDialog';
 const { CloudVideoDialog } = await import(dialogPath);
 const referencesPath = '../src/renderer/src/ProductionReferences';
 const { GenerateReferenceImage } = await import(referencesPath);
+const shotStudioPath = '../src/renderer/src/ShotStudio';
+const { ShotStudio } = await import(shotStudioPath);
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -150,6 +154,90 @@ describe('Google Flow desktop renderer surfaces', () => {
       }));
     } finally {
       await act(async () => root.unmount());
+    }
+  });
+
+  it('queues cloud video generation, shows a failed job from comfyList, and retries with fresh consent in ShotStudio', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    setLanguage('en');
+    const connection = { provider: 'google-flow', id: 'google-flow', label: 'ultra@example.com' };
+    const failedJob = {
+      projectId: 'proj-1', jobId: 'cloud-job-1', status: 'failed' as const, stage: 'finished' as const,
+      productionKind: 'cloud' as const, error: 'Generation was cancelled or not approved. No provider request was sent.'
+    };
+    let listResponse: (typeof failedJob)[] = [];
+    const comfyStart = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { jobId: 'cloud-job-1' } })
+      .mockResolvedValueOnce({ ok: true, value: { jobId: 'cloud-job-2' } });
+    const comfyList = vi.fn(async () => ({ ok: true, value: listResponse }));
+    const listVideoGenerationConnections = vi.fn(async () => ({ ok: true, value: [connection] }));
+    Object.assign(window, {
+      videoTool: {
+        comfyStart,
+        comfyList,
+        comfyCancel: vi.fn(),
+        listVideoGenerationConnections,
+        getGoogleFlowStatus: vi.fn(async () => ({ ok: true, value: { installed: true, uvAvailable: true, authenticated: true, settings: DEFAULT_GOOGLE_FLOW_SETTINGS } }))
+      }
+    });
+    const graphKey = 'openscene.shot-graph:proj-1';
+    localStorage.setItem(graphKey, JSON.stringify({
+      order: ['scene'], links: ['scene'], images: [], scene: '', audio: '', name: 'Denied shot',
+      notes: { description: 'Denied cloud clip', characters: [] }
+    }));
+    const editor = {
+      project: { id: 'proj-1', name: 'Project', assets: [] },
+      hasUnsavedTimeline: false,
+      saveTimeline: vi.fn(async () => true),
+      importAssets: vi.fn(async () => []),
+      isBusy: false,
+      refreshProjects: vi.fn(),
+      projects: []
+    };
+
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ShotStudio, {
+        editor: editor as never,
+        onOpenGenerationSettings: vi.fn(),
+        onOpenResult: vi.fn()
+      })));
+      const aiButton = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'AI video')!;
+      const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+      await act(async () => aiButton().click());
+      await vi.waitFor(() => expect(dialog()?.querySelector('select')).not.toBeNull());
+      const approvalBox = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      await act(async () => approvalBox.click());
+      const submit = dialog().querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => { submit.click(); });
+      await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).toBeNull());
+      expect(comfyStart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        projectId: 'proj-1', shotName: 'Denied shot', prompt: 'Denied cloud clip',
+        cloudVideo: expect.objectContaining({ provider: 'google-flow', approved: true })
+      }));
+
+      listResponse = [failedJob];
+      await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('cancelled or not approved'), { timeout: 3500 });
+      await act(async () => aiButton().click());
+      await vi.waitFor(() => expect(dialog()?.querySelector('select')).not.toBeNull());
+      const retryBox = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      expect(retryBox.checked).toBe(false);
+      const retrySubmit = dialog().querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      expect(retrySubmit.disabled).toBe(true);
+      await act(async () => retryBox.click());
+      expect(retrySubmit.disabled).toBe(false);
+      await act(async () => { retrySubmit.click(); });
+      await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).toBeNull());
+      expect(comfyStart).toHaveBeenCalledTimes(2);
+      expect(comfyStart).toHaveBeenLastCalledWith(expect.objectContaining({
+        cloudVideo: expect.objectContaining({ provider: 'google-flow', approved: true })
+      }));
+    } finally {
+      localStorage.removeItem(graphKey);
+      await act(async () => root.unmount());
+      host.remove();
     }
   });
 

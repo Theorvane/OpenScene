@@ -114,14 +114,14 @@ it.each([false, true])('revalidates shared-chat render targets after approval (r
   expect(first.pendingApproval).toMatchObject({ toolCallId: 'render-0', args: { projectId: 'nested' } });
   expect(shots.start).not.toHaveBeenCalled();
   if (removed) items.delete('nested');
-  const next = await session.respondToApproval({ conversationId: 'shared-render', toolCallId: 'render-0', decision: 'always' });
+  const next = await session.respondToApproval({ conversationId: 'shared-render', proposalId: first.pendingApproval!.proposalId, toolCallId: 'render-0', decision: 'always' });
   if (removed) {
     expect(shots.start).not.toHaveBeenCalled();
     expect(next.messages.find(message => message.role === 'tool')?.text).toContain('Open the project');
   } else {
     expect(shots.start).toHaveBeenCalledOnce(); expect(target).toBe('nested');
     expect(next.pendingApproval).toMatchObject({ toolCallId: 'render-1', args: { projectId: 'right' } });
-    await session.respondToApproval({ conversationId: 'shared-render', toolCallId: 'render-1', decision: 'deny' });
+    await session.respondToApproval({ conversationId: 'shared-render', proposalId: next.pendingApproval!.proposalId, toolCallId: 'render-1', decision: 'deny' });
     expect(shots.start).toHaveBeenCalledOnce();
     expect(next.messages.find(message => message.role === 'tool')?.text).toContain('"parentProjectId":"nested"');
   }
@@ -143,6 +143,6 @@ it.each(['deleted', 'corrupted'])('does not create a render job when the active 
   expect(first.pendingApproval?.toolCallId).toBe('render-active');
   if (change === 'deleted') items.delete('root');
   else items.set('root', { id: 'root', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } });
-  await session.respondToApproval({ conversationId: 'active-render', toolCallId: 'render-active', decision: 'approve' });
+  await session.respondToApproval({ conversationId: 'active-render', proposalId: first.pendingApproval!.proposalId, toolCallId: 'render-active', decision: 'approve' });
   expect(shots.start).not.toHaveBeenCalled();
 });

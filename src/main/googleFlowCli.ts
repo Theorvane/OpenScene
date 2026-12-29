@@ -76,6 +76,17 @@ export type GflowCommandRunner = (input: {
   readonly timeoutMs: number;
 }) => Promise<GflowCommandResult>;
 
+export type GenerationGuard = {
+  (): boolean | Promise<boolean>;
+  readonly workspaceIsCurrent?: () => boolean;
+};
+
+type FlowApproval = {
+  readonly settings: GoogleFlowSettings;
+  readonly userEmail: string;
+  readonly workspaceIsCurrent?: () => boolean;
+};
+
 export type GflowVideoGenerateRequest = {
   readonly prompt: string;
   readonly model: GoogleFlowVideoModelId;
@@ -89,6 +100,7 @@ export type GflowVideoGenerateRequest = {
   readonly maxCredits?: number;
   readonly outputDirectory: string;
   readonly outputFilePath?: string;
+  readonly approval?: FlowApproval;
 };
 
 export type GflowImageGenerateRequest = {
@@ -99,6 +111,7 @@ export type GflowImageGenerateRequest = {
   readonly projectId?: string;
   readonly outputDirectory: string;
   readonly outputFilePath?: string;
+  readonly approval?: FlowApproval;
 };
 
 export type GflowErrorDetails = {
@@ -351,6 +364,7 @@ export async function discoverExecutable(
 }
 
 export const defaultGflowRunner: GflowCommandRunner = async ({ executable, args, env, signal, timeoutMs }) => {
+  if (signal?.aborted) throw new GoogleFlowError({ message: 'Google Flow request was canceled.' });
   localProcesses.assertAvailable();
   const windows = process.platform === 'win32';
   const child = localProcesses.launch(() => windows
@@ -417,6 +431,13 @@ export const defaultGflowRunner: GflowCommandRunner = async ({ executable, args,
     }));
   });
 };
+
+function flowSettingsEqual(left: GoogleFlowSettings, right: GoogleFlowSettings): boolean {
+  return left.profile === right.profile
+    && left.browserVisibility === right.browserVisibility
+    && left.projectId === right.projectId
+    && left.maxCredits === right.maxCredits;
+}
 
 async function verifyContainedFile(directory: string, filePath: string): Promise<string> {
   const safeDirectory = await realpath(directory);
@@ -555,8 +576,29 @@ export class GoogleFlowCliService {
     }
   }
 
+  private async readAuth(gflow: string, settings: GoogleFlowSettings, signal?: AbortSignal) {
+    const authResult = await this.runner({
+      executable: gflow,
+      args: ['auth', 'status', '--profile', settings.profile, '--json'],
+      env: this.buildEnv(settings),
+      ...(signal ? { signal } : {}),
+      timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
+    }).catch(() => ({ exitCode: 1, stdout: '', stderr: '' }));
+    if (!flowSettingsEqual(settings, await this.getSettings())) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed while checking status. Review the request again.', charged: 'no' });
+    }
+
+    const authJson = parseGflowJson(authResult.stdout);
+    const authStatusText = asString(authJson?.status);
+    const authenticated = authResult.exitCode === 0 && authJson?.authenticated !== false && (
+      authStatusText === undefined || authStatusText === 'authenticated' || authStatusText === 'ok' || authJson?.authenticated === true
+    );
+    const userEmail = asString(authJson?.user_email) ?? asString(authJson?.email);
+    return { authResult, authenticated, userEmail };
+  }
+
   async getStatus(options: { readonly checkCredits?: boolean; readonly signal?: AbortSignal } = {}): Promise<GoogleFlowStatus> {
-    const settings = await this.getSettings();
+    const settings = { ...(await this.getSettings()) };
     const [gflow, uv] = await Promise.all([this.findGflow(), this.findUv()]);
     if (!gflow) {
       return {
@@ -581,21 +623,7 @@ export class GoogleFlowCliService {
     }
 
     const env = this.buildEnv(settings);
-    const authResult = await this.runner({
-      executable: gflow,
-      args: ['auth', 'status', '--profile', settings.profile, '--json'],
-      env,
-      ...(options.signal ? { signal: options.signal } : {}),
-      timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
-    }).catch(() => ({ exitCode: 1, stdout: '', stderr: '' }));
-
-    const authJson = parseGflowJson(authResult.stdout);
-    const authStatusText = asString(authJson?.status);
-    const authenticated = authResult.exitCode === 0 && (
-      authStatusText === undefined || authStatusText === 'authenticated' || authStatusText === 'ok' || authJson?.authenticated === true
-    );
-    const userEmail = asString(authJson?.user_email) ?? asString(authJson?.email);
-
+    const { authResult, authenticated, userEmail } = await this.readAuth(gflow, settings, options.signal);
     if (!authenticated) {
       const authError = parseGflowError(authResult, 'Sign in to Google Flow with Chrome to use your Flow credits.');
       return {
@@ -623,6 +651,10 @@ export class GoogleFlowCliService {
       } else if (creditsResult) {
         creditsError = parseGflowError(creditsResult, 'Could not read the current Flow credit balance.').message;
       }
+    }
+
+    if (!flowSettingsEqual(settings, await this.getSettings())) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed while checking status. Review the request again.', charged: 'no' });
     }
 
     return {
@@ -710,6 +742,29 @@ export class GoogleFlowCliService {
     });
   }
 
+  // Called inside the profile lock so login cannot change accounts between auth and spawn.
+  private async runGeneration(gflow: string, args: string[], settings: GoogleFlowSettings, approval?: FlowApproval, signal?: AbortSignal) {
+    if (approval) {
+      if (approval.workspaceIsCurrent?.() === false) {
+        throw new GoogleFlowError({ message: 'The workspace is no longer active.', charged: 'no' });
+      }
+      const { authenticated, userEmail } = await this.readAuth(gflow, settings, signal);
+      if (!authenticated || !userEmail || userEmail !== approval.userEmail) {
+        throw new GoogleFlowError({ message: 'The Google Flow account changed or could not be verified. Review the request again.', charged: 'no' });
+      }
+      if (approval.workspaceIsCurrent?.() === false) {
+        throw new GoogleFlowError({ message: 'The workspace is no longer active.', charged: 'no' });
+      }
+    }
+    return this.runner({
+      executable: gflow,
+      args,
+      env: this.buildEnv(settings),
+      ...(signal ? { signal } : {}),
+      timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS
+    });
+  }
+
   async generateVideo(input: GflowVideoGenerateRequest, signal?: AbortSignal): Promise<{
     readonly filePath: string;
     readonly mediaId?: string;
@@ -719,18 +774,16 @@ export class GoogleFlowCliService {
     if (!gflow) {
       throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating with Google Flow.' });
     }
-    const settings = await this.getSettings();
+    const currentSettings = await this.getSettings();
+    if (input.approval && !flowSettingsEqual(input.approval.settings, currentSettings)) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed after approval. Review the request again.', charged: 'no' });
+    }
+    const settings: GoogleFlowSettings = { ...(input.approval?.settings ?? currentSettings) };
     const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-${randomUUID()}.mp4`);
     const args = buildGflowVideoArgs(input, settings, targetPath);
 
     return await this.withProfileLock(settings.profile, async () => {
-      const result = await this.runner({
-        executable: gflow,
-        args,
-        env: this.buildEnv(settings),
-        ...(signal ? { signal } : {}),
-        timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS
-      });
+      const result = await this.runGeneration(gflow, args, settings, input.approval, signal);
       if (result.exitCode !== 0) {
         throw parseGflowError(result, 'Google Flow could not generate the video.');
       }
@@ -763,18 +816,16 @@ export class GoogleFlowCliService {
     if (!gflow) {
       throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating images with Google Flow.' });
     }
-    const settings = await this.getSettings();
+    const currentSettings = await this.getSettings();
+    if (input.approval && !flowSettingsEqual(input.approval.settings, currentSettings)) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed after approval. Review the request again.', charged: 'no' });
+    }
+    const settings: GoogleFlowSettings = { ...(input.approval?.settings ?? currentSettings) };
     const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-image-${randomUUID()}.png`);
     const args = buildGflowImageArgs(input, settings, targetPath);
 
     return await this.withProfileLock(settings.profile, async () => {
-      const result = await this.runner({
-        executable: gflow,
-        args,
-        env: this.buildEnv(settings),
-        ...(signal ? { signal } : {}),
-        timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS
-      });
+      const result = await this.runGeneration(gflow, args, settings, input.approval, signal);
       if (result.exitCode !== 0) {
         throw parseGflowError(result, 'Google Flow could not generate the image.');
       }

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   GOOGLE_FLOW_VIDEO_MODEL_IDS,
   GOOGLE_FLOW_VIDEO_RESOLUTIONS,
+  type GoogleFlowStatus,
   type GoogleFlowVideoModelId
 } from '../shared/googleFlow';
 import {
@@ -21,7 +22,7 @@ import {
 import type { ApiResponse } from '../shared/models';
 import type { AssetLibraryStore } from './assetLibraryStore';
 import type { CredentialStore } from './credentialStore';
-import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
+import { GoogleFlowError, type GenerationGuard, type GoogleFlowCliService } from './googleFlowCli';
 import { fail, ok } from './ipcResponses';
 import { downloadCloudVideoResult } from './reaGenerationDownload';
 
@@ -71,6 +72,41 @@ export class CloudVideoError extends Error {
     if (details?.charged !== undefined) this.charged = details.charged;
     if (details?.nextAction !== undefined) this.nextAction = details.nextAction;
   }
+}
+
+export type CloudVideoApprovalRequest = {
+  readonly projectId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly input: string;
+  readonly transmission: string;
+  readonly cost: string;
+};
+
+function promptSummary(prompt: string): string {
+  return prompt.length > 500 ? `${prompt.slice(0, 500)}…` : prompt;
+}
+
+function cloudVideoCostDisclosure(input: CloudVideoShot, settingsMaxCredits?: number): string {
+  if (input.provider !== 'google-flow') return 'Unknown — provider API charges may apply to the saved video API connection.';
+  const effectiveCap = input.maxCredits ?? settingsMaxCredits;
+  const cap = effectiveCap === undefined
+    ? ' No credit cap is set.'
+    : ` Effective credit cap: ${effectiveCap} Flow credits${input.maxCredits === undefined ? ' (from Flow settings)' : ' (requested)'}.`;
+  if (input.model === 'veo-lite-lp') return `0 Flow credits on Ultra; other Google Flow plans may spend Flow credits. Final provider charge is unknown.${cap}`;
+  return `May spend Google Flow credits; final provider charge is unknown.${cap}`;
+}
+
+function flowSessionKey(status: GoogleFlowStatus): string {
+  return JSON.stringify({
+    installed: status.installed,
+    authenticated: status.authenticated,
+    userEmail: status.userEmail ?? null,
+    profile: status.settings.profile,
+    browserVisibility: status.settings.browserVisibility,
+    projectId: status.settings.projectId ?? null,
+    maxCredits: status.settings.maxCredits ?? null
+  });
 }
 
 export function validateCloudVideoShot(input: CloudVideoShot, prompt: string): void {
@@ -195,7 +231,8 @@ export class VideoGenerationService {
     private readonly assets: Pick<AssetLibraryStore, 'openPlaybackSource'>,
     private readonly download = downloadCloudVideoResult,
     private readonly pollIntervalMs = 5000,
-    private readonly googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateVideo'>
+    private readonly googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateVideo'>,
+    private readonly confirmGeneration: (request: CloudVideoApprovalRequest) => Promise<boolean | GenerationGuard> = async () => false
   ) {}
 
   private async credentialFor(provider: VideoGenerationApiProviderId) {
@@ -281,10 +318,39 @@ export class VideoGenerationService {
   async render(projectId: string, input: CloudVideoShot, prompt: string, output: string, signal: AbortSignal,
     progress: (percent: number) => void, onTaskId: (id: string) => void): Promise<void> {
     validateCloudVideoShot(input, prompt);
+    const providerInfo = VIDEO_GENERATION_PROVIDERS[input.provider];
+    const modelLabel = providerInfo.models.find(item => item.id === input.model)?.label ?? input.model;
+    const adaptiveFrame = Boolean(input.referenceAssetId) && input.provider === 'byteplus' && input.model.includes('2-5-');
+    const formatLabel = adaptiveFrame ? 'adaptive (matches first frame)' : input.format === 'portrait' ? 'portrait (9:16)' : 'landscape (16:9)';
+    const resolutionLabel = input.provider === 'google-flow' ? input.resolution ?? 'provider default' : '720p';
+    const frameInputs = [
+      input.referenceAssetId ? `first-frame asset ${input.referenceAssetId}` : undefined,
+      input.endReferenceAssetId ? `end-frame asset ${input.endReferenceAssetId}` : undefined
+    ].filter((value): value is string => value !== undefined);
+    const requestSummary = `Duration ${input.durationSeconds}s; format ${formatLabel}; resolution ${resolutionLabel}${frameInputs.length ? `; inputs: ${frameInputs.join(', ')}` : ''}.`;
     if (input.provider === 'google-flow') {
       if (!this.googleFlow || input.connectionId !== 'google-flow') {
         throw new CloudVideoError('Sign in to Google Flow in Settings → Video generation APIs and try again.');
       }
+      const flowBefore = await this.googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+      if (!flowBefore?.installed || !flowBefore.authenticated || !flowBefore.userEmail?.trim()) {
+        throw new CloudVideoError('Sign in to Google Flow in Settings → Video generation APIs and try again.');
+      }
+      const flowKey = flowSessionKey(flowBefore);
+      const account = `${flowBefore.userEmail} (profile ${flowBefore.settings.profile})`;
+      const destination = flowBefore.settings.projectId ?? 'Google Flow default project';
+      const confirmation = await this.confirmGeneration({
+        projectId,
+        provider: providerInfo.label,
+        model: modelLabel,
+        input: promptSummary(prompt),
+        transmission: `Sends the prompt${frameInputs.length ? ` and ${frameInputs.join(' and ')}` : ''} through your signed-in Google Flow session as ${account}, destination project: ${destination}. ${requestSummary}`,
+        cost: cloudVideoCostDisclosure(input, flowBefore.settings.maxCredits)
+      });
+      const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
+      const approved = approvalGuard ? await approvalGuard() : confirmation;
+      if (!approved) throw new CloudVideoError('Generation was cancelled or not approved. No provider request was sent.');
+      signal.throwIfAborted();
       let frameDir: string | undefined;
       try {
         let initialFramePath: string | undefined;
@@ -298,6 +364,14 @@ export class VideoGenerationService {
             endFramePath = await this.exportFlowFrame(projectId, input.endReferenceAssetId, frameDir, 'end', signal);
           }
         }
+        const flowAfter = await this.googleFlow.getStatus({ checkCredits: false }).catch(() => null);
+        if (!flowAfter || flowSessionKey(flowAfter) !== flowKey) {
+          throw new CloudVideoError('The Google Flow connection changed before generation (account, profile, destination project, or credit-cap settings). Review the request again.');
+        }
+        if (approvalGuard && !await approvalGuard()) {
+          throw new CloudVideoError('The workspace is no longer active. No provider request was sent.');
+        }
+        signal.throwIfAborted();
         const model = GOOGLE_FLOW_VIDEO_MODEL_IDS.includes(input.model as GoogleFlowVideoModelId)
           ? input.model as GoogleFlowVideoModelId
           : 'veo-lite';
@@ -311,7 +385,12 @@ export class VideoGenerationService {
           ...(endFramePath ? { endFramePath } : {}),
           ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
           outputDirectory: dirname(output),
-          outputFilePath: output
+          outputFilePath: output,
+          approval: {
+            settings: { ...flowBefore.settings },
+            userEmail: flowBefore.userEmail,
+            ...(approvalGuard?.workspaceIsCurrent ? { workspaceIsCurrent: approvalGuard.workspaceIsCurrent } : {})
+          }
         }, signal);
         if (result.mediaId) onTaskId(result.mediaId);
         progress(100);
@@ -334,15 +413,37 @@ export class VideoGenerationService {
     const apiProvider: VideoGenerationApiProviderId = input.provider;
     const saved = await this.credentialFor(apiProvider);
     if (!saved || saved.id !== input.connectionId) throw new CloudVideoError('Refresh the video generation connection and try again.');
+    const confirmation = await this.confirmGeneration({
+      projectId,
+      provider: providerInfo.label,
+      model: modelLabel,
+      input: promptSummary(prompt),
+      transmission: `Sends the prompt${frameInputs.length ? ` and ${frameInputs.join(' and ')}` : ''} to ${providerInfo.label} using the saved video API connection. ${requestSummary}`,
+      cost: cloudVideoCostDisclosure(input)
+    });
+    const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
+    const approved = approvalGuard ? await approvalGuard() : confirmation;
+    if (!approved) throw new CloudVideoError('Generation was cancelled or not approved. No provider request was sent.');
+    signal.throwIfAborted();
     const image = input.referenceAssetId ? await this.firstFrame(projectId, input.referenceAssetId, signal) : undefined;
+    if (approvalGuard && !await approvalGuard()) {
+      throw new CloudVideoError('The workspace is no longer active. No provider request was sent.');
+    }
+    const current = await this.credentialFor(apiProvider);
+    if (!current || current.id !== saved.id || current.apiKey !== saved.apiKey) {
+      throw new CloudVideoError('The video generation connection changed before generation. Review the request again.');
+    }
+    if (approvalGuard?.workspaceIsCurrent?.() === false) {
+      throw new CloudVideoError('The workspace is no longer active. No provider request was sent.');
+    }
     const start = createRequest(apiProvider, input, prompt, image);
     signal.throwIfAborted();
-    const { id } = await requestJson(start.url, apiProvider, saved.apiKey, task, signal, start.body);
+    const { id } = await requestJson(start.url, apiProvider, current.apiKey, task, signal, start.body);
     onTaskId(id);
     const url = taskUrl(apiProvider, id);
     for (;;) {
       await delay(this.pollIntervalMs, undefined, { signal });
-      const status = await readStatus(url, apiProvider, saved.apiKey, signal);
+      const status = await readStatus(url, apiProvider, current.apiKey, signal);
       if (status.progress !== undefined) progress(status.progress);
       if (status.running) continue;
       if (!status.video) throw new CloudVideoError('The provider did not finish the video. Check the task in its dashboard.');

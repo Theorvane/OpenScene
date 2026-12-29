@@ -64,19 +64,19 @@ describe('isolated CLI drives the existing OpenScene graph', () => {
     expect(first.pendingApproval?.toolName).toBe('transcribeProjectVideoRange');
     expect(transcribed).not.toHaveBeenCalled(); expect(edited).not.toHaveBeenCalled();
     expect(fixture.images).toBeGreaterThan(0);
-    const second = await manager.respondToApproval({ conversationId: send.conversationId, toolCallId: first.pendingApproval!.toolCallId, decision: 'approve' });
+    const second = await manager.respondToApproval({ conversationId: send.conversationId, proposalId: first.pendingApproval!.proposalId, toolCallId: first.pendingApproval!.toolCallId, decision: 'approve' });
     expect(transcribed).toHaveBeenCalledTimes(1);
     expect(second.pendingApproval?.toolName).toBe('createProjectEdit');
     expect(edited).not.toHaveBeenCalled();
-    const final = await manager.respondToApproval({ conversationId: send.conversationId, toolCallId: second.pendingApproval!.toolCallId, decision: 'approve' });
+    const final = await manager.respondToApproval({ conversationId: send.conversationId, proposalId: second.pendingApproval!.proposalId, toolCallId: second.pendingApproval!.toolCallId, decision: 'approve' });
     expect(final.status).toBe('idle'); expect(edited).toHaveBeenCalledTimes(1);
     expect(final.messages.at(-1)?.text).toContain('saved child edit-1');
   });
   it('does not execute a denied edit or repeat it after receiving denial evidence', async () => {
     const { manager, edited } = session();
     const first = await manager.sendMessage(send);
-    const second = await manager.respondToApproval({ conversationId: send.conversationId, toolCallId: first.pendingApproval!.toolCallId, decision: 'approve' });
-    const final = await manager.respondToApproval({ conversationId: send.conversationId, toolCallId: second.pendingApproval!.toolCallId, decision: 'deny' });
+    const second = await manager.respondToApproval({ conversationId: send.conversationId, proposalId: first.pendingApproval!.proposalId, toolCallId: first.pendingApproval!.toolCallId, decision: 'approve' });
+    const final = await manager.respondToApproval({ conversationId: send.conversationId, proposalId: second.pendingApproval!.proposalId, toolCallId: second.pendingApproval!.toolCallId, decision: 'deny' });
     expect(edited).not.toHaveBeenCalled(); expect(final.status).toBe('idle');
     expect(final.messages.at(-1)?.text).toContain('denied');
   });
