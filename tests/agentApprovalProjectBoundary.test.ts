@@ -66,7 +66,7 @@ it('drains the conversation queue in order and lets a follow-up interrupt an act
 
 it.each(['before', 'during'])('rejects an approval when the project changes %s preparation', async (when) => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
- const proposal = {toolCallId:"call-A", toolName:"editProject", args:{projectId:"A", operations:[]}};
+ const proposal = { proposalId: 'proposal-A', toolCallId:"call-A", toolName:"editProject", args:{projectId:"A", operations:[]}};
  const approve = vi.fn(async () => ({ok:true,value:{messages:[],pendingApproval:null,status:"idle"}}));
  Object.assign(window,{videoTool:{agentChatHistoryList:async()=>({ok:true,value:[]}),agentChatSend:async()=>({ok:true,value:{messages:[],pendingApproval:proposal,status:"awaiting-approval"}}),agentChatApprove:approve}});
  let controller!: ReturnType<typeof useAgentChat>;
@@ -97,7 +97,7 @@ it.each(['before', 'during'])('rejects an approval when the project changes %s p
 it('shares conversation, draft and pending work across edit tabs of one root project', async () => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  let release!: (value: unknown) => void;
- const proposal = { toolCallId: 'edit-one', toolName: 'createProjectEdit', args: { projectId: 'child-one', operations: [] } };
+ const proposal = { proposalId: 'proposal-edit-one', toolCallId: 'edit-one', toolName: 'createProjectEdit', args: { projectId: 'child-one', operations: [] } };
  const send = vi.fn((_input: unknown) => new Promise(resolve => { release = resolve; }));
  const approve = vi.fn(async () => ({ ok: true, value: { messages: [{ id: 'done', role: 'assistant', text: 'Done' }], pendingApproval: null, status: 'idle' } }));
  Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send, agentChatApprove: approve } });
@@ -121,7 +121,7 @@ it('shares conversation, draft and pending work across edit tabs of one root pro
   await draw('child-one');
   expect(controller.pendingApproval).toEqual(proposal);
   await act(async () => controller.respondToApproval('always'));
-  expect(approve).toHaveBeenCalledWith(expect.objectContaining({ conversationId, toolCallId: 'edit-one' }));
+  expect(approve).toHaveBeenCalledWith(expect.objectContaining({ conversationId, proposalId: 'proposal-edit-one', toolCallId: 'edit-one' }));
   expect(controller.error).toBeUndefined();
   expect(controller.messages.at(-1)?.text).toBe('Done');
  } finally { await act(async () => root.unmount()); }

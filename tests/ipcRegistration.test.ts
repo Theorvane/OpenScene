@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => {
     packaged: true,
     dialogResponse: 0,
     flowLoginResult: null as unknown,
-    flowLoginCalls: [] as unknown[]
+    flowLoginCalls: [] as unknown[],
+    flowStatusHook: null as (() => void) | null
   };
   const ipcHandlers = new Map<string, AnyFunction>();
   const ipcListeners = new Map<string, AnyFunction>();
@@ -159,6 +160,7 @@ vi.mock('../src/main/googleFlowCli', async importOriginal => {
       return mocks.state.flowLoginResult;
     }
     async getStatus() {
+      mocks.state.flowStatusHook?.();
       return { installed: true, uvAvailable: true, authenticated: true, settings: { profile: 'default', browserVisibility: 'auto' } };
     }
     async install() { return this.getStatus(); }
@@ -290,6 +292,34 @@ describe('production startup IPC registration', () => {
     } finally {
       activeWindow.destroyed = false;
       mocks.electron.dialog.showOpenDialog = originalOpen;
+      mocks.electron.dialog.showMessageBox = originalMessage;
+    }
+  });
+
+  it('rejects approval when the workspace closes during the Flow status refresh', async () => {
+    const activeWindow = mocks.windows[0]!;
+    const trusted = { sender: activeWindow.webContents, senderFrame: activeWindow.webContents.mainFrame };
+    const originalOpenDialog = mocks.electron.dialog.showOpenDialog;
+    const originalMessage = mocks.electron.dialog.showMessageBox;
+    try {
+      mocks.electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [userDataDir] });
+      const created: unknown = await mocks.ipcHandlers.get(IPC_CHANNELS.projectsCreate)!(trusted, { name: 'Status refresh close' });
+      expect(created).toMatchObject({ ok: true, value: { cancelled: false } });
+      const projectId = (created as { value: { project: { id: string } } }).value.project.id;
+      let statusCalls = 0;
+      mocks.electron.dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      mocks.state.flowStatusHook = () => {
+        statusCalls += 1;
+        if (statusCalls === 2) activeWindow.destroyed = true;
+      };
+      expect(await mocks.ipcHandlers.get(PRODUCTION_ASSET_CHANNELS.generateImage)!(trusted, {
+        projectId, prompt: 'Workspace lost during refresh', provider: 'google-flow', model: 'nano2'
+      })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+      expect(statusCalls).toBeGreaterThanOrEqual(2);
+    } finally {
+      mocks.state.flowStatusHook = null;
+      activeWindow.destroyed = false;
+      mocks.electron.dialog.showOpenDialog = originalOpenDialog;
       mocks.electron.dialog.showMessageBox = originalMessage;
     }
   });

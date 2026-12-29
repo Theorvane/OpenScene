@@ -26,7 +26,7 @@ export type SpeechGenerationApprovalRequest = {
 function scriptSummary(script: string): string {
   return script.length > 500 ? `${script.slice(0, 500)}…` : script;
 }
-type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: AbortController; done: Promise<void>; settled: boolean; directory?: string | undefined; path?: string | undefined; byteLength?: number; handles: Set<FileHandle>; cleanupPromise?: Promise<void> | undefined; importPromise?: Promise<ApiResponse<{ projectId: string; asset: MediaAsset }>>; importedAssetId?: string };
+type Entry = { job: SpeechJob; input: SpeechStart; epoch: number; controller: AbortController; done: Promise<void>; settled: boolean; directory?: string | undefined; path?: string | undefined; byteLength?: number; handles: Set<FileHandle>; cleanupPromise?: Promise<void> | undefined; importPromise?: Promise<ApiResponse<{ projectId: string; asset: MediaAsset }>>; importedAssetId?: string; approvalGuard?: (() => boolean | Promise<boolean>) | undefined };
 export class SpeechGenerationService {
   private entries = new Map<string, Entry>();
   private epochs: Record<SpeechProvider, number> = { openai_tts: 0, elevenlabs: 0 };
@@ -38,7 +38,7 @@ export class SpeechGenerationService {
     private readonly assets: Pick<AssetLibraryStore, 'import' | 'updateMetadata'>,
     private readonly credentials: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
     private readonly notify: (projectId: string, asset: MediaAsset) => void,
-    private readonly dependencies: { synthesize?: typeof synthesizeSpeech; fetcher?: typeof fetch; confirmGeneration?: (request: SpeechGenerationApprovalRequest) => Promise<boolean> } = {}) {}
+    private readonly dependencies: { synthesize?: typeof synthesizeSpeech; fetcher?: typeof fetch; confirmGeneration?: (request: SpeechGenerationApprovalRequest) => Promise<boolean | (() => boolean | Promise<boolean>)> } = {}) {}
   private async credential(provider: SpeechProvider) {
     const raw = await this.credentials.getCredentialValue(slot(provider)); return raw ? savedConnection.parse(JSON.parse(raw)) : null;
   }
@@ -81,8 +81,9 @@ export class SpeechGenerationService {
       const saved = await this.credential(input.provider);
       if (this.configuring[input.provider] || !saved || saved.id !== input.connectionId || epoch !== this.epochs[input.provider] || cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Refresh the speech API connection.');
       if (input.provider === 'openai_tts' && !(OPENAI_SPEECH_VOICES as readonly string[]).includes(input.voiceId)) return fail('INVALID_INPUT', 'Choose an available OpenAI voice.');
+      let approvalGuard: (() => boolean | Promise<boolean>) | undefined;
       if (approvalContext !== 'agent-graph') {
-        const approved = await (this.dependencies.confirmGeneration ?? (async () => false))({
+        const confirmation = await (this.dependencies.confirmGeneration ?? (async () => false))({
           projectId: input.projectId,
           provider: SPEECH_PROVIDERS[input.provider].label,
           model: SPEECH_PROVIDERS[input.provider].model,
@@ -90,15 +91,18 @@ export class SpeechGenerationService {
           transmission: `Sends the script and voice settings (${input.voiceId}, ${input.delivery}, ${input.speed}x) to the ${SPEECH_PROVIDERS[input.provider].label} speech API using the saved connection.`,
           cost: 'Unknown — paid provider API charges may apply even if generation is cancelled.'
         });
+        approvalGuard = typeof confirmation === 'function' ? confirmation : undefined;
+        const approved = approvalGuard ? await approvalGuard() : confirmation;
         if (!approved) return fail('PERMISSION_DENIED', 'Voice generation was cancelled or not approved. No provider request was sent.');
         if (cancellation?.aborted || this.stopped) return fail('INVALID_INPUT', 'Voice generation was cancelled before sending.');
         if (this.configuring[input.provider] || epoch !== this.epochs[input.provider]) return fail('INVALID_INPUT', 'The speech connection changed before generation. Review the request again.');
         const current = await this.credential(input.provider);
         if (!current || current.id !== saved.id || current.apiKey !== saved.apiKey) return fail('INVALID_INPUT', 'The speech connection changed before generation. Review the request again.');
         if (!await savedProjectRoot(this.projects, input.projectId)) return fail('INVALID_INPUT', 'The voice target project is unavailable.');
+        if (approvalGuard && !await approvalGuard()) return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
       }
       const job: SpeechJob = { jobId: randomUUID(), projectId: input.projectId, provider: input.provider, status: 'generating' };
-      const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), settled: false, handles: new Set() };
+      const entry: Entry = { job, input, epoch, controller: new AbortController(), done: Promise.resolve(), settled: false, handles: new Set(), ...(approvalGuard ? { approvalGuard } : {}) };
       const abort = () => entry.controller.abort();
       cancellation?.addEventListener('abort', abort, { once: true });
       if (cancellation?.aborted) entry.controller.abort();
@@ -111,6 +115,7 @@ export class SpeechGenerationService {
       const saved = await this.credential(entry.input.provider);
       signal.throwIfAborted();
       if (this.configuring[entry.input.provider] || !saved || saved.id !== entry.input.connectionId || this.epochs[entry.input.provider] !== entry.epoch || this.stopped) throw new Error('Connection changed');
+      if (entry.approvalGuard && !await entry.approvalGuard()) throw new Error('Workspace inactive');
       const audio = await (this.dependencies.synthesize ?? synthesizeSpeech)(entry.input, saved.apiKey, signal);
       signal.throwIfAborted();
       if (this.epochs[entry.input.provider] !== entry.epoch || this.stopped || [...this.entries.values()].reduce((sum, value) => sum + (value.byteLength ?? 0), 0) + audio.bytes.length > 128_000_000) throw new Error('Preview limit');

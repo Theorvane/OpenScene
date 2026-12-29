@@ -132,7 +132,7 @@ type DirectGenerationRequest = {
 };
 
 /** Main-owned per-invocation consent for direct UI provider calls. */
-async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean> {
+async function confirmDirectGeneration(request: DirectGenerationRequest): Promise<boolean | (() => Promise<boolean>)> {
   const workspaceWindow = reaAnalysisWindow;
   if (!workspaceWindow || workspaceWindow.isDestroyed()) return false;
   const workspaceContents = workspaceWindow.webContents;
@@ -146,6 +146,10 @@ async function confirmDirectGeneration(request: DirectGenerationRequest): Promis
     if (typeof frame.isDestroyed === 'function' && frame.isDestroyed()) return false;
     if (workspaceFrameUrl !== undefined && frame.url !== workspaceFrameUrl) return false;
     return true;
+  };
+  const assertWorkspaceActive = async (): Promise<boolean> => {
+    if (!workspaceIsCurrent()) return false;
+    return await projectStore.open(request.projectId).catch(() => null) !== null;
   };
   if (!workspaceIsCurrent()) return false;
   const project = await projectStore.open(request.projectId).catch(() => null);
@@ -170,7 +174,7 @@ async function confirmDirectGeneration(request: DirectGenerationRequest): Promis
   if (!workspaceIsCurrent() || result.response !== 1) return false;
   const reopened = await projectStore.open(request.projectId).catch(() => null);
   if (!reopened || !workspaceIsCurrent()) return false;
-  return true;
+  return assertWorkspaceActive;
 }
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);

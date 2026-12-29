@@ -76,7 +76,7 @@ export function createProductionAssetService(
   referenceDirectory: string,
   getGeminiKey: () => Promise<string | undefined>,
   googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateImage'>,
-  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean> = async () => false
+  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean | (() => boolean | Promise<boolean>)> = async () => false
 ) {
   let generating = false;
   const shutdown = new AbortController();
@@ -139,7 +139,7 @@ export function createProductionAssetService(
           const destination = flowBefore.settings.projectId ?? 'Google Flow default project';
           const referenceAssetIds = input.referenceAssetIds ?? [];
           const referenceLabels = referenceAssetIds.map(refId => project.assets.find(asset => asset.id === refId)?.displayName ?? refId);
-          const approved = await confirmGeneration({
+          const confirmation = await confirmGeneration({
             projectId: input.projectId,
             provider: 'Google Flow',
             model: input.model ?? 'nano2',
@@ -147,6 +147,8 @@ export function createProductionAssetService(
             transmission: `Sends the prompt${referenceLabels.length ? ` and selected reference image(s): ${referenceLabels.join(', ')}` : ''} through your signed-in Google Flow session as ${account}, destination project: ${destination}.`,
             cost: '0 Flow credits (daily image quota); applicable credit cap: none for image generation. Other provider charges are unknown.'
           });
+          const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
+          const approved = approvalGuard ? await approvalGuard() : confirmation;
           if (!approved || shutdown.signal.aborted) {
             return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
           }
@@ -178,12 +180,16 @@ export function createProductionAssetService(
           if (signal.aborted) {
             return fail('PERMISSION_DENIED', 'Image generation was cancelled before sending. No provider request was sent.');
           }
+          if (approvalGuard && !await approvalGuard()) {
+            return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
+          }
           const generated = await googleFlow.generateImage({
             prompt: input.prompt,
             model: input.model ?? 'nano2',
             aspectRatio: input.aspectRatio ?? '16:9',
             ...(referenceImagePaths.length ? { referenceImagePaths } : {}),
-            outputDirectory: directory
+            outputDirectory: directory,
+            approvedSettings: { ...flowBefore.settings }
           }, signal);
           const bytes = await readFile(generated.filePath);
           const format = detectImageFormat(bytes);
@@ -202,7 +208,7 @@ export function createProductionAssetService(
 
         const key = await getGeminiKey();
         if (!key) return fail('INVALID_INPUT', 'Connect Gemini API in AI provider accounts to generate an image.');
-        const approved = await confirmGeneration({
+        const confirmation = await confirmGeneration({
           projectId: input.projectId,
           provider: 'Gemini API',
           model,
@@ -210,12 +216,17 @@ export function createProductionAssetService(
           transmission: 'Sends the prompt to Gemini using the connected Gemini API key.',
           cost: 'Unknown — provider API charges may apply to the connected Gemini account.'
         });
+        const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
+        const approved = approvalGuard ? await approvalGuard() : confirmation;
         if (!approved || shutdown.signal.aborted) {
           return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
         }
         if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
         if (await getGeminiKey() !== key) {
           return fail('INVALID_INPUT', 'The Gemini connection changed before generation. Review the request again.');
+        }
+        if (approvalGuard && !await approvalGuard()) {
+          return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
         }
         const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(180_000)]);
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {

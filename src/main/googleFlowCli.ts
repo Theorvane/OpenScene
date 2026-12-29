@@ -89,6 +89,7 @@ export type GflowVideoGenerateRequest = {
   readonly maxCredits?: number;
   readonly outputDirectory: string;
   readonly outputFilePath?: string;
+  readonly approvedSettings?: GoogleFlowSettings;
 };
 
 export type GflowImageGenerateRequest = {
@@ -99,6 +100,7 @@ export type GflowImageGenerateRequest = {
   readonly projectId?: string;
   readonly outputDirectory: string;
   readonly outputFilePath?: string;
+  readonly approvedSettings?: GoogleFlowSettings;
 };
 
 export type GflowErrorDetails = {
@@ -351,6 +353,7 @@ export async function discoverExecutable(
 }
 
 export const defaultGflowRunner: GflowCommandRunner = async ({ executable, args, env, signal, timeoutMs }) => {
+  if (signal?.aborted) throw new GoogleFlowError({ message: 'Google Flow request was canceled.' });
   localProcesses.assertAvailable();
   const windows = process.platform === 'win32';
   const child = localProcesses.launch(() => windows
@@ -417,6 +420,13 @@ export const defaultGflowRunner: GflowCommandRunner = async ({ executable, args,
     }));
   });
 };
+
+function flowSettingsEqual(left: GoogleFlowSettings, right: GoogleFlowSettings): boolean {
+  return left.profile === right.profile
+    && left.browserVisibility === right.browserVisibility
+    && left.projectId === right.projectId
+    && left.maxCredits === right.maxCredits;
+}
 
 async function verifyContainedFile(directory: string, filePath: string): Promise<string> {
   const safeDirectory = await realpath(directory);
@@ -556,7 +566,7 @@ export class GoogleFlowCliService {
   }
 
   async getStatus(options: { readonly checkCredits?: boolean; readonly signal?: AbortSignal } = {}): Promise<GoogleFlowStatus> {
-    const settings = await this.getSettings();
+    const settings = { ...(await this.getSettings()) };
     const [gflow, uv] = await Promise.all([this.findGflow(), this.findUv()]);
     if (!gflow) {
       return {
@@ -588,6 +598,9 @@ export class GoogleFlowCliService {
       ...(options.signal ? { signal: options.signal } : {}),
       timeoutMs: DEFAULT_STATUS_TIMEOUT_MS
     }).catch(() => ({ exitCode: 1, stdout: '', stderr: '' }));
+    if (!flowSettingsEqual(settings, await this.getSettings())) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed while checking status. Review the request again.', charged: 'no' });
+    }
 
     const authJson = parseGflowJson(authResult.stdout);
     const authStatusText = asString(authJson?.status);
@@ -623,6 +636,10 @@ export class GoogleFlowCliService {
       } else if (creditsResult) {
         creditsError = parseGflowError(creditsResult, 'Could not read the current Flow credit balance.').message;
       }
+    }
+
+    if (!flowSettingsEqual(settings, await this.getSettings())) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed while checking status. Review the request again.', charged: 'no' });
     }
 
     return {
@@ -719,7 +736,11 @@ export class GoogleFlowCliService {
     if (!gflow) {
       throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating with Google Flow.' });
     }
-    const settings = await this.getSettings();
+    const currentSettings = await this.getSettings();
+    if (input.approvedSettings && !flowSettingsEqual(input.approvedSettings, currentSettings)) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed after approval. Review the request again.', charged: 'no' });
+    }
+    const settings: GoogleFlowSettings = { ...(input.approvedSettings ?? currentSettings) };
     const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-${randomUUID()}.mp4`);
     const args = buildGflowVideoArgs(input, settings, targetPath);
 
@@ -763,7 +784,11 @@ export class GoogleFlowCliService {
     if (!gflow) {
       throw new GoogleFlowError({ message: 'Install gflow-cli in Settings → Video generation APIs before generating images with Google Flow.' });
     }
-    const settings = await this.getSettings();
+    const currentSettings = await this.getSettings();
+    if (input.approvedSettings && !flowSettingsEqual(input.approvedSettings, currentSettings)) {
+      throw new GoogleFlowError({ message: 'Google Flow settings changed after approval. Review the request again.', charged: 'no' });
+    }
+    const settings: GoogleFlowSettings = { ...(input.approvedSettings ?? currentSettings) };
     const targetPath = input.outputFilePath ?? join(input.outputDirectory, `flow-image-${randomUUID()}.png`);
     const args = buildGflowImageArgs(input, settings, targetPath);
 

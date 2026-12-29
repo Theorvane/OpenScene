@@ -1,11 +1,16 @@
-﻿import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GoogleFlowError } from '../src/main/googleFlowCli';
+﻿import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GoogleFlowCliService, GoogleFlowError, type GflowCommandRunner } from '../src/main/googleFlowCli';
 import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot, type CloudVideoApprovalRequest } from '../src/main/videoGenerationService';
 import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS, type GoogleFlowStatus } from '../src/shared/googleFlow';
 import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
 
-function fixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => true)) {
+function fixture(
+  confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest): Promise<boolean | (() => boolean | Promise<boolean>)> => true)
+) {
   const keys = new Map<string, string>();
   const store = {
     getCredentialValue: vi.fn(async (id: string) => keys.get(id)),
@@ -37,7 +42,9 @@ function changeFlowSettings(status: GoogleFlowStatus, change: FlowChange): void 
   else if (change === 'email') mutable.userEmail = 'second@example.com';
   else delete mutable.settings.maxCredits;
 }
-function flowFixture(confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest) => true)) {
+function flowFixture(
+  confirmGeneration = vi.fn(async (_request: CloudVideoApprovalRequest): Promise<boolean | (() => boolean | Promise<boolean>)> => true)
+) {
   const base = fixture(confirmGeneration);
   const status: GoogleFlowStatus = {
     installed: true,
@@ -164,9 +171,10 @@ describe('video generation connections', () => {
     expect(confirmGeneration).toHaveBeenCalledOnce();
     expect(confirmGeneration).toHaveBeenCalledWith(expect.objectContaining({
       transmission: expect.stringMatching(new RegExp(
-        `Duration 5s; format portrait \\(9:16\\); resolution 720p${image ? '; inputs: first-frame asset first-frame' : ''}`, 'u'
+        `Duration 5s; format ${image ? 'adaptive \\(matches first frame\\)' : 'portrait \\(9:16\\)'}; resolution 720p${image ? '; inputs: first-frame asset first-frame' : ''}`, 'u'
       ))
     }));
+    if (image) expect(confirmGeneration.mock.calls[0]?.[0].transmission).toContain('format adaptive');
     const [url, request] = fetch.mock.calls[0]!;
     expect(url).toBe(endpoint);
     expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture-key' } });
@@ -247,6 +255,78 @@ describe('video generation connections', () => {
       expect(f.googleFlow.generateVideo).not.toHaveBeenCalled();
     }
   );
+
+  it.each(['profile', 'projectId', 'maxCredits'] as const)(
+    'rejects Flow settings changed while the final auth status check is pending: %s',
+    async change => {
+      const root = await mkdtemp(join(tmpdir(), 'openscene-flow-auth-race-'));
+    try {
+      const settingsPath = join(root, 'google-flow-settings.json');
+      let authCalls = 0;
+      let releaseAuth!: () => void;
+      const authGate = new Promise<void>(resolve => { releaseAuth = resolve; });
+      let markAuthPending!: () => void;
+      const authStarted = new Promise<void>(resolve => { markAuthPending = resolve; });
+      const launches: string[][] = [];
+      const runner = vi.fn<GflowCommandRunner>(async ({ args }) => {
+        if (args[0] === 'auth' && args[1] === 'status') {
+          authCalls += 1;
+          if (authCalls === 2) { markAuthPending(); await authGate; }
+          return { exitCode: 0, stdout: JSON.stringify({ status: 'authenticated', user_email: 'first@example.com' }), stderr: '' };
+        }
+        if (args[0] === 'video' && args[1] === 'generate') {
+          launches.push([...args]);
+          return { exitCode: 0, stdout: JSON.stringify({ status: 'completed', media_id: 'flow-media' }), stderr: '' };
+        }
+        return { exitCode: 1, stdout: '', stderr: 'unexpected command' };
+      });
+      const cli = new GoogleFlowCliService(settingsPath, runner, async () => '/bin/gflow', async () => '/bin/uv');
+      await cli.updateSettings({
+        profile: 'default', browserVisibility: 'auto', projectId: '11111111-2222-4333-a444-555555555555', maxCredits: 12
+      });
+      const service = new VideoGenerationService(
+        { getCredentialValue: vi.fn(), setCredential: vi.fn() } as never,
+        { openPlaybackSource: vi.fn() } as never,
+        vi.fn(),
+        0,
+        cli,
+        vi.fn(async () => true)
+      );
+      const rendering = service.render('project', {
+        provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+        format: 'landscape', durationSeconds: 8, approved: true
+      }, 'Auth race', join(root, 'out.mp4'), new AbortController().signal, vi.fn(), vi.fn());
+      await authStarted;
+      if (change === 'profile') await cli.updateSettings({ profile: 'other' });
+      else if (change === 'projectId') await cli.updateSettings({ projectId: '22222222-2222-4333-a444-555555555555' });
+      else await cli.updateSettings({ maxCredits: null });
+      releaseAuth();
+      await expect(rendering).rejects.toThrow(/connection changed|settings changed/i);
+      expect(launches).toHaveLength(0);
+      expect(runner.mock.calls.some(([call]) => call.args[0] === 'video' || call.args[0] === 'image')).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+  );
+
+  it('stops before provider launch when the workspace guard turns false during status refresh', async () => {
+    const f = flowFixture();
+    let active = true;
+    f.confirmGeneration.mockImplementationOnce(async () => () => active);
+    f.googleFlow.getStatus
+      .mockResolvedValueOnce(structuredClone(f.status))
+      .mockImplementationOnce(async () => {
+        active = false;
+        return structuredClone(f.status);
+      });
+    await expect(f.service.render('project', {
+      provider: 'google-flow', connectionId: 'google-flow', model: 'veo-lite',
+      format: 'landscape', durationSeconds: 8, approved: true
+    }, 'Workspace lost', '/tmp/out.mp4', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toThrow(/workspace is no longer active/i);
+    expect(f.googleFlow.generateVideo).not.toHaveBeenCalled();
+  });
 
   it('stops before provider launch when cancelled during the Flow status refresh', async () => {
     const controller = new AbortController();

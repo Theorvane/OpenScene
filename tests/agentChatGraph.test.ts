@@ -102,12 +102,12 @@ describe('agent chat graph', () => {
     const first = await session.sendMessage({ conversationId, text: 'Save the brand default', modelId: 'qwen2.5-coder', approvalMode: 'auto-edit', activeProject });
     expect(first).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolName: name, toolCallId: 'save-brand-1' } });
     expect(save).not.toHaveBeenCalled();
-    const second = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-1', decision: 'always' });
+    const second = await session.respondToApproval({ conversationId, proposalId: first.pendingApproval!.proposalId, toolCallId: 'save-brand-1', decision: 'always' });
     expect(second).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolCallId: 'save-brand-2' } });
     expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: 'current', guidelines: 'White captions' });
-    const third = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-2', decision: 'deny' });
+    const third = await session.respondToApproval({ conversationId, proposalId: second.pendingApproval!.proposalId, toolCallId: 'save-brand-2', decision: 'deny' });
     expect(third).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolCallId: 'save-brand-3' } });
-    const finished = await session.respondToApproval({ conversationId, toolCallId: 'save-brand-3', decision: 'approve' });
+    const finished = await session.respondToApproval({ conversationId, proposalId: third.pendingApproval!.proposalId, toolCallId: 'save-brand-3', decision: 'approve' });
     expect(finished.status).toBe('idle');
     expect(save).toHaveBeenCalledTimes(1);
   });
@@ -243,6 +243,7 @@ describe('agent chat graph', () => {
     expect(first.pendingApproval?.approvalGroup).toBe('timeline-edit');
     const afterAlways = await scopedSession.respondToApproval({
       conversationId: 'c-perm',
+      proposalId: first.pendingApproval!.proposalId,
       toolCallId: first.pendingApproval!.toolCallId,
       decision: 'always'
     });
@@ -260,6 +261,7 @@ describe('agent chat graph', () => {
     expect(expFirst.pendingApproval?.approvalGroup).toBeUndefined();
     const expSecond = await exportSession.respondToApproval({
       conversationId: 'c-exp',
+      proposalId: expFirst.pendingApproval!.proposalId,
       toolCallId: expFirst.pendingApproval!.toolCallId,
       decision: 'always'
     });
@@ -276,6 +278,7 @@ describe('agent chat graph', () => {
     const asked = await session.sendMessage({ conversationId: 'c-deny', text: 'export it', modelId: 'qwen2.5-coder' });
     const denied = await session.respondToApproval({
       conversationId: 'c-deny',
+      proposalId: asked.pendingApproval!.proposalId,
       toolCallId: asked.pendingApproval!.toolCallId,
       decision: 'deny',
       feedback: 'Trim the intro first'
@@ -356,11 +359,11 @@ describe('agent chat graph', () => {
 
     const paused = await session.sendMessage({ conversationId: 'c3', text: 'export it', modelId: 'qwen2.5-coder' });
     expect(paused.status).toBe('awaiting-approval');
-    expect(paused.pendingApproval).toEqual({ toolCallId: 'call-2', toolName: MUTATING_TOOL_NAME, args: { projectId: 'proj-1' } });
+    expect(paused.pendingApproval).toEqual({ proposalId: expect.any(String), toolCallId: 'call-2', toolName: MUTATING_TOOL_NAME, args: { projectId: 'proj-1' } });
     // The tool must not have run yet.
     expect(paused.messages.some((m) => m.role === 'tool')).toBe(false);
 
-    const resumed = await session.respondToApproval({ conversationId: 'c3', toolCallId: 'call-2', decision: 'approve' });
+    const resumed = await session.respondToApproval({ conversationId: 'c3', proposalId: paused.pendingApproval!.proposalId, toolCallId: 'call-2', decision: 'approve' });
     expect(resumed.status).toBe('idle');
     expect(resumed.pendingApproval).toBeNull();
     const toolMessage = resumed.messages.find((m) => m.role === 'tool');
@@ -382,16 +385,24 @@ describe('agent chat graph', () => {
     expect(paused.pendingApproval?.toolCallId).toBe('call-stale');
 
     // Simulates a stale UI response — e.g. from a previous, already-resolved or unrelated proposal.
-    const mismatched = await session.respondToApproval({ conversationId: 'c6', toolCallId: 'call-from-a-different-turn', decision: 'approve' });
-
+    const mismatched = await session.respondToApproval({ conversationId: 'c6', proposalId: paused.pendingApproval!.proposalId, toolCallId: 'call-from-a-different-turn', decision: 'approve' });
     expect(mismatched.error).toBeDefined();
     // The action must still be pending, and the tool must not have run.
     expect(mismatched.status).toBe('awaiting-approval');
-    expect(mismatched.pendingApproval).toEqual({ toolCallId: 'call-stale', toolName: MUTATING_TOOL_NAME, args: { projectId: 'proj-1' } });
+    expect(mismatched.pendingApproval).toEqual({ proposalId: expect.any(String), toolCallId: 'call-stale', toolName: MUTATING_TOOL_NAME, args: { projectId: 'proj-1' } });
     expect(mismatched.messages.some((m) => m.role === 'tool')).toBe(false);
 
+    const staleProposal = await session.respondToApproval({ conversationId: 'c6', proposalId: 'stale-proposal-id', toolCallId: 'call-stale', decision: 'approve' });
+    expect(staleProposal.error).toBeDefined();
+    expect(staleProposal.status).toBe('awaiting-approval');
+    expect(staleProposal.messages.some((m) => m.role === 'tool')).toBe(false);
+    const missingProposal = await session.respondToApproval({ conversationId: 'c6', toolCallId: 'call-stale', decision: 'approve' } as never);
+    expect(missingProposal.error).toBeDefined();
+    expect(missingProposal.status).toBe('awaiting-approval');
+    expect(missingProposal.messages.some((m) => m.role === 'tool')).toBe(false);
+
     // The real pending proposal can still be resolved afterward.
-    const resumed = await session.respondToApproval({ conversationId: 'c6', toolCallId: 'call-stale', decision: 'approve' });
+    const resumed = await session.respondToApproval({ conversationId: 'c6', proposalId: paused.pendingApproval!.proposalId, toolCallId: 'call-stale', decision: 'approve' });
     expect(resumed.status).toBe('idle');
     expect(resumed.messages.some((m) => m.role === 'tool')).toBe(true);
   });
@@ -405,8 +416,8 @@ describe('agent chat graph', () => {
       new AIMessage('Okay, I will not export.')
     ]);
 
-    await session.sendMessage({ conversationId: 'c4', text: 'export it', modelId: 'qwen2.5-coder' });
-    const resumed = await session.respondToApproval({ conversationId: 'c4', toolCallId: 'call-3', decision: 'deny' });
+    const pending = await session.sendMessage({ conversationId: 'c4', text: 'export it', modelId: 'qwen2.5-coder' });
+    const resumed = await session.respondToApproval({ conversationId: 'c4', proposalId: pending.pendingApproval!.proposalId, toolCallId: 'call-3', decision: 'deny' });
 
     expect(resumed.status).toBe('idle');
     const toolMessage = resumed.messages.find((m) => m.role === 'tool');

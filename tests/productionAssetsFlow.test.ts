@@ -13,7 +13,9 @@ const VALID_PNG = Buffer.from([
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01
 ]);
 
-async function fixture(confirmGeneration = vi.fn(async (_request: ProductionImageApprovalRequest) => true)) {
+async function fixture(
+  confirmGeneration = vi.fn(async (_request: ProductionImageApprovalRequest): Promise<boolean | (() => boolean | Promise<boolean>)> => true)
+) {
   const root = await mkdtemp(join(tmpdir(), 'openscene-prod-assets-'));
   const projects = new ProjectStore(join(root, 'projects'));
   const assets = new AssetLibraryStore(join(root, 'projects'), projects);
@@ -221,9 +223,35 @@ describe('production reference images with Google Flow (0 credits)', () => {
         });
         expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', message: expect.stringMatching(/changed before generation/i) } });
         expect(f.generateImage).not.toHaveBeenCalled();
-      } finally {
-        await rm(f.root, { recursive: true, force: true });
+        } finally {
+          await rm(f.root, { recursive: true, force: true });
+        }
       }
+    );
+
+  it('stops before image provider launch when the workspace guard turns false during reference preparation', async () => {
+    const f = await fixture();
+    try {
+      let active = true;
+      f.confirmGeneration.mockImplementationOnce(async () => () => active);
+      const referencePath = join(f.root, 'guard-reference.png');
+      await writeFile(referencePath, VALID_PNG);
+      const reference = await f.assets.import({
+        projectId: f.project.id, sourcePath: referencePath, displayName: 'Reference.png', kind: 'image', mimeType: 'image/png'
+      });
+      const originalOpen = f.assets.openPlaybackSource.bind(f.assets);
+      vi.spyOn(f.assets, 'openPlaybackSource').mockImplementation(async (...args) => {
+        active = false;
+        return originalOpen(...args);
+      });
+      const result = await f.service.generateImage({
+        projectId: f.project.id, prompt: 'Workspace lost during preparation', provider: 'google-flow', model: 'nano2',
+        referenceAssetIds: [reference.id]
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/workspace is no longer active/i) } });
+      expect(f.generateImage).not.toHaveBeenCalled();
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
     }
-  );
+  });
 });

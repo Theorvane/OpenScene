@@ -7,6 +7,7 @@ import {
   buildGflowVideoArgs,
   candidateBinaryDirectories,
   candidateExecutableNames,
+  defaultGflowRunner,
   GoogleFlowCliService,
   GoogleFlowError,
   parseGflowError,
@@ -18,6 +19,7 @@ import {
   type GflowCommandRunner
 } from '../src/main/googleFlowCli';
 import { extractFlowProjectId, flowChromeProjectUrl } from '../src/main/googleFlowChrome';
+import { localProcesses } from '../src/main/localProcesses';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
 
 const FLOW_UUID = '11111111-2222-4333-a444-555555555555';
@@ -179,6 +181,46 @@ describe('Google Flow CLI adapter', () => {
     }, 'win32', 'C:\\Users\\alice');
     expect(winDirs.some(dir => dir.includes('gflow-cli'))).toBe(true);
     expect(winDirs.some(dir => dir.includes('.local'))).toBe(true);
+  });
+
+  it('does not spawn gflow when the signal is aborted during executable discovery', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'openscene-gflow-abort-'));
+    const launchSpy = vi.spyOn(localProcesses, 'launch');
+    try {
+      const controller = new AbortController();
+      let releaseDiscovery!: (value: string | undefined) => void;
+      const discovery = new Promise<string | undefined>(resolve => { releaseDiscovery = resolve; });
+      const service = new GoogleFlowCliService(join(root, 'settings.json'), defaultGflowRunner, () => discovery, async () => '/bin/uv');
+      const status = service.getStatus({ checkCredits: false, signal: controller.signal });
+      controller.abort();
+      releaseDiscovery('/bin/gflow');
+      await expect(status).resolves.toMatchObject({ installed: true, authenticated: false });
+      expect(launchSpy).not.toHaveBeenCalled();
+    } finally {
+      launchSpy.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects video and image launches when approved Flow settings drift before spawn', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'openscene-gflow-approval-'));
+    try {
+      const runner = vi.fn<GflowCommandRunner>(async () => ({ exitCode: 0, stdout: '{}', stderr: '' }));
+      const service = new GoogleFlowCliService(join(root, 'settings.json'), runner, async () => '/bin/gflow', async () => '/bin/uv');
+      const approved = await service.updateSettings({
+        profile: 'default', browserVisibility: 'auto', projectId: FLOW_UUID, maxCredits: 5
+      });
+      await service.updateSettings({ maxCredits: 9 });
+      await expect(service.generateVideo({
+        prompt: 'Approved settings drift', model: 'veo-lite', aspectRatio: '16:9', outputDirectory: root, approvedSettings: approved
+      })).rejects.toThrow(/settings changed after approval/i);
+      await expect(service.generateImage({
+        prompt: 'Approved settings drift', model: 'nano2', aspectRatio: '1:1', outputDirectory: root, approvedSettings: approved
+      })).rejects.toThrow(/settings changed after approval/i);
+      expect(runner).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('persists settings, reads live status/credits, installs, and enforces profile lock and output containment', async () => {

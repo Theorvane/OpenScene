@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readRestoredEditResult } from './agentChatRestoredEdits';
 import type { ProjectEditFamily } from '../shared/projectEditFamily';
 import { agentApprovalGroup, TIMELINE_APPROVAL_TOOL_NAMES } from '../shared/agentApprovalGroups';
@@ -344,6 +345,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
         const proposal: AgentToolCallProposal = {
+          proposalId: randomUUID(),
           toolCallId: call.id,
           toolName: call.name,
           ...(scope !== undefined && group ? { approvalGroup: group } : {}),

@@ -16,7 +16,7 @@ function fixture() {
     get: vi.fn(() => ({ ok: true, value: { jobId: 'job', projectId: 'child', status: 'ready' } })), cancel: vi.fn(async () => ({})),
     import: vi.fn(async () => ({ ok: true, value: { projectId: 'child', asset: { id: 'audio', displayName: 'Voice.wav', metadata: { durationMs: 1000 } } } })) };
   const tools = createSpeechGenerationTools(service as never, projects as never);
-  return { projects, service, tools, generate: tools.find(item => item.name === 'generateProjectSpeech')! };
+  return { projects, service, tools, generate: tools.find(item => item.name === GENERATE_PROJECT_SPEECH_TOOL_NAME)! };
 }
 it('requires fresh same-family metadata before synthesis and returns opaque saved audio references', async () => {
   const { generate, service } = fixture();
@@ -32,9 +32,9 @@ it('does not reuse an always approval for another paid voice request', async () 
     createModel: () => ({ invoke: async () => step < 2 ? new AIMessage({ content: '', tool_calls: [{ id: `speech-${step++}`, name: GENERATE_PROJECT_SPEECH_TOOL_NAME, args }] }) : new AIMessage('Finished') }) }));
   const first = await session.sendMessage({ conversationId: 'voice', text: 'Generate narration', modelId: 'qwen2.5-coder', activeProject: context });
   expect(first.pendingApproval?.toolCallId).toBe('speech-0'); expect(service.start).not.toHaveBeenCalled();
-  const second = await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-0', decision: 'always' });
+  const second = await session.respondToApproval({ conversationId: 'voice', proposalId: first.pendingApproval!.proposalId, toolCallId: 'speech-0', decision: 'always' });
   expect(service.start).toHaveBeenCalledOnce(); expect(second.pendingApproval?.toolCallId).toBe('speech-1');
-  await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
+  await session.respondToApproval({ conversationId: 'voice', proposalId: second.pendingApproval!.proposalId, toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
 });
 it('does not let an ordinary edit approval authorize speech generation', async () => {
   const { tools, projects, service } = fixture();
@@ -58,12 +58,27 @@ it('does not let an ordinary edit approval authorize speech generation', async (
   }));
   const first = await session.sendMessage({ conversationId: 'voice-edit', text: 'Trim then narrate', modelId: 'qwen2.5-coder', activeProject: context });
   expect(first.pendingApproval).toMatchObject({ toolName: 'trimTimelineClip', toolCallId: 'reused-call' });
-  const second = await session.respondToApproval({ conversationId: 'voice-edit', toolCallId: 'reused-call', decision: 'always' });
+  const editProposalId = first.pendingApproval!.proposalId;
+  const second = await session.respondToApproval({ conversationId: 'voice-edit', proposalId: editProposalId, toolCallId: 'reused-call', decision: 'always' });
   expect(edit).toHaveBeenCalledOnce();
   expect(second.pendingApproval).toMatchObject({ toolName: GENERATE_PROJECT_SPEECH_TOOL_NAME, toolCallId: 'reused-call' });
+  const speechProposal = second.pendingApproval!;
+  expect(speechProposal.proposalId).not.toBe(editProposalId);
   expect(service.start).not.toHaveBeenCalled();
-  await session.respondToApproval({ conversationId: 'voice-edit', toolCallId: 'reused-call', decision: 'deny' });
+
+  const stale = await session.respondToApproval({ conversationId: 'voice-edit', proposalId: editProposalId, toolCallId: 'reused-call', decision: 'approve' });
+  expect(stale).toMatchObject({ status: 'awaiting-approval', pendingApproval: { proposalId: speechProposal.proposalId, toolName: GENERATE_PROJECT_SPEECH_TOOL_NAME, toolCallId: 'reused-call' } });
+  expect(stale.error).toBeDefined();
   expect(service.start).not.toHaveBeenCalled();
+
+  const missing = await session.respondToApproval({ conversationId: 'voice-edit', toolCallId: 'reused-call', decision: 'approve' } as never);
+  expect(missing).toMatchObject({ status: 'awaiting-approval', pendingApproval: { proposalId: speechProposal.proposalId, toolName: GENERATE_PROJECT_SPEECH_TOOL_NAME, toolCallId: 'reused-call' } });
+  expect(missing.error).toBeDefined();
+  expect(service.start).not.toHaveBeenCalled();
+
+  const approved = await session.respondToApproval({ conversationId: 'voice-edit', proposalId: speechProposal.proposalId, toolCallId: 'reused-call', decision: 'approve' });
+  expect(service.start).toHaveBeenCalledOnce();
+  expect(approved.status).toBe('idle');
 });
 it('saves already-generated speech without starting another generation', async () => {
   const { tools, service } = fixture();
