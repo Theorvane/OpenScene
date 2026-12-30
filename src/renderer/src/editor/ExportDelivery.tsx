@@ -57,7 +57,7 @@ export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
         setStatus({ text: result.error.message, error: true });
         return;
       }
-      const message = result.value.kind === 'remoteDraft' ? 'Sent to TikTok. Open your TikTok inbox to finish posting.'
+      const message = result.value.kind === 'draft' ? 'Sent to TikTok. Open your TikTok inbox to finish posting.'
         : result.value.kind === 'published' ? 'Reel published on Instagram.' : 'Upload accepted by YouTube. Check processing in YouTube Studio.';
       setStatus({ text: t(message), error: false });
     } catch {

@@ -1,17 +1,14 @@
 ﻿import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, open, rename, rm } from 'node:fs/promises';
+import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import {
-  PUBLISH_PLATFORMS, PublishOperationError, PublishValidationError, resolvePublishTarget,
-  type PublishAccount, type PublishCredentials, type PublishMedia, type PublishReceipt, type PublishPlatform
-} from '../shared/publishing';
+import { PUBLISH_PLATFORMS, type PublishAccount, type PublishReceipt, type PublishPlatform } from '../shared/publishing';
 import type { ApiResponse } from '../shared/models';
 import type { CredentialStore } from './credentialStore';
 import type { ExportIpcService } from './exportIpcService';
 import { fail, ok } from './ipcResponses';
-import { getPublishAdapter } from './publishVideo';
+import { authorizePublishAccount, requestPublishToken } from './publishOAuth';
+import { INSTAGRAM_API, platformJson, sendVideo } from './publishVideo';
 
 const platformSchema = z.enum(['youtube', 'tiktok', 'instagram']);
 const jobId = z.string().regex(/^[\w-]{1,128}$/u);
@@ -24,9 +21,10 @@ const credentialsSchema = z.object({
   refreshToken: z.string().optional(), expiresAt: z.number().optional(),
   clientId: z.string().optional(), clientSecret: z.string().optional()
 });
+type Credentials = z.infer<typeof credentialsSchema>;
+const identifier = z.string().regex(/^[\w.-]{1,200}$/u);
 export const PUBLISH_CREDENTIAL_PREFIX = '@publishing/';
 const key = (platform: PublishPlatform): string => `${PUBLISH_CREDENTIAL_PREFIX}${platform}`;
-const mp4MajorBrands = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'M4V ', 'avc1', 'dash']);
 
 export function createPublishingService(
   store: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
@@ -36,7 +34,7 @@ export function createPublishingService(
   const lifecycle = new AbortController();
   const connecting = new Set<PublishPlatform>();
   let uploading = false;
-  const load = async (platform: PublishPlatform): Promise<PublishCredentials | null> => {
+  const load = async (platform: PublishPlatform): Promise<Credentials | null> => {
     const saved = await store.getCredentialValue(key(platform));
     return saved ? credentialsSchema.parse(JSON.parse(saved)) : null;
   };
@@ -58,19 +56,42 @@ export function createPublishingService(
         clientSecret: z.string().trim().max(512).optional(), accessToken: z.string().trim().max(8192).optional(),
         instagramAccountId: z.string().trim().regex(/^\d{1,32}$/u).optional() }).safeParse(payload);
       if (!parsed.success || lifecycle.signal.aborted) return fail('INVALID_INPUT', 'Enter valid platform credentials.');
-      const { platform } = parsed.data;
+      const { platform, clientId, clientSecret, accessToken, instagramAccountId } = parsed.data;
       if (connecting.has(platform) || uploading) return fail('INVALID_INPUT', 'A publishing request is already running.');
       connecting.add(platform);
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(180_000)]);
       try {
-        const credentials = await getPublishAdapter(platform).connect(parsed.data, { openBrowser, signal });
+        let credentials: Credentials;
+        if (platform === 'instagram') {
+          if (!accessToken || !instagramAccountId) {
+            return fail('INVALID_INPUT', 'Enter an Instagram professional account ID and a Facebook user access token.');
+          }
+          const options = { headers: { Authorization: `Bearer ${accessToken}` }, signal };
+          const profile = await platformJson(`${INSTAGRAM_API}/${instagramAccountId}?fields=id,username`,
+            z.object({ id: identifier, username: z.string().trim().min(1).max(128) }), options);
+          await platformJson(`${INSTAGRAM_API}/${profile.id}/content_publishing_limit?fields=quota_usage`,
+            z.object({ data: z.array(z.object({ quota_usage: z.number() })).min(1) }), options);
+          credentials = { accountId: profile.id, label: '@' + profile.username, accessToken };
+        } else {
+          if (!clientId || !clientSecret) return fail('INVALID_INPUT', 'Provide the developer app client ID and client secret.');
+          const token = await authorizePublishAccount(platform, { clientId, clientSecret }, openBrowser, signal);
+          const options = { headers: { Authorization: `Bearer ${token.access_token}` }, signal };
+          const profile = platform === 'youtube'
+            ? (await platformJson('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+              z.object({ items: z.array(z.object({ id: identifier, snippet: z.object({ title: z.string().min(1).max(200) }) })).min(1).max(1) }), options))
+              .items.map(row => ({ id: row.id, label: row.snippet.title }))[0]!
+            : await platformJson('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',
+              z.object({ data: z.object({ user: z.object({ open_id: identifier, display_name: z.string().min(1).max(200) }) }) }), options)
+              .then(row => ({ id: row.data.user.open_id, label: row.data.user.display_name }));
+          if (!token.refresh_token) throw new Error('The platform did not grant offline access. Reconnect and approve the requested permissions.');
+          credentials = { accountId: profile.id, label: profile.label, accessToken: token.access_token,
+            refreshToken: token.refresh_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000, clientId, clientSecret };
+        }
         signal.throwIfAborted();
         await store.setCredential(key(platform), JSON.stringify(credentials));
         return ok({ platform, id: credentials.accountId, label: credentials.label });
       } catch (error) {
-        if (error instanceof PublishValidationError) return fail('INVALID_INPUT', error.message);
-        if (error instanceof PublishOperationError) return fail('PERMISSION_DENIED', error.message);
-        return fail('PERMISSION_DENIED', 'The platform did not return a valid publishing account.');
+        return fail('PERMISSION_DENIED', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not return a valid publishing account.');
       } finally {
         connecting.delete(platform);
       }
@@ -98,41 +119,20 @@ export function createPublishingService(
         if (account.accountId !== input.accountId) {
           return fail('PERMISSION_DENIED', 'The publishing account changed. Reopen the export dialog to confirm the current account.');
         }
-        const adapter = getPublishAdapter(input.platform);
-        const capabilities = adapter.capabilities({ platform: input.platform, id: account.accountId, label: account.label });
-        const file = await open(output.value, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
-        if (!file) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video result is not available.');
-        let size = 0;
-        try {
-          const stats = await file.stat();
-          if (!stats.isFile() || stats.size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
-          const header = Buffer.alloc(12);
-          const { bytesRead } = await file.read(header, 0, header.length, 0);
-          if (bytesRead !== header.length || header.readUInt32BE(0) < 16 || header.subarray(4, 8).toString('latin1') !== 'ftyp' ||
-            !mp4MajorBrands.has(header.subarray(8, 12).toString('latin1'))) {
-            return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is not a valid MP4 file.');
-          }
-          size = stats.size;
-        } finally {
-          await file.close();
-        }
-        const media: PublishMedia = { kind: 'video', format: 'mp4', mimeType: 'video/mp4', path: output.value, sizeBytes: size };
-        const target = resolvePublishTarget(input);
-        adapter.validate(target, media);
         const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(15 * 60_000)]);
-        if ((account.expiresAt ?? 0) < Date.now() + 60_000 && capabilities.supportsRefresh) {
+        if (input.platform !== 'instagram' && (account.expiresAt ?? 0) < Date.now() + 60_000) {
           if (!account.clientId || !account.clientSecret || !account.refreshToken) return fail('PERMISSION_DENIED', 'Reconnect the publishing account.');
-          account = await adapter.refresh(account, signal);
+          const token = await requestPublishToken(input.platform, { clientId: account.clientId, clientSecret: account.clientSecret },
+            { grant_type: 'refresh_token', refresh_token: account.refreshToken }, signal);
+          account = { ...account, accessToken: token.access_token, refreshToken: token.refresh_token ?? account.refreshToken,
+            expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
           await store.setCredential(key(input.platform), JSON.stringify(account));
         }
-        const request = { target, media, credentials: account, signal };
-        const session = await adapter.prepareUpload(request);
-        const transfer = await adapter.transfer(request, session);
-        return ok(await adapter.submit(request, session, transfer));
+        const size = (await stat(output.value)).size;
+        if (size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
+        return ok(await sendVideo(input, account, output.value, size, signal));
       } catch (error) {
-        if (error instanceof PublishValidationError) return fail('INVALID_INPUT', error.message);
-        if (error instanceof PublishOperationError) return fail('UNKNOWN_ERROR', error.message);
-        return fail('UNKNOWN_ERROR', 'The platform did not acknowledge the upload. Check the account before retrying.');
+        return fail('UNKNOWN_ERROR', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not acknowledge the upload. Check the account before retrying.');
       } finally {
         uploading = false;
       }
