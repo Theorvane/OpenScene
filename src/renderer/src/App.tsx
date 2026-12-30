@@ -104,6 +104,10 @@ export function App(): ReactElement {
   const activeProjectIdRef = useRef(projectId);
   activeProjectIdRef.current = projectId;
   const chatRestoreTokenRef = useRef(0);
+  const handleChatLockChange = useCallback((locked: boolean): void => {
+    if (locked) chatRestoreTokenRef.current += 1;
+    setAgentLocked(locked);
+  }, []);
   const [previewSelection, setPreviewSelection] = useState<{ projectId: string; source: boolean } | null>(null);
   const reopenProject = useRef(editor.openProject);
   reopenProject.current = editor.openProject;
@@ -216,6 +220,7 @@ export function App(): ReactElement {
       focusPagePanel(pageId);
       return;
     }
+    if (activePageId === 'projects' && pageId !== 'projects') chatRestoreTokenRef.current += 1;
 
     setPageHistory((current) => pushPageHistory(current, activePageId));
     requestPageFocus(pageId);
@@ -229,6 +234,7 @@ export function App(): ReactElement {
     // Same guard as forward navigation: a project-required page in history
     // becomes Projects when the project is gone.
     const resolved = isProjectRequiredPageId(target) && editor.project === null ? 'projects' : target;
+    if (activePageId === 'projects' && resolved !== 'projects') chatRestoreTokenRef.current += 1;
     requestPageFocus(resolved);
     if (isWorkspacePageId(resolved)) setActiveWorkspaceId(resolved);
     setActivePageId(resolved);
@@ -327,10 +333,17 @@ export function App(): ReactElement {
       setNavigationError('Could not load the saved conversation.');
       return;
     }
-    const conversation = await window.videoTool.agentChatHistoryGet({
-      projectId: entry.projectId,
-      conversationId: entry.conversationId
-    });
+    const navigation = needsProjectOpen ? editor.prepareProjectNavigation() : null;
+    let conversation: Awaited<ReturnType<typeof window.videoTool.agentChatHistoryGet>>;
+    try {
+      conversation = await window.videoTool.agentChatHistoryGet({
+        projectId: entry.projectId,
+        conversationId: entry.conversationId
+      });
+    } catch {
+      if (requestToken === chatRestoreTokenRef.current) setNavigationError('Could not load the saved conversation.');
+      return;
+    }
     if (requestToken !== chatRestoreTokenRef.current) return;
     if (activeProjectIdRef.current !== projectAtStart && activeProjectIdRef.current !== entry.projectId) return;
     if (!conversation.ok) {
@@ -342,7 +355,9 @@ export function App(): ReactElement {
       return;
     }
     if (needsProjectOpen) {
-      const opened = await editor.openProject(entry.projectId);
+      if (navigation === null || !navigation.isCurrent() || activeProjectIdRef.current !== projectAtStart) return;
+      const opened = await navigation.openProject(entry.projectId, () =>
+        requestToken === chatRestoreTokenRef.current && activeProjectIdRef.current === projectAtStart);
       if (!opened || requestToken !== chatRestoreTokenRef.current) return;
     }
     setChatRestoreRequest({ conversationId: conversation.value.id, messages: conversation.value.messages });
@@ -595,7 +610,7 @@ export function App(): ReactElement {
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
-        onChatLockChange={setAgentLocked}
+        onChatLockChange={handleChatLockChange}
         onOpenSettingsSection={sectionId => {
           setSettingsSectionId(sectionId);
           setActivePage('settings');
@@ -622,7 +637,7 @@ export function App(): ReactElement {
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
             {productionMode !== null && <ProductionStudio
-              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenGenerationSettings={() => {
+              editor={editor} mode={productionMode} active={workspaceIsVisible} onOpenResult={openVideoWorkspace} onOpenGenerationSettings={() => {
                 setSettingsSectionId('video-generation'); navigateToPage('settings');
               }} />}
             {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}

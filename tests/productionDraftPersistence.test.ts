@@ -41,8 +41,8 @@ vi.mock('../src/renderer/src/AppShell', () => ({
     children)
 }));
 vi.mock('../src/renderer/src/ProductionStudio', () => ({
-  ProductionStudio: ({ mode }: { readonly mode: string }) =>
-    createElement('textarea', { 'data-testid': 'production-draft', 'data-mode': mode, defaultValue: '' })
+  ProductionStudio: ({ mode, active = true }: { readonly mode: string; readonly active?: boolean }) =>
+    createElement('textarea', { 'data-testid': 'production-draft', 'data-mode': mode, 'data-active': String(active), defaultValue: '' })
 }));
 vi.mock('../src/renderer/src/ProjectSidebar', () => ({ ProjectSidebar: () => null }));
 vi.mock('../src/renderer/src/ProjectCover', () => ({ ProjectCover: () => null }));
@@ -90,10 +90,12 @@ it('keeps typed Shorts draft text when leaving Edit for Home and returning', asy
   const hiddenDraft = host.querySelector<HTMLTextAreaElement>('[data-testid="production-draft"]');
   expect(hiddenDraft).toBe(draft);
   expect(hiddenDraft?.closest('[hidden]')).not.toBeNull();
+  expect(hiddenDraft?.getAttribute('data-active')).toBe('false');
 
   await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="go-edit"]')!.click());
   expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('edit');
   const visibleDraft = host.querySelector<HTMLTextAreaElement>('[data-testid="production-draft"]');
   expect(visibleDraft).toBe(draft);
   expect(visibleDraft?.value).toBe('My typed Shorts script');
+  expect(visibleDraft?.getAttribute('data-active')).toBe('true');
 });

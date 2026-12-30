@@ -31,7 +31,13 @@ const fixture = vi.hoisted(() => {
     createProject: vi.fn(async () => true),
     closeProject: vi.fn(),
     createEditVersion: vi.fn(async () => null),
-    prepareProjectNavigation: vi.fn()
+    prepareProjectNavigation: vi.fn(() => ({
+      isCurrent: () => true,
+      openProject: async (id: string, isActive: () => boolean) => {
+        if (!isActive()) return false;
+        return await editor.openProject(id);
+      }
+    }))
   };
   return { calls, editor, projectA, projectB };
 });
@@ -414,6 +420,99 @@ describe('Home / Projects wiring and unsaved switch guards', () => {
     expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('edit');
     expect(host.querySelector('[data-testid="chat-restore"]')?.textContent).toBe('conv-b');
     expect(host.querySelector('[data-testid="inline-chat"]')?.textContent).toBe('true');
+  });
+
+  it('cancels a pending saved-chat restore when returning to Edit and editing the timeline', async () => {
+    fixture.editor.project = fixture.projectA;
+    bridge.agentChatHistoryList.mockResolvedValue({
+      ok: true,
+      value: [chatEntry(fixture.projectB.id, 'conv-b', 'Project B chat')]
+    });
+    let finishRead!: (value: unknown) => void;
+    bridge.agentChatHistoryGet.mockReturnValue(new Promise(resolve => { finishRead = resolve; }));
+    await mountApp();
+    await flush();
+    await act(async () => chatButton('Project B chat').click());
+    await flush();
+    expect(bridge.agentChatHistoryGet).toHaveBeenCalledTimes(1);
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="go-edit"]')!.click());
+    expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('edit');
+    fixture.editor.hasUnsavedTimeline = true;
+    fixture.editor.statusMessage = { tone: 'neutral', text: 'edited on A' };
+
+    await act(async () => {
+      finishRead({ ok: true, value: { id: 'conv-b', title: 'Project B chat', createdAt: '2026-12-30T01:00:00.000Z', updatedAt: '2026-12-30T01:00:00.000Z', messages: [] } });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(fixture.editor.openProject).not.toHaveBeenCalled();
+    expect(fixture.editor.project).toBe(fixture.projectA);
+    expect(fixture.editor.hasUnsavedTimeline).toBe(true);
+    expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('edit');
+    expect(host.querySelector('[data-testid="chat-restore"]')?.textContent).toBe('');
+  });
+
+  it('cancels a pending saved-chat restore when the chat lock is acquired during a slow read', async () => {
+    fixture.editor.project = fixture.projectA;
+    bridge.agentChatHistoryList.mockResolvedValue({
+      ok: true,
+      value: [chatEntry(fixture.projectB.id, 'conv-b', 'Project B chat')]
+    });
+    let finishRead!: (value: unknown) => void;
+    bridge.agentChatHistoryGet.mockReturnValue(new Promise(resolve => { finishRead = resolve; }));
+    await mountApp();
+    await flush();
+    await act(async () => chatButton('Project B chat').click());
+    await flush();
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="lock-chat"]')!.click());
+    await flush();
+    await act(async () => {
+      finishRead({ ok: true, value: { id: 'conv-b', title: 'Project B chat', createdAt: '2026-12-30T01:00:00.000Z', updatedAt: '2026-12-30T01:00:00.000Z', messages: [] } });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(fixture.editor.openProject).not.toHaveBeenCalled();
+    expect(fixture.editor.project).toBe(fixture.projectA);
+    expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('projects');
+    expect(host.querySelector('[data-testid="chat-restore"]')?.textContent).toBe('');
+  });
+
+  it('shows an alert when the current saved-chat read rejects and ignores a stale rejection', async () => {
+    fixture.editor.project = fixture.projectA;
+    bridge.agentChatHistoryList.mockResolvedValue({
+      ok: true,
+      value: [chatEntry(fixture.projectA.id, 'conv-a', 'Saved chat')]
+    });
+    let rejectRead!: (reason: unknown) => void;
+    bridge.agentChatHistoryGet.mockReturnValue(new Promise((_resolve, reject) => { rejectRead = reject; }));
+    await mountApp();
+    await flush();
+    await act(async () => chatButton('Saved chat').click());
+    await flush();
+
+    await act(async () => {
+      rejectRead(new Error('ipc failed'));
+      await Promise.resolve();
+    });
+    await flush();
+    expect(host.querySelector('[data-testid="active-page"]')?.textContent).toBe('projects');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not load the saved conversation');
+
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="go-edit"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="go-projects"]')!.click());
+    let rejectStale!: (reason: unknown) => void;
+    bridge.agentChatHistoryGet.mockReturnValue(new Promise((_resolve, reject) => { rejectStale = reject; }));
+    await act(async () => chatButton('Saved chat').click());
+    await flush();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="go-edit"]')!.click());
+    await act(async () => {
+      rejectStale(new Error('stale ipc failed'));
+      await Promise.resolve();
+    });
+    await flush();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('aborts explicit Open project folder on save failure and opens it once otherwise', async () => {

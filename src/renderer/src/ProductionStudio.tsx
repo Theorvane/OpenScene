@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import type { ShortsJob } from '../../shared/shortsTypes';
 import { useAgentChat } from './AgentChatContext';
@@ -15,11 +15,12 @@ export type ProductionMode = 'shortStudio' | 'shotStudio';
 type StudioProps = {
   readonly editor: TimelineEditorController;
   readonly mode: ProductionMode;
+  readonly active?: boolean;
   readonly onOpenResult: OpenVideoResult;
   readonly onOpenGenerationSettings: () => void;
 };
 
-function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
+function ShortsStudio({ editor, onOpenResult, active = true }: StudioProps): ReactElement {
   const { t } = useI18n();
   const { isBusy: chatBusy, pendingApproval, selectedModel, modelReady, localChatRuntime, localChatModel, reasoningEffort } = useAgentChat();
   const { providerConfig } = useLlmModel();
@@ -35,6 +36,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   const [reference, setReference] = useState('');
   const [referenceAssetId, setReferenceAssetId] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
+  const sourceVideoRef = useRef<HTMLVideoElement | null>(null);
+  const referenceVideoRef = useRef<HTMLVideoElement | null>(null);
   const [count, setCount] = useState(3);
   const [jobs, setJobs] = useState<readonly ShortsJob[]>([]);
   const [starting, setStarting] = useState(false);
@@ -85,6 +88,12 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
     return () => { active = false; };
   }, [projectId, referenceAssetId]);
 
+  useEffect(() => {
+    if (active) return;
+    sourceVideoRef.current?.pause();
+    referenceVideoRef.current?.pause();
+  }, [active, previewUrl, referenceUrl]);
+
   const start = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (starting || running || !selectedId || !modelReady) return;
@@ -120,7 +129,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   return <>
     <div className="production-studio__grid">
       <div className="production-studio__source">
-        {timelineSource ? <span>{t('Current edit timeline')}</span> : previewUrl ? <video key={previewUrl} src={previewUrl} controls preload="metadata" /> : <span>{t('Select a source video')}</span>}
+        {timelineSource ? <span>{t('Current edit timeline')}</span> : previewUrl ? <video ref={sourceVideoRef} key={previewUrl} src={previewUrl} controls preload="metadata" /> : <span>{t('Select a source video')}</span>}
       </div>
       <form className="production-studio__form" onSubmit={event => void start(event)}>
         <label>{t('Source video')}<select className="os-ui-input" value={timelineSource ? '' : selectedId} onChange={event => {
@@ -148,7 +157,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
           <ShortsReferencePicker onPick={setReference} />
         </div>
         {referenceUrl && <>
-          <video className="production-studio__reference" src={referenceUrl} controls preload="metadata" />
+          <video ref={referenceVideoRef} className="production-studio__reference" src={referenceUrl} controls preload="metadata" />
           {editor.project?.ai?.transcriptionDraft?.sourceAssetId !== referenceAssetId &&
             <p>{t('Add style notes for a reference without a project transcript.')}</p>}
         </>}
