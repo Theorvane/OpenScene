@@ -48,10 +48,10 @@ describe('explicit agent commentary lifecycle', () => {
     expect(pendingSpeech.pendingApproval?.toolCallId).toBe('speech');
     expect(pendingSpeech.messages.filter(message => message.role === 'user')).toHaveLength(1);
     expect(transcribe).not.toHaveBeenCalled(); expect(edit).not.toHaveBeenCalled();
-    const pendingEdit = await manager.respondToApproval({ conversationId: 'full-cut', proposalId: pendingSpeech.pendingApproval!.proposalId, toolCallId: 'speech', decision: 'approve' });
+    const pendingEdit = await manager.respondToApproval({ conversationId: 'full-cut', toolCallId: 'speech', decision: 'approve' });
     expect(transcribe).toHaveBeenCalledOnce(); expect(edit).not.toHaveBeenCalled();
     expect(pendingEdit.pendingApproval?.toolCallId).toBe('edit');
-    const completed = await manager.respondToApproval({ conversationId: 'full-cut', proposalId: pendingEdit.pendingApproval!.proposalId, toolCallId: 'edit', decision: 'approve' });
+    const completed = await manager.respondToApproval({ conversationId: 'full-cut', toolCallId: 'edit', decision: 'approve' });
     expect(edit).toHaveBeenCalledOnce(); expect(completed.status).toBe('idle');
     expect(completed.messages.at(-1)).toMatchObject({ text: 'Created the editable child.', phase: 'final_answer' });
   });
@@ -69,7 +69,7 @@ describe('explicit agent commentary lifecycle', () => {
     expect(result.messages.filter(message => message.role === 'user')).toHaveLength(1);
     expect(result.messages.find(message => message.role === 'assistant')).toMatchObject({ phase: 'commentary' });
     expect(fixture.seen).toHaveLength(2);
-    const denied = await fixture.manager.respondToApproval({ conversationId: 'editing', proposalId: result.pendingApproval!.proposalId, toolCallId: 'transcribe', decision: 'deny' });
+    const denied = await fixture.manager.respondToApproval({ conversationId: 'editing', toolCallId: 'transcribe', decision: 'deny' });
     expect(denied.status).toBe('idle');
     expect(fixture.transcribe).not.toHaveBeenCalled();
   });
@@ -117,7 +117,7 @@ describe('explicit agent commentary lifecycle', () => {
     ], transcribe);
     const pending = await fixture.manager.sendMessage({ conversationId: 'failure', text: 'Make a cut.', modelId: 'qwen2.5-coder' });
     expect(pending.status).toBe('awaiting-approval');
-    const result = await fixture.manager.respondToApproval({ conversationId: 'failure', proposalId: pending.pendingApproval!.proposalId, toolCallId: 'failed', decision: 'approve' });
+    const result = await fixture.manager.respondToApproval({ conversationId: 'failure', toolCallId: 'failed', decision: 'approve' });
     expect(result.status).toBe('idle');
     expect(fixture.seen).toHaveLength(2);
     expect(transcribe).toHaveBeenCalledOnce();

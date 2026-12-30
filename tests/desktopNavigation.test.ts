@@ -28,7 +28,7 @@ it('keeps the natural chat draft mounted but hides chat and its toggle in detail
     expect(host.querySelector('textarea')).toBe(draft);
     expect(draft.value).toBe('Keep my cut request');
     expect(draft.closest('[hidden]')).toBeNull();
-    approval.pending = { proposalId: 'proposal-awaiting-edit', toolCallId: 'awaiting-edit' };
+    approval.pending = { toolCallId: 'awaiting-edit' };
     await act(async () => root.render(createElement(AppShell, { ...props, inlineAgentChat: true }, 'Workspace')));
     expect(host.querySelector('#desktop-sidebar')?.hasAttribute('inert')).toBe(true);
     approval.pending = null;

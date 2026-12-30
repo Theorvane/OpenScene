@@ -26,10 +26,8 @@ Deliberate exceptions:
 - Program Monitor and rendered media, caption styles, effect-preview artwork,
   framing guides and thumbnail/filmstrip overlays have media/color semantics.
 - Source-track categorization and waveforms are data visualizations.
-- Legacy production/generation board styles that remain unmounted are outside
-  this historical audit's scope; it did not restore or verify those dormant
-  styles and does not describe the currently active generation and publishing
-  surfaces.
+- Dormant production/generation board styles are outside the active desktop
+  product surface; this audit does not restore those features.
 - Runtime sizing variables and Radix-provided variables are not palette tokens.
 
 Verification: `npm run verify:theme` opens a hidden Electron renderer with the

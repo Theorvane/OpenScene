@@ -1,6 +1,6 @@
 import type { AppWorkspaceId } from './appWorkspaces';
 
-export const APP_PAGE_IDS = ['projects', 'source', 'create', 'edit', 'publish', 'settings'] as const;
+export const APP_PAGE_IDS = ['projects', 'edit', 'settings'] as const;
 export type AppPageId = (typeof APP_PAGE_IDS)[number];
 
 export type AppPage = {
@@ -15,33 +15,15 @@ export type WorkspacePageId = Extract<AppPageId, AppWorkspaceId>;
 export const APP_PAGES = [
   {
     id: 'projects',
-    label: 'Home / Projects',
-    chromeLabel: 'Home',
+    label: 'Projects',
+    chromeLabel: 'Projects',
     panelId: 'app-page-panel-projects'
   },
   {
-    id: 'source',
-    label: 'Source / Discover',
-    chromeLabel: 'Source / Discover',
-    panelId: 'app-page-panel-source'
-  },
-  {
-    id: 'create',
-    label: 'Create',
-    chromeLabel: 'Create',
-    panelId: 'app-page-panel-create'
-  },
-  {
     id: 'edit',
-    label: 'Edit',
+    label: 'Editing',
     chromeLabel: 'Editing',
     panelId: 'app-workspace-panel-edit'
-  },
-  {
-    id: 'publish',
-    label: 'Publish',
-    chromeLabel: 'Publish',
-    panelId: 'app-page-panel-publish'
   },
   {
     id: 'settings',
@@ -53,25 +35,12 @@ export const APP_PAGES = [
 
 export const APP_PAGE_BY_ID = {
   projects: APP_PAGES[0],
-  source: APP_PAGES[1],
-  create: APP_PAGES[2],
-  edit: APP_PAGES[3],
-  publish: APP_PAGES[4],
-  settings: APP_PAGES[5]
+  edit: APP_PAGES[1],
+  settings: APP_PAGES[2]
 } as const satisfies Readonly<Record<AppPageId, AppPage>>;
 
-export const APP_PAGE_STORAGE_KEY = 'openscene.active-page';
-
 export function getDefaultAppPageId(): AppPageId {
-  return 'projects';
-}
-
-export function isAppPageId(value: unknown): value is AppPageId {
-  return typeof value === 'string' && (APP_PAGE_IDS as readonly string[]).includes(value);
-}
-
-export function parseAppPagePreference(stored: string | null | undefined): AppPageId {
-  return isAppPageId(stored) ? stored : getDefaultAppPageId();
+  return 'edit';
 }
 
 export function isWorkspacePageId(pageId: AppPageId): pageId is WorkspacePageId {
@@ -79,9 +48,6 @@ export function isWorkspacePageId(pageId: AppPageId): pageId is WorkspacePageId 
     case 'edit':
       return true;
     case 'projects':
-    case 'source':
-    case 'create':
-    case 'publish':
     case 'settings':
       return false;
     default:
@@ -89,14 +55,14 @@ export function isWorkspacePageId(pageId: AppPageId): pageId is WorkspacePageId 
   }
 }
 
-/** All six rails are project-less entry points; a project is opened explicitly. */
+/**
+ * The natural workspace is the entry surface even without a project.
+ * Import creates a project on demand; project management stays optional.
+ */
 export function isProjectRequiredPageId(pageId: AppPageId): boolean {
   switch (pageId) {
-    case 'projects':
-    case 'source':
-    case 'create':
     case 'edit':
-    case 'publish':
+    case 'projects':
     case 'settings':
       return false;
     default:

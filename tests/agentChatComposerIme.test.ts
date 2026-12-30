@@ -83,7 +83,7 @@ it('sends only current question choices through ordinary chat and guards drafts,
     () => { fixture.input = 'My unsent preference'; },
     () => { fixture.busy = true; },
     () => { fixture.ready = false; },
-    () => { fixture.pending = { proposalId: 'proposal-approval', toolCallId: 'approval', toolName: 'createProjectEdit', args: {} }; },
+    () => { fixture.pending = { toolCallId: 'approval', toolName: 'createProjectEdit', args: {} }; },
     () => { fixture.queue = [{ id: 'queued', text: 'Existing queued reply' }]; }
   ];
   for (const guard of guards) {
@@ -210,7 +210,7 @@ it('skips general loading and keeps measured tool progress', async () => {
 it('defaults eligible approval to scoped reuse while retaining one-call approval', async () => {
   const path = '../src/renderer/src/AgentChatPanel.tsx';
   const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
-  fixture.pending = { proposalId: 'proposal-speech-1', toolCallId: 'speech-1', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
+  fixture.pending = { toolCallId: 'speech-1', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
   await act(async () => root.render(createElement(AgentChatPanel)));
@@ -226,7 +226,7 @@ it('defaults eligible approval to scoped reuse while retaining one-call approval
 it('hides the settled approval throughout resumed work, including five automatic-call activity gaps', async () => {
   const path = '../src/renderer/src/AgentChatPanel.tsx';
   const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
-  fixture.pending = { proposalId: 'proposal-speech-first', toolCallId: 'speech-first', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
+  fixture.pending = { toolCallId: 'speech-first', toolName: 'transcribeProjectVideoRange', args: { projectId: 'current' }, approvalGroup: 'transcription' };
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
   const render = async () => { await act(async () => root.render(createElement(AgentChatPanel))); };
@@ -253,7 +253,7 @@ it('hides the settled approval throughout resumed work, including five automatic
   await render();
   expect(card()).toBeNull();
   // A genuinely new operation outside the grant must still ask.
-  fixture.pending = { proposalId: 'proposal-export-new', toolCallId: 'export-new', toolName: 'exportProjectVideo', args: { projectId: 'current' } };
+  fixture.pending = { toolCallId: 'export-new', toolName: 'exportProjectVideo', args: { projectId: 'current' } };
   await render();
   expect(card()).not.toBeNull();
 });

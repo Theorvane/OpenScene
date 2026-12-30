@@ -1,9 +1,11 @@
 import { getOpenVideoMcpDefinition, type OpenVideoMcpServer } from './openVideoMcpServer';
 import { fail, ok } from './ipcResponses';
 import type { ApiResponse } from '../shared/models';
-import { GENERIC_MCP_BLOCKED_GENERATION_TOOL_NAMES } from '../shared/productScope';
 
-const APPROVAL_GATED_MCP_TOOLS: ReadonlySet<string> = new Set(GENERIC_MCP_BLOCKED_GENERATION_TOOL_NAMES);
+const APPROVAL_GATED_MCP_TOOLS: ReadonlySet<string> = new Set([
+  'generateGoogleFlowVideo',
+  'generateGoogleFlowImage'
+]);
 
 /** Dispatch only decorated tools, using the same input schemas the agent sees. */
 export async function executeRegisteredEditorTool(server: OpenVideoMcpServer, name: unknown, input: unknown): Promise<ApiResponse<unknown>> {

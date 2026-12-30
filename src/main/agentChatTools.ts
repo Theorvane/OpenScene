@@ -17,7 +17,6 @@ import {
 } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
-import { GENERATION_PER_CALL_APPROVAL_TOOL_NAMES } from '../shared/productScope';
 
 /**
  * The tools that read and change nothing.
@@ -150,8 +149,4 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();
 
 /** Provider-billed calls require approval for each invocation. */
-export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'startShortsSelection',
-  'createAutoClipShorts',
-  ...GENERATION_PER_CALL_APPROVAL_TOOL_NAMES
-]);
+export const AGENT_CHAT_SPEND_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts', 'generateProjectSpeech', GOOGLE_FLOW_VIDEO_TOOL]);

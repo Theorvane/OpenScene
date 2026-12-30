@@ -52,8 +52,6 @@ export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName:
 export interface AgentToolCallProposal {
   /** Main-process validated eligibility; omitted for exact-action/spend tools. */
   readonly approvalGroup?: AgentApprovalGroup;
-  /** Single-use identifier for the exact pending proposal. */
-  readonly proposalId: string;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
@@ -121,7 +119,6 @@ export function toolsForAgentInteractionMode<T>(tools: readonly T[], _mode: Agen
 
 export interface AgentChatApprovalInput {
   readonly conversationId: string;
-  readonly proposalId: string;
   readonly toolCallId: string;
   readonly decision: AgentToolApprovalDecision;
   readonly feedback?: string | undefined;

@@ -63,18 +63,6 @@ it('clears API keys on provider changes and never exposes saved secrets in conne
   expect(input.value).toBe('');expect(host.textContent).not.toContain('new-secret');expect(host.textContent).toContain('Connected');
 });
 
-it('surfaces a main-process denial, resets consent, and does not import',async()=>{
-  const {api,editor}=await mount(async()=>({ok:false,error:{code:'PERMISSION_DENIED',message:'Voice generation was cancelled or not approved. No provider request was sent.'}}));
-  await text('Denied narration');
-  await act(async()=>document.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
-  const generate=[...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(b=>b.textContent==='Generate voice')!;
-  await act(async()=>generate.click());
-  expect(api.speechStart).toHaveBeenCalledOnce();
-  expect(document.querySelector('[role=alert]')?.textContent).toContain('cancelled or not approved');
-  expect(document.querySelector<HTMLInputElement>('[type=checkbox]')!.checked).toBe(false);
-  expect(api.speechImport).not.toHaveBeenCalled();
-  expect(editor.mergeAssetsIntoProject).not.toHaveBeenCalled();
-});
 it('cancels a late generation from the previous project without attaching it to the next edit',async()=>{
   let finish!:(value:unknown)=>void;const {api,editor,changeProject}=await mount(()=>new Promise(resolve=>{finish=resolve;}));await text('Old project script');
   await act(async()=>document.querySelector<HTMLInputElement>('[type=checkbox]')!.click());

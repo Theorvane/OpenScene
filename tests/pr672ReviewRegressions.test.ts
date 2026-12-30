@@ -177,7 +177,7 @@ describe('PR #672 consolidated review regressions', () => {
     const activeProject = { projectId: 'root-1', name: 'Root', assetCount: 1, trackCount: 1 };
     const ask = await replaySession.sendMessage({ conversationId: 'c-replay', text: 'speak', modelId: 'qwen2.5-coder', activeProject });
     expect(ask.status).toBe('awaiting-approval');
-    await replaySession.respondToApproval({ conversationId: 'c-replay', proposalId: ask.pendingApproval!.proposalId, toolCallId: 'speech-reuse', decision: 'approve' });
+    await replaySession.respondToApproval({ conversationId: 'c-replay', toolCallId: 'speech-reuse', decision: 'approve' });
     expect(invokeSpy).not.toHaveBeenCalled();
 
     const replayTurn = await replaySession.sendMessage({ conversationId: 'c-replay', text: 'try again', modelId: 'qwen2.5-coder', activeProject });
@@ -203,10 +203,9 @@ describe('PR #672 consolidated review regressions', () => {
       })
     });
     const denySession = new AgentChatSessionManager(denyBundle);
-    const askedForDenial = await denySession.sendMessage({ conversationId: 'c-deny', text: 'speak', modelId: 'qwen2.5-coder', activeProject });
+    await denySession.sendMessage({ conversationId: 'c-deny', text: 'speak', modelId: 'qwen2.5-coder', activeProject });
     const denied = await denySession.respondToApproval({
       conversationId: 'c-deny',
-      proposalId: askedForDenial.pendingApproval!.proposalId,
       toolCallId: 'speech-deny',
       decision: 'deny',
       feedback: 'Use the root project instead.'
@@ -318,8 +317,7 @@ describe('PR #672 consolidated review regressions', () => {
           setCredential: async () => {}
         },
         () => {},
-        { synthesize: async () => encodeSpeechWav(Buffer.alloc(960)), confirmGeneration: async () => true }
-
+        { synthesize: async () => encodeSpeechWav(Buffer.alloc(960)) }
       );
       const started = await service.start({
         projectId: 'proj-1',
