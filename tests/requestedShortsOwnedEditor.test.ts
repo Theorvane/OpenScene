@@ -8,7 +8,6 @@ const i18nPath = '../src/renderer/src/i18n';
 const { translate } = await import(i18nPath) as { translate: (text: string, language: 'ko' | 'en') => string };
 import type { ShortsJob } from '../src/shared/shortsTypes';
 
-let App: import('react').ComponentType;
 vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [] }));
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 
@@ -36,6 +35,7 @@ vi.mock('../src/renderer/src/AppShell', async () => {
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
 vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
+vi.mock('../src/renderer/src/ProjectCover', () => ({ ProjectCover: () => null }));
 
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: () => {} }));
@@ -45,6 +45,9 @@ vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEd
 vi.mock('../src/renderer/src/editor/EditorPreview', () => ({ EditorPreview: () => null }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => null }));
 vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({ ReaEditorAnalysisHost: () => null }));
+
+const appPath = '../src/renderer/src/App';
+const { App } = await import(appPath) as { readonly App: import('react').ComponentType };
 
 function project(id: string): LocalProjectSnapshot {
   return { schemaVersion: 4, id, name: id, createdAt: '2026-11-30T00:00:00.000Z', updatedAt: '2026-11-30T00:00:00.000Z', ai: {} as LocalProjectSnapshot['ai'],
@@ -89,7 +92,6 @@ beforeEach(async () => {
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); }, clear: () => values.clear() };
   vi.stubGlobal('localStorage', storage);
   Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
-  const appPath = '../src/renderer/src/App'; ({ App } = await import(appPath));
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
   jobs = [review()]; disk = new Map(['source', 'other', 'r1', 'r2', 'r3', 'r4'].map(id => [id, project(id)]));
   bridge = {

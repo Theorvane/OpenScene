@@ -2,11 +2,13 @@ import { useI18n } from './i18n';
 import { readActiveVideo, writeActiveVideo } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
+import type { AgentChatHistoryEntry } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
 import { ProjectSidebar } from './ProjectSidebar';
 import { ProductionStudio, type ProductionMode } from './ProductionStudio';
+import { ProjectsPage } from './ProjectsPage';
 import { SidebarIcon } from './SidebarIcon';
 import { EditVersionTabs } from './EditVersionTabs';
 import { Button } from '../components/ui';
@@ -16,7 +18,7 @@ import { FirstRunOnboarding } from './FirstRunOnboarding';
 import { SettingsWorkspace, type SettingsSectionId } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
 import type { AppPageId } from './appPages';
-import { APP_PAGE_BY_ID, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from './appPages';
+import { APP_PAGE_BY_ID, APP_PAGE_STORAGE_KEY, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId, parseAppPagePreference } from './appPages';
 import type { AppWorkspaceId } from './appWorkspaces';
 import { APP_WORKSPACES, getDefaultAppWorkspaceId } from './appWorkspaces';
 import { TimelineEditor, type EditorViewMode } from './editor/TimelineEditor';
@@ -27,6 +29,45 @@ import { closeProjectTab, openProjectTab, pruneProjectTabs, type ProjectTab } fr
 const [EDIT_WORKSPACE] = APP_WORKSPACES;
 const CLOSED_EDIT_TABS_KEY = 'openscene-closed-edit-version-tabs';
 
+const UPCOMING_RAIL_PAGES = [
+  {
+    id: 'source',
+    eyebrow: 'Coming soon',
+    title: 'Source / Discover',
+    description: 'Verified video sourcing is planned for the source phase. This rail does not search, download, or import anything yet.',
+    planned: [
+      'Prompt-based video search with an editable query review step',
+      'Allowed sources, rights evidence, and local runtime diagnostics',
+      'Approved URL or local imports that preserve provenance'
+    ],
+    note: 'Until this phase ships, open or import local media through a project inside Edit.'
+  },
+  {
+    id: 'create',
+    eyebrow: 'Coming soon',
+    title: 'Create',
+    description: 'Marketing card sets and motion demos are planned for the Create studio phase. No templates, captures, or renders are available here yet.',
+    planned: [
+      'Card news, OG images, thumbnails, and motion demo videos',
+      'README and release evidence with brand colors and fonts',
+      'Local templates and captures first, with paid generation kept per-item approved'
+    ],
+    note: 'Existing generation and editing surfaces remain inside Edit until Create is built.'
+  },
+  {
+    id: 'publish',
+    eyebrow: 'Coming soon',
+    title: 'Publish',
+    description: 'Queue/Calendar, Composer, and History/Drafts are planned for the publishing phase. This rail is not connected to accounts, drafts, or schedules yet.',
+    planned: [
+      'Queue and calendar views for scheduled work',
+      'Composer with shared copy and platform or account overrides',
+      'History and drafts with per-target receipts and retry of failed targets'
+    ],
+    note: 'Existing export delivery remains inside Edit and is unchanged.'
+  }
+] as const;
+
 function readClosedEditTabs(): readonly string[] {
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(CLOSED_EDIT_TABS_KEY) ?? '[]');
@@ -35,6 +76,16 @@ function readClosedEditTabs(): readonly string[] {
     return [];
   }
 }
+
+function readInitialAppPage(): AppPageId {
+  if (typeof window === 'undefined') return getDefaultAppPageId();
+  try {
+    return parseAppPagePreference(window.localStorage.getItem(APP_PAGE_STORAGE_KEY));
+  } catch {
+    return getDefaultAppPageId();
+  }
+}
+
 const EDITOR_MODES = [
   { view: 'shorts', label: '채팅' },
   { view: 'timeline', label: '편집' },
@@ -88,7 +139,14 @@ export function App(): ReactElement {
     }
   }, [closedEditTabs]);
   const projectPickerPending = useRef(false);
-  const [activePageId, setActivePageId] = useState<AppPageId>(() => getDefaultAppPageId());
+  const [activePageId, setActivePageId] = useState<AppPageId>(readInitialAppPage);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(APP_PAGE_STORAGE_KEY, activePageId);
+    } catch {
+      // The active rail still works when local storage is unavailable.
+    }
+  }, [activePageId]);
   const [settingsSectionId, setSettingsSectionId] = useState<SettingsSectionId>('providers');
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<AppWorkspaceId>(() => getDefaultAppWorkspaceId());
   const [showFirstRunOnboarding, setShowFirstRunOnboarding] = useState(() => {
@@ -97,6 +155,7 @@ export function App(): ReactElement {
   });
   const pagePanelRefs = useRef<Partial<Record<AppPageId, HTMLElement>>>({});
   const pendingFocusPageRef = useRef<AppPageId | null>(null);
+  const [chatHistory, setChatHistory] = useState<readonly AgentChatHistoryEntry[]>([]);
   const [chatRestoreRequest, setChatRestoreRequest] = useState<AgentChatRestoreRequest | null>(null);
   const shortsReviewActivationRef = useRef(0);
   const [shortsReview, setShortsReview] = useState<{
@@ -172,26 +231,10 @@ export function App(): ReactElement {
   }, [editor.project, pageHistory, requestPageFocus]);
 
   const setActivePage = useCallback((pageId: AppPageId): void => {
-    if (pageId === 'projects') {
-      if (projectPickerPending.current) return;
-      projectPickerPending.current = true;
-      void (async () => {
-        try {
-          if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-          const opened = await editor.openProjectFolder('editing');
-          if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
-        } finally { projectPickerPending.current = false; }
-      })();
-      return;
-    }
-    if (isProjectRequiredPageId(pageId) && !hasActiveProject) {
-      navigateToPage('edit');
-      return;
-    }
-
+    // All six rails are project-less; opening a project folder is an explicit
+    // action inside Home / Projects, never a side effect of navigation.
     navigateToPage(pageId);
-  }, [editor, hasActiveProject, navigateToPage]);
-
+  }, [navigateToPage]);
 
   const completeFirstRunOnboarding = useCallback((): void => {
     writeFirstRunOnboardingCompletion(window.localStorage);
@@ -219,18 +262,68 @@ export function App(): ReactElement {
     navigateToPage('edit');
   }, [activePageId, hasActiveProject, navigateToPage]);
 
+  const refreshChatHistory = useCallback(async (): Promise<void> => {
+    if (typeof window === 'undefined' || !window.videoTool ||
+      typeof window.videoTool.agentChatHistoryList !== 'function') return;
+    try {
+      const response = await window.videoTool.agentChatHistoryList();
+      if (response.ok) setChatHistory(response.value);
+    } catch {
+      // Home stays usable when chat history is temporarily unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activePageId !== 'projects') return;
+    void refreshChatHistory();
+  }, [activePageId, editor.projects, refreshChatHistory]);
+
   const removeProject = useCallback(async (projectId: string): Promise<boolean> => {
     // Removing the open project has to clear the editor too, which
     // deleteCurrentProject already does; other rows only need the store call.
     if (editor.project?.id === projectId) {
-      return await editor.deleteCurrentProject();
+      const deleted = await editor.deleteCurrentProject();
+      if (deleted) void refreshChatHistory();
+      return deleted;
     } else {
       const response = await window.videoTool.deleteProject({ projectId });
       if (!response.ok || !response.value.deleted) return false;
       await editor.refreshProjects();
+      void refreshChatHistory();
       return true;
     }
-  }, [editor]);
+  }, [editor, refreshChatHistory]);
+
+  const deleteChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
+    if (!window.videoTool || typeof window.videoTool.agentChatHistoryDelete !== 'function') return;
+    const response = await window.videoTool.agentChatHistoryDelete({
+      projectId: entry.projectId,
+      conversationId: entry.conversationId
+    });
+    if (!response.ok) return;
+    setChatHistory((current) => current.filter((item) =>
+      item.projectId !== entry.projectId || item.conversationId !== entry.conversationId
+    ));
+  }, []);
+
+  const openChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
+    if (editor.project?.id !== entry.projectId) {
+      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+      const opened = await editor.openProject(entry.projectId);
+      if (!opened) return;
+    }
+    if (window.videoTool && typeof window.videoTool.agentChatHistoryGet === 'function') {
+      const conversation = await window.videoTool.agentChatHistoryGet({
+        projectId: entry.projectId,
+        conversationId: entry.conversationId
+      });
+      if (conversation.ok && conversation.value !== null) {
+        setChatRestoreRequest({ conversationId: conversation.value.id, messages: conversation.value.messages });
+      }
+    }
+    setPreviewSelection(null);
+    navigateToPage('edit');
+  }, [editor, navigateToPage]);
 
   const clearChatRestoreRequest = useCallback((): void => {
     setChatRestoreRequest(null);
@@ -285,22 +378,40 @@ export function App(): ReactElement {
   }, [editor.project?.id, editor.project?.name]);
 
   /**
-   * Tabs share one editor, so the timeline in memory belongs to whichever
-   * project is open. Persist unsaved work before loading the next one rather
-   * than dropping it on a tab click.
+   * Tabs and Home share one editor, so the timeline in memory belongs to
+   * whichever project is open. Persist unsaved work before loading the next one
+   * rather than dropping it on a tab click.
    */
-  const selectProjectTab = useCallback(async (projectId: string): Promise<void> => {
-    if (editor.project?.id === projectId) { setPreviewSelection(null); navigateToPage('edit'); return; }
-    if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-    const opened = await editor.openProject(projectId);
-    if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
+  const openProjectFromHome = useCallback(async (targetProjectId: string): Promise<void> => {
+    if (editor.project?.id !== targetProjectId) {
+      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+      const opened = await editor.openProject(targetProjectId);
+      if (!opened) return;
+    }
+    setPreviewSelection(null);
+    navigateToPage('edit');
   }, [editor, navigateToPage]);
 
-  const closeProjectTabById = useCallback(async (projectId: string): Promise<void> => {
-    const next = closeProjectTab(projectTabs, projectId, editor.project?.id ?? null);
-    if (editor.project?.id === projectId && editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+  const openProjectFolderFromHome = useCallback(async (): Promise<void> => {
+    if (projectPickerPending.current) return;
+    projectPickerPending.current = true;
+    try {
+      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+      const opened = await editor.openProjectFolder('editing');
+      if (opened) {
+        setPreviewSelection(null);
+        navigateToPage('edit');
+      }
+    } finally {
+      projectPickerPending.current = false;
+    }
+  }, [editor, navigateToPage]);
+
+  const closeProjectTabById = useCallback(async (targetProjectId: string): Promise<void> => {
+    const next = closeProjectTab(projectTabs, targetProjectId, editor.project?.id ?? null);
+    if (editor.project?.id === targetProjectId && editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
     setProjectTabs(next.tabs);
-    if (editor.project?.id !== projectId) return;
+    if (editor.project?.id !== targetProjectId) return;
     if (next.activeId === null) {
       editor.closeProject();
       navigateToPage('edit');
@@ -424,7 +535,7 @@ export function App(): ReactElement {
             }); }}
             onOpenVideo={openVideoWorkspace}
             onOpenVideoChat={tab => openVideoWorkspace(tab.projectId, productionMode === null ? editorView : 'timeline')}
-            onSelect={id => { void selectProjectTab(id); }} onOpen={() => setActivePage('projects')}
+            onSelect={id => { void openProjectFromHome(id); }} onOpen={() => { void openProjectFolderFromHome(); }}
             onOpenChat={() => { setProductionMode(null); setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
@@ -461,7 +572,7 @@ export function App(): ReactElement {
         studioLayout={false}
         projectTabs={projectTabs}
         activeProjectId={editor.project?.id ?? null}
-        onSelectProjectTab={(projectId) => void selectProjectTab(projectId)}
+        onSelectProjectTab={(projectId) => void openProjectFromHome(projectId)}
         onCloseProjectTab={(projectId) => void closeProjectTabById(projectId)}
         chatRestoreRequest={chatRestoreRequest}
         onChatRestoreHandled={clearChatRestoreRequest}
@@ -479,8 +590,53 @@ export function App(): ReactElement {
                 setSettingsSectionId('video-generation'); navigateToPage('settings');
               }} />}
             {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
-              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />}
+              onProjects={() => { void openProjectFolderFromHome(); }} onSelectProject={(id) => { void openProjectFromHome(id); }} />}
           </section>
+          <section
+            aria-labelledby="projects-page-title"
+            className="app-page app-page--projects"
+            hidden={activePageId !== 'projects'}
+            id="app-page-panel-projects"
+            ref={setPagePanelRef('projects')}
+            role="region"
+            tabIndex={-1}
+          >
+            <ProjectsPage
+              project={editor.project}
+              projects={editor.projects}
+              chats={chatHistory}
+              onOpenProject={openProjectFromHome}
+              onOpenProjectFolder={openProjectFolderFromHome}
+              onOpenChat={openChatFromHistory}
+              onRemoveProject={async (projectId) => { await removeProject(projectId); }}
+              onDeleteChat={deleteChatFromHistory}
+              errorText={editor.statusMessage?.tone === 'danger' ? editor.statusMessage.text : undefined}
+              isBusy={editor.isBusy}
+            />
+          </section>
+          {UPCOMING_RAIL_PAGES.map((page) => (
+            <section
+              key={page.id}
+              aria-labelledby={`${page.id}-rail-title`}
+              className="app-page app-page--upcoming"
+              hidden={activePageId !== page.id}
+              id={APP_PAGE_BY_ID[page.id].panelId}
+              ref={setPagePanelRef(page.id)}
+              role="region"
+              tabIndex={-1}
+            >
+              <div className="rail-empty" data-rail={page.id}>
+                <p className="rail-empty__eyebrow">{page.eyebrow}</p>
+                <h1 id={`${page.id}-rail-title`} className="rail-empty__title">{page.title}</h1>
+                <p className="rail-empty__body">{page.description}</p>
+                <h2 className="rail-empty__heading">Planned for this phase</h2>
+                <ul className="rail-empty__list">
+                  {page.planned.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+                <p className="rail-empty__note">{page.note}</p>
+              </div>
+            </section>
+          ))}
           <section
             aria-labelledby="settings-title"
             className="app-page app-page--settings"

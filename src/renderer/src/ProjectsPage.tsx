@@ -5,7 +5,7 @@ import type { LocalProjectSnapshot, LocalProjectSummary } from '../../shared/tim
 import { formatAgentChatTime, groupAgentChatHistory } from './agentChatHistoryView';
 import { formatTimestamp } from './format';
 import { ProjectCover } from './ProjectCover';
-import { Button } from './ui';
+import { Button } from '../components/ui';
 
 type ProjectsPageProps = {
   readonly project?: LocalProjectSnapshot | null;
@@ -22,14 +22,13 @@ type ProjectsPageProps = {
 
 function FolderPlusIcon(): ReactElement {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M3.5 6.25c0-.97.78-1.75 1.75-1.75h3.9c.47 0 .92.19 1.25.52l1.06 1.06c.33.33.78.52 1.25.52h6.04c.97 0 1.75.78 1.75 1.75v9.4c0 .97-.78 1.75-1.75 1.75H5.25c-.97 0-1.75-.78-1.75-1.75z" />
       <path d="M12 10.75v4.5" />
       <path d="M9.75 13h4.5" />
     </svg>
   );
 }
-
 
 export function ProjectsPage({
   project = null,
@@ -51,16 +50,19 @@ export function ProjectsPage({
     <div className="projects-home">
       <aside className="projects-home__sidebar" aria-label="Project folders">
         <div className="projects-home__heading-row">
-          <h1 id="projects-page-title" className="projects-home__heading">Projects</h1>
+          <h1 id="projects-page-title" className="projects-home__heading">Home / Projects</h1>
           <Button
-            variant="ghost"
-            className="projects-home__add-button"
-            aria-label="Choose or create a project folder"
-            title="Choose or create a project folder"
+            variant="default"
+            size="sm"
+            className="projects-home__open-folder"
+            data-testid="open-project-folder"
+            aria-label="Open project folder"
+            title="Open project folder"
             onClick={() => void onOpenProjectFolder?.()}
             disabled={isBusy}
           >
             <FolderPlusIcon />
+            <span>Open project folder</span>
           </Button>
         </div>
         {errorText !== undefined && errorText.length > 0 && (
@@ -107,9 +109,11 @@ export function ProjectsPage({
             })}
           </ul>
         ) : (
-          <p className="projects-home__empty">
-            No project folders yet. Pick any folder with the add button: an OpenScene project inside opens, and any other folder becomes a new project named after it.
-          </p>
+          <div className="projects-home__empty-state">
+            <p className="projects-home__empty">
+              No project folders yet. Use Open project folder to open an existing OpenScene project, or turn any folder into a new project named after it.
+            </p>
+          </div>
         )}
       </aside>
 
@@ -152,9 +156,11 @@ export function ProjectsPage({
             </div>
           ))
         ) : (
-          <p className="projects-home__empty">
-            Edit Agent conversations are saved with their project and will show up here once you chat inside one.
-          </p>
+          <div className="projects-home__empty-state">
+            <p className="projects-home__empty">
+              Edit Agent conversations are saved with their project and will show up here once you chat inside one.
+            </p>
+          </div>
         )}
       </section>
     </div>

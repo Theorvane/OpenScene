@@ -14,7 +14,7 @@ describe('app page shell source contract', () => {
   it('keeps active page state separate from active workspace state', async () => {
     const app = await readSource(APP_SOURCE_URL);
 
-    expect(app).toContain('const [activePageId, setActivePageId] = useState<AppPageId>(() => getDefaultAppPageId());');
+    expect(app).toContain('const [activePageId, setActivePageId] = useState<AppPageId>(readInitialAppPage);');
     expect(app).toContain('const [activeWorkspaceId, setActiveWorkspaceId] = useState<AppWorkspaceId>(() => getDefaultAppWorkspaceId());');
     expect(app).toContain('const workspaceIsVisible = isWorkspacePageId(activePageId);');
     // The studio keeps creation tools inside one shared workspace frame.
@@ -26,31 +26,67 @@ describe('app page shell source contract', () => {
     expect(app).toContain('hidden={!workspaceIsVisible}');
   });
 
-  it('opens project folders and Settings from the persistent sidebar without a project selection page', async () => {
+  it('mounts the real Home / Projects page and renders honest placeholders for upcoming rails', async () => {
+    const app = await readSource(APP_SOURCE_URL);
+
+    expect(app).toContain("import { ProjectsPage } from './ProjectsPage';");
+    expect(app).toContain('<ProjectsPage');
+    expect(app).toContain('hidden={activePageId !== \'projects\'}');
+    expect(app).toContain('onOpenProjectFolder={openProjectFolderFromHome}');
+    expect(app).toContain('hidden={activePageId !== page.id}');
+    for (const title of ['Source / Discover', 'Create', 'Publish']) {
+      expect(app).toContain(`title: '${title}'`);
+    }
+    expect(app).toContain("eyebrow: 'Coming soon'");
+    expect(app).toContain("description: 'Verified video sourcing is planned for the source phase.");
+    expect(app).toContain("description: 'Marketing card sets and motion demos are planned for the Create studio phase.");
+    expect(app).toContain("description: 'Queue/Calendar, Composer, and History/Drafts are planned for the publishing phase.");
+    // Navigation never opens a project picker implicitly.
+    expect(app).not.toContain("if (pageId === 'projects') {");
+    expect(app).toContain('const setActivePage = useCallback((pageId: AppPageId): void => {');
+  });
+
+  it('guards project replacement with explicit save failure aborts', async () => {
+    const app = await readSource(APP_SOURCE_URL);
+
+    expect(app).toContain('const openProjectFromHome = useCallback(async (targetProjectId: string): Promise<void> => {');
+    expect(app).toContain('if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;');
+    expect(app).toContain('const openProjectFolderFromHome = useCallback(async (): Promise<void> => {');
+    expect(app).toContain('const opened = await editor.openProjectFolder(\'editing\');');
+    expect(app).toContain('if (projectPickerPending.current) return;');
+    expect(app).toContain('const opened = await editor.openProject(targetProjectId);');
+    expect(app).toContain('if (opened) {');
+    expect(app).toContain("navigateToPage('edit');");
+    expect(app).toContain('const hasActiveProject = editor.project !== null;');
+    expect(app).toContain('onOpenProject={openProjectFromHome}');
+    expect(app).toContain('onSelect={id => { void openProjectFromHome(id); }}');
+    expect(app).toContain('onSelectProject={(id) => { void openProjectFromHome(id); }}');
+  });
+
+  it('renders the fixed six-rail navigation and scopes edit chrome to the Edit rail', async () => {
     const [app, appShell] = await Promise.all([readSource(APP_SOURCE_URL), readSource(APP_SHELL_SOURCE_URL)]);
 
     expect(appShell).toContain('onPageChange: (pageId: AppPageId) => void;');
     expect(appShell).not.toContain('app-page-panel-home');
+    expect(appShell).toContain('<nav className="app-rail" aria-label={t("Primary navigation")}>');
+    expect(appShell).toContain('{APP_PAGES.map((page, index) => (');
+    expect(appShell).toContain('aria-current={activePage.id === page.id ? \'page\' : undefined}');
+    expect(appShell).toContain('className="app-rail__item"');
+    expect(appShell).toContain('onPageChange(page.id)');
+    expect(appShell).toContain('const pageIsEdit = activePage.id === \'edit\';');
+    expect(appShell).toContain('const sidebarVisible = sidebarOpen && pageIsEdit;');
+    expect(appShell).toContain('const workspaceLocked = isBusy && pageIsEdit;');
+    expect(appShell).toContain('aria-busy={workspaceLocked}');
+    expect(appShell).toContain('inert={workspaceLocked}');
+    expect(appShell).toContain('inert={navigationLocked && pageIsEdit}');
+    expect(appShell).toContain('aria-keyshortcuts={`Alt+${index + 1}`}');
+    expect(appShell).toContain('if (isEditableElement(event.target)) return;');
+    expect(appShell).not.toContain('publishNow');
+    expect(appShell).toContain('onPageChange(activePage.id === \'settings\' ? \'edit\' : \'settings\')');
     expect(app).toContain('<ProjectSidebar projects={editor.projects}');
-    expect(app).not.toContain('<ProjectsPage');
     expect(appShell).toContain('desktop-icon-button desktop-shell__settings');
-    expect(appShell).toContain("onPageChange(activePage.id === 'settings' ? 'edit' : 'settings')");
     expect(app).not.toContain('AppWorkspaceNavigation');
     expect(app).not.toContain('aria-label="Application workspaces"');
-  });
-
-  it('gates workspace navigation behind an active project (Projects → workspace)', async () => {
-    const [app, appShell] = await Promise.all([readSource(APP_SOURCE_URL), readSource(APP_SHELL_SOURCE_URL)]);
-
-    expect(app).toContain('const hasActiveProject = editor.project !== null;');
-    expect(app).toContain('if (isProjectRequiredPageId(pageId) && !hasActiveProject) {');
-    expect(app).toContain("navigateToPage('edit');");
-    expect(app).toContain('if (hasActiveProject || !isProjectRequiredPageId(activePageId)) return;');
-    expect(app).toContain("const opened = await editor.openProjectFolder('editing');");
-    expect(app).toContain('const opened = await editor.openProject(projectId);');
-    expect(app).toContain("if (opened) { setPreviewSelection(null); navigateToPage('edit'); }");
-    expect(app).toContain('hasActiveProject={hasActiveProject}');
-    expect(appShell).toContain('readonly hasActiveProject: boolean;');
   });
 
   it('offers Back navigation over a bounded page-history stack with the same project guard', async () => {
@@ -63,7 +99,6 @@ describe('app page shell source contract', () => {
     expect(app).toContain('canNavigateBack={pageHistory.length > 0}');
     expect(app).toContain('onNavigateBack={navigateBack}');
     expect(appShell).toContain('aria-label={t("프로젝트 사이드바 전환")}');
-
   });
 
   it('keeps mounted workspace panels directly labeled after removing the sidebar', async () => {
@@ -75,7 +110,6 @@ describe('app page shell source contract', () => {
     expect(app).not.toContain('VOICE_GENERATION_WORKSPACE');
     expect(app).not.toContain('VIDEO_GENERATION_WORKSPACE');
   });
-
 
   it('documents the workspace tab strip as the only workspace entry surface', async () => {
     const design = await readSource(DESIGN_SOURCE_URL);
