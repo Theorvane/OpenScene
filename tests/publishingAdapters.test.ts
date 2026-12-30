@@ -12,7 +12,7 @@ import {
 } from '../src/shared/publishing';
 
 const platforms = ['youtube', 'instagram', 'tiktok'] as const;
-const sample = Buffer.from('sample-video');
+const sample = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom'), Buffer.from('sample-video')]);
 let directory: string;
 let file: string;
 
@@ -125,6 +125,77 @@ describe('PublishAdapter contract', () => {
       .resolves.toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(exports.completedOutput).toHaveBeenCalledTimes(1);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a replaced export before refreshing or uploading', async () => {
+    await writeFile(file, Buffer.alloc(sample.length, 0x78));
+    const store = {
+      setCredential: vi.fn(),
+      getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({
+        ...credentialsFor('youtube'), refreshToken: 'refresh', clientId: 'client', clientSecret: 'secret', expiresAt: 0
+      }))
+    };
+    const exports = { completedOutput: vi.fn().mockResolvedValue(ok(file)) };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const service = createPublishingService(store, exports, vi.fn(), vi.fn());
+
+    await expect(service.upload(videoFor('youtube'))).resolves.toEqual({
+      ok: false, error: { code: 'EXPORT_RESULT_UNAVAILABLE', message: 'The exported video is not a valid MP4 file.' }
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(store.setCredential).not.toHaveBeenCalled();
+  });
+
+  it('never echoes malformed OAuth response content over IPC', async () => {
+    const sentinel = 'P0C_SENTINEL_OAUTH_SECRET';
+    const networkFetch = globalThis.fetch;
+    let authorization: URL | undefined;
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async url => {
+      expect(url).toBe(youtubeOAuthConfig.token);
+      return new Response(`{"access_token": ${sentinel}}`, { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const store = { setCredential: vi.fn(), getCredentialValue: vi.fn() };
+    const service = createPublishingService(store, { completedOutput: vi.fn() }, async url => {
+      authorization = new URL(url);
+      const callback = new URL(authorization.searchParams.get('redirect_uri')!);
+      callback.searchParams.set('code', 'fixture-code');
+      callback.searchParams.set('state', authorization.searchParams.get('state')!);
+      expect((await networkFetch(callback)).status).toBe(200);
+    }, vi.fn());
+
+    const result = await service.connect({ platform: 'youtube', clientId: 'client', clientSecret: 'secret' });
+    expect(result).toEqual({ ok: false, error: { code: 'PERMISSION_DENIED', message: 'The platform did not return a valid publishing account.' } });
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+    expect(JSON.stringify(result)).not.toContain('SENTINEL');
+    expect(store.setCredential).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never echoes malformed upload response content over IPC', async () => {
+    const sentinel = 'P0C_SENTINEL_UPLOAD_SECRET';
+    const store = {
+      setCredential: vi.fn(),
+      getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({
+        ...credentialsFor('youtube'), expiresAt: Date.now() + 3_600_000
+      }))
+    };
+    const exports = { completedOutput: vi.fn().mockResolvedValue(ok(file)) };
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { Location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=example' } }))
+      .mockResolvedValueOnce(new Response(`{"id": ${sentinel}}`, { status: 201 }));
+    vi.stubGlobal('fetch', fetch);
+    const service = createPublishingService(store, exports, vi.fn(), vi.fn());
+
+    const result = await service.upload(videoFor('youtube'));
+    expect(result).toEqual({
+      ok: false, error: { code: 'UNKNOWN_ERROR', message: 'The platform did not acknowledge the upload. Check the account before retrying.' }
+    });
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+    expect(JSON.stringify(result)).not.toContain('SENTINEL');
+    expect(store.setCredential).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
-import type { PublishOAuthClient } from '../shared/publishing';
+import { PublishOperationError, type PublishOAuthClient } from '../shared/publishing';
 
 export type PublishOAuthConfig = {
   readonly authorization: string;
@@ -52,7 +52,7 @@ export async function requestPublishToken(config: PublishOAuthConfig, client: Pu
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('The platform rejected the account authorization. Check the developer app and permissions.');
+    throw new PublishOperationError('The platform rejected the account authorization. Check the developer app and permissions.');
   }
   return tokens.parse(await response.json());
 }
@@ -82,13 +82,13 @@ export async function authorizePublishAccount(config: PublishOAuthConfig, client
     const value = url.searchParams.get('code');
     if (!value || value.length > 8192 || url.searchParams.has('error')) {
       res.writeHead(400).end('Authorization was declined. Return to OpenScene.');
-      rejectCode(new Error('Account authorization was declined.'));
+      rejectCode(new PublishOperationError('Account authorization was declined.'));
       return;
     }
     res.end('Authorization received. Return to OpenScene.');
     resolveCode(value);
   });
-  const abort = () => rejectCode(new Error('Account connection timed out or was cancelled.'));
+  const abort = () => rejectCode(new PublishOperationError('Account connection timed out or was cancelled.'));
   signal.addEventListener('abort', abort, { once: true });
   try {
     signal.throwIfAborted();
@@ -106,7 +106,7 @@ export async function authorizePublishAccount(config: PublishOAuthConfig, client
     }).toString();
     await openBrowser(authorization.href);
     const token = await requestPublishToken(config, client, { code: await code, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }, signal);
-    if (token.scope && !token.scope.split(/[\s,]+/u).includes(config.requiredScope)) throw new Error('Approve the video upload permission to connect this account.');
+    if (token.scope && !token.scope.split(/[\s,]+/u).includes(config.requiredScope)) throw new PublishOperationError('Approve the video upload permission to connect this account.');
     return token;
   } finally {
     signal.removeEventListener('abort', abort);

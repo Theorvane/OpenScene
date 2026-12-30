@@ -11,7 +11,7 @@ import { resolvePublishTarget, type PublishCredentials, type PublishMedia, type 
 
 let directory: string;
 let file: string;
-const sample = Buffer.from('sample-video');
+const sample = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom'), Buffer.from('sample-video')]);
 const account: PublishCredentials = { accountId: '123456', label: 'Test account', accessToken: 'fixture-token' };
 const input: PublishVideo = {
   jobId: 'export-1', accountId: account.accountId, platform: 'youtube', title: 'Test export', caption: '',
@@ -98,6 +98,35 @@ describe('export delivery', () => {
       await expect(receipt).rejects.toThrow('did not finish processing');
       expect(fetch).toHaveBeenCalledTimes(3);
     }
+  });
+
+  it('accepts an Instagram container already marked PUBLISHED without publishing again', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: 'container-id', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/container-id' }))
+      .mockResolvedValueOnce(Response.json({ success: true }))
+      .mockResolvedValueOnce(Response.json({ status_code: 'PUBLISHED' }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(deliver('instagram', { ...input, platform: 'instagram' }))
+      .resolves.toEqual({ id: 'container-id', kind: 'published' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/media_publish'))).toBe(false);
+  });
+
+  it('keeps the Instagram container ID when the media_publish response is lost', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: 'container-id', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/container-id' }))
+      .mockResolvedValueOnce(Response.json({ success: true }))
+      .mockResolvedValueOnce(Response.json({ status_code: 'FINISHED' }))
+      .mockRejectedValueOnce(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetch);
+
+    const error = await deliver('instagram', { ...input, platform: 'instagram' }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('container-id');
+    expect((error as Error).message).toContain('Check Instagram before retrying');
+    expect((error as Error).message).not.toContain('fetch failed');
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/media_publish'))).toHaveLength(1);
   });
 
   it('checks the confirmed account before any network calls and saves the local MP4 independently', async () => {

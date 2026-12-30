@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import {
+  PublishOperationError,
   PublishValidationError,
   type PublishAdapter,
   type PublishCancelResult,
@@ -24,7 +25,7 @@ async function platformJson<T>(url: string, schema: z.ZodType<T>, options: Reque
   const response = await fetch(url, { ...options, redirect: 'error' });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(`The platform rejected the request (HTTP ${response.status}). Check account authorization and video requirements.`);
+    throw new PublishOperationError(`The platform rejected the request (HTTP ${response.status}). Check account authorization and video requirements.`);
   }
   return schema.parse(await response.json());
 }
@@ -38,7 +39,7 @@ const json = (payload: object) => ({ headers: { 'Content-Type': 'application/jso
 function uploadUrl(candidate: string, domains: readonly string[]): string {
   const url = URL.parse(candidate);
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !domains.includes(url.hostname)) {
-    throw new Error('The platform returned an unsupported upload host.');
+    throw new PublishOperationError('The platform returned an unsupported upload host.');
   }
   return url.href;
 }
@@ -61,7 +62,7 @@ const youtubeAdapter: PublishAdapter = {
       z.object({ items: z.array(z.object({ id: identifier, snippet: z.object({ title: z.string().min(1).max(200) }) })).min(1).max(1) }),
       { headers: bearer(token.access_token), signal });
     const channel = profile.items[0]!;
-    if (!token.refresh_token) throw new Error('The platform did not grant offline access. Reconnect and approve the requested permissions.');
+    if (!token.refresh_token) throw new PublishOperationError('The platform did not grant offline access. Reconnect and approve the requested permissions.');
     return {
       accountId: channel.id, label: channel.snippet.title, accessToken: token.access_token,
       refreshToken: token.refresh_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000,
@@ -69,7 +70,7 @@ const youtubeAdapter: PublishAdapter = {
     };
   },
   async refresh(credentials, signal) {
-    if (!credentials.clientId || !credentials.clientSecret || !credentials.refreshToken) throw new Error('Reconnect the publishing account.');
+    if (!credentials.clientId || !credentials.clientSecret || !credentials.refreshToken) throw new PublishOperationError('Reconnect the publishing account.');
     const token = await requestPublishToken(youtubeOAuthConfig, { clientId: credentials.clientId, clientSecret: credentials.clientSecret },
       { grant_type: 'refresh_token', refresh_token: credentials.refreshToken }, signal);
     return {
@@ -103,23 +104,23 @@ const youtubeAdapter: PublishAdapter = {
     });
     const location = session.headers.get('location');
     await session.body?.cancel();
-    if (!session.ok || !location) throw new Error(`YouTube could not start the upload (HTTP ${session.status}).`);
+    if (!session.ok || !location) throw new PublishOperationError(`YouTube could not start the upload (HTTP ${session.status}).`);
     return { platform: 'youtube', uploadUrl: uploadUrl(location, ['www.googleapis.com', 'upload.youtube.com']) };
   },
   async transfer(request, session): Promise<PublishTransferResult> {
-    if (!session.uploadUrl) throw new Error('YouTube upload session is missing an upload URL.');
+    if (!session.uploadUrl) throw new PublishOperationError('YouTube upload session is missing an upload URL.');
     const result = await sendFile(session.uploadUrl, request.media.path, {
       method: 'PUT', signal: request.signal,
       headers: { ...bearer(request.credentials.accessToken), 'Content-Type': 'video/mp4', 'Content-Length': String(request.media.sizeBytes) }
     });
     if (!result.ok) {
       await result.body?.cancel();
-      throw new Error(`YouTube upload failed (HTTP ${result.status}). Check YouTube Studio before retrying.`);
+      throw new PublishOperationError(`YouTube upload failed (HTTP ${result.status}). Check YouTube Studio before retrying.`);
     }
     return { platform: 'youtube', remoteId: idResponse.parse(await result.json()).id };
   },
   async submit(_request, _session, transfer): Promise<PublishReceipt> {
-    if (!transfer.remoteId) throw new Error('YouTube did not return a video ID.');
+    if (!transfer.remoteId) throw new PublishOperationError('YouTube did not return a video ID.');
     return { id: transfer.remoteId, kind: 'uploaded' };
   },
   async reconcile(): Promise<PublishReconcileResult> {
@@ -143,7 +144,7 @@ const instagramAdapter: PublishAdapter = {
     return { accountId: profile.id, label: '@' + profile.username, accessToken: input.accessToken };
   },
   async refresh() {
-    throw new Error('Instagram access tokens cannot be refreshed in OpenScene. Reconnect the account with a current Facebook user access token.');
+    throw new PublishOperationError('Instagram access tokens cannot be refreshed in OpenScene. Reconnect the account with a current Facebook user access token.');
   },
   capabilities() {
     return {
@@ -167,7 +168,7 @@ const instagramAdapter: PublishAdapter = {
     return { platform: 'instagram', remoteId: id, uploadUrl: uploadUrl(uri, ['rupload.facebook.com']) };
   },
   async transfer({ media, credentials, signal }, session): Promise<PublishTransferResult> {
-    if (!session.uploadUrl) throw new Error('Instagram upload session is missing an upload URL.');
+    if (!session.uploadUrl) throw new PublishOperationError('Instagram upload session is missing an upload URL.');
     const uploaded = await sendFile(session.uploadUrl, media.path, {
       method: 'POST', signal,
       headers: {
@@ -177,14 +178,14 @@ const instagramAdapter: PublishAdapter = {
     });
     if (!uploaded.ok) {
       await uploaded.body?.cancel();
-      throw new Error(`Instagram upload failed (HTTP ${uploaded.status}).`);
+      throw new PublishOperationError(`Instagram upload failed (HTTP ${uploaded.status}).`);
     }
     const uploadResult = z.object({ success: z.boolean() }).parse(await uploaded.json());
-    if (!uploadResult.success) throw new Error('Instagram did not accept the video.');
+    if (!uploadResult.success) throw new PublishOperationError('Instagram did not accept the video.');
     return { platform: 'instagram' };
   },
   async submit({ credentials, signal }, session): Promise<PublishReceipt> {
-    if (!session.remoteId) throw new Error('Instagram upload session is missing a container ID.');
+    if (!session.remoteId) throw new PublishOperationError('Instagram upload session is missing a container ID.');
     const containerId = session.remoteId;
     const headers = bearer(credentials.accessToken);
     const accountPath = `${INSTAGRAM_API}/${encodeURIComponent(credentials.accountId)}`;
@@ -192,15 +193,20 @@ const instagramAdapter: PublishAdapter = {
       if (attempt > 0) await delay(60_000, undefined, { signal });
       const status = await platformJson(`${INSTAGRAM_API}/${containerId}?fields=status_code`,
         z.object({ status_code: z.enum(['EXPIRED', 'ERROR', 'FINISHED', 'IN_PROGRESS', 'PUBLISHED']) }), { headers, signal });
+      if (status.status_code === 'PUBLISHED') return { id: containerId, kind: 'published' };
       if (status.status_code === 'FINISHED') {
         const publish = json({ creation_id: containerId });
-        const result = await platformJson(`${accountPath}/media_publish`, idResponse,
-          { method: 'POST', signal, body: publish.body, headers: { ...headers, ...publish.headers } });
-        return { id: result.id, kind: 'published' };
+        try {
+          const result = await platformJson(`${accountPath}/media_publish`, idResponse,
+            { method: 'POST', signal, body: publish.body, headers: { ...headers, ...publish.headers } });
+          return { id: result.id, kind: 'published' };
+        } catch {
+          throw new PublishOperationError(`Instagram did not confirm whether Reel container ${containerId} was published. Check Instagram before retrying; do not publish this Reel again.`);
+        }
       }
-      if (status.status_code !== 'IN_PROGRESS') throw new Error(`Instagram did not finish processing the reel (${status.status_code}).`);
+      if (status.status_code !== 'IN_PROGRESS') throw new PublishOperationError(`Instagram did not finish processing Reel container ${containerId} (${status.status_code}).`);
     }
-    throw new Error('Instagram is still processing. Check the account before retrying.');
+    throw new PublishOperationError(`Instagram is still processing Reel container ${containerId}. Check Instagram before retrying.`);
   },
   async reconcile(): Promise<PublishReconcileResult> {
     return { state: 'unsupported', detail: 'Instagram Reel receipts do not support status reconciliation in this adapter.' };
@@ -219,7 +225,7 @@ const tiktokAdapter: PublishAdapter = {
     const profile = await platformJson('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',
       z.object({ data: z.object({ user: z.object({ open_id: identifier, display_name: z.string().min(1).max(200) }) }) }),
       { headers: bearer(token.access_token), signal });
-    if (!token.refresh_token) throw new Error('The platform did not grant offline access. Reconnect and approve the requested permissions.');
+    if (!token.refresh_token) throw new PublishOperationError('The platform did not grant offline access. Reconnect and approve the requested permissions.');
     return {
       accountId: profile.data.user.open_id, label: profile.data.user.display_name, accessToken: token.access_token,
       refreshToken: token.refresh_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000,
@@ -227,7 +233,7 @@ const tiktokAdapter: PublishAdapter = {
     };
   },
   async refresh(credentials, signal) {
-    if (!credentials.clientId || !credentials.clientSecret || !credentials.refreshToken) throw new Error('Reconnect the publishing account.');
+    if (!credentials.clientId || !credentials.clientSecret || !credentials.refreshToken) throw new PublishOperationError('Reconnect the publishing account.');
     const token = await requestPublishToken(tiktokOAuthConfig, { clientId: credentials.clientId, clientSecret: credentials.clientSecret },
       { grant_type: 'refresh_token', refresh_token: credentials.refreshToken }, signal);
     return {
@@ -257,14 +263,14 @@ const tiktokAdapter: PublishAdapter = {
       data: z.object({ publish_id: itemId, upload_url: z.string() }).optional(),
       error: z.object({ code: z.string().regex(/^[a-z0-9_]{1,80}$/u) })
     }), { method: 'POST', signal, body: body.body, headers: { ...bearer(credentials.accessToken), ...body.headers } });
-    if (!session.data || session.error.code !== 'ok') throw new Error(`TikTok could not start the upload (${session.error.code}).`);
+    if (!session.data || session.error.code !== 'ok') throw new PublishOperationError(`TikTok could not start the upload (${session.error.code}).`);
     return {
       platform: 'tiktok', remoteId: session.data.publish_id,
       uploadUrl: uploadUrl(session.data.upload_url, ['open-upload.tiktokapis.com', 'upload.us.tiktokapis.com'])
     };
   },
   async transfer({ media, signal }, session): Promise<PublishTransferResult> {
-    if (!session.uploadUrl) throw new Error('TikTok upload session is missing an upload URL.');
+    if (!session.uploadUrl) throw new PublishOperationError('TikTok upload session is missing an upload URL.');
     const chunkSize = Math.min(media.sizeBytes, 16_000_000);
     const chunks = Math.floor(media.sizeBytes / chunkSize);
     const file = await open(media.path, 'r');
@@ -277,7 +283,7 @@ const tiktokAdapter: PublishAdapter = {
         let read = 0;
         while (read < length) {
           const { bytesRead } = await file.read(chunk, read, length - read, start + read);
-          if (!bytesRead) throw new Error('The exported video ended before the upload finished.');
+          if (!bytesRead) throw new PublishOperationError('The exported video ended before the upload finished.');
           read += bytesRead;
         }
         const uploaded = await fetch(session.uploadUrl, {
@@ -287,7 +293,7 @@ const tiktokAdapter: PublishAdapter = {
         });
         const status = uploaded.status;
         await uploaded.body?.cancel();
-        if (status !== (index === chunks - 1 ? 201 : 206)) throw new Error(`TikTok upload failed (HTTP ${status}).`);
+        if (status !== (index === chunks - 1 ? 201 : 206)) throw new PublishOperationError(`TikTok upload failed (HTTP ${status}).`);
       }
     } finally {
       await file.close();
@@ -295,7 +301,7 @@ const tiktokAdapter: PublishAdapter = {
     return { platform: 'tiktok' };
   },
   async submit(_request, session): Promise<PublishReceipt> {
-    if (!session.remoteId) throw new Error('TikTok did not return an inbox upload ID.');
+    if (!session.remoteId) throw new PublishOperationError('TikTok did not return an inbox upload ID.');
     return { id: session.remoteId, kind: 'remoteDraft' };
   },
   async reconcile(): Promise<PublishReconcileResult> {

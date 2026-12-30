@@ -1,9 +1,10 @@
 ﻿import { randomUUID } from 'node:crypto';
-import { copyFile, rename, rm, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, open, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import {
-  PUBLISH_PLATFORMS, PublishValidationError, resolvePublishTarget,
+  PUBLISH_PLATFORMS, PublishOperationError, PublishValidationError, resolvePublishTarget,
   type PublishAccount, type PublishCredentials, type PublishMedia, type PublishReceipt, type PublishPlatform
 } from '../shared/publishing';
 import type { ApiResponse } from '../shared/models';
@@ -67,7 +68,8 @@ export function createPublishingService(
         return ok({ platform, id: credentials.accountId, label: credentials.label });
       } catch (error) {
         if (error instanceof PublishValidationError) return fail('INVALID_INPUT', error.message);
-        return fail('PERMISSION_DENIED', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not return a valid publishing account.');
+        if (error instanceof PublishOperationError) return fail('PERMISSION_DENIED', error.message);
+        return fail('PERMISSION_DENIED', 'The platform did not return a valid publishing account.');
       } finally {
         connecting.delete(platform);
       }
@@ -97,8 +99,21 @@ export function createPublishingService(
         }
         const adapter = getPublishAdapter(input.platform);
         const capabilities = adapter.capabilities({ platform: input.platform, id: account.accountId, label: account.label });
-        const size = (await stat(output.value)).size;
-        if (size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
+        const file = await open(output.value, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+        if (!file) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video result is not available.');
+        let size = 0;
+        try {
+          const stats = await file.stat();
+          if (!stats.isFile() || stats.size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
+          const header = Buffer.alloc(12);
+          const { bytesRead } = await file.read(header, 0, header.length, 0);
+          if (bytesRead !== header.length || header.readUInt32BE(0) < 8 || header.subarray(4, 8).toString('latin1') !== 'ftyp') {
+            return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is not a valid MP4 file.');
+          }
+          size = stats.size;
+        } finally {
+          await file.close();
+        }
         const media: PublishMedia = { kind: 'video', format: 'mp4', mimeType: 'video/mp4', path: output.value, sizeBytes: size };
         const target = resolvePublishTarget(input);
         adapter.validate(target, media);
@@ -114,7 +129,8 @@ export function createPublishingService(
         return ok(await adapter.submit(request, session, transfer));
       } catch (error) {
         if (error instanceof PublishValidationError) return fail('INVALID_INPUT', error.message);
-        return fail('UNKNOWN_ERROR', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not acknowledge the upload. Check the account before retrying.');
+        if (error instanceof PublishOperationError) return fail('UNKNOWN_ERROR', error.message);
+        return fail('UNKNOWN_ERROR', 'The platform did not acknowledge the upload. Check the account before retrying.');
       } finally {
         uploading = false;
       }

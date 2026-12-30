@@ -91,6 +91,13 @@ export class PublishValidationError extends Error {
   }
 }
 
+export class PublishOperationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PublishOperationError';
+  }
+}
+
 export type PublishDeliveryMode = 'upload' | 'immediate-publish' | 'inbox-only';
 export type PublishCapabilities = {
   readonly platform: PublishPlatform;
