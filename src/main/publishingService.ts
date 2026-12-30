@@ -26,6 +26,7 @@ const credentialsSchema = z.object({
 });
 export const PUBLISH_CREDENTIAL_PREFIX = '@publishing/';
 const key = (platform: PublishPlatform): string => `${PUBLISH_CREDENTIAL_PREFIX}${platform}`;
+const mp4MajorBrands = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'M4V ', 'avc1', 'dash']);
 
 export function createPublishingService(
   store: Pick<CredentialStore, 'getCredentialValue' | 'setCredential'>,
@@ -107,7 +108,8 @@ export function createPublishingService(
           if (!stats.isFile() || stats.size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
           const header = Buffer.alloc(12);
           const { bytesRead } = await file.read(header, 0, header.length, 0);
-          if (bytesRead !== header.length || header.readUInt32BE(0) < 8 || header.subarray(4, 8).toString('latin1') !== 'ftyp') {
+          if (bytesRead !== header.length || header.readUInt32BE(0) < 16 || header.subarray(4, 8).toString('latin1') !== 'ftyp' ||
+            !mp4MajorBrands.has(header.subarray(8, 12).toString('latin1'))) {
             return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is not a valid MP4 file.');
           }
           size = stats.size;

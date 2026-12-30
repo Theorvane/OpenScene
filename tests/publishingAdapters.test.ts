@@ -147,6 +147,26 @@ describe('PublishAdapter contract', () => {
     expect(store.setCredential).not.toHaveBeenCalled();
   });
 
+  it('rejects an AVIF ftyp brand before refreshing or uploading', async () => {
+    await writeFile(file, Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypavif'), Buffer.from('sample-video')]));
+    const store = {
+      setCredential: vi.fn(),
+      getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({
+        ...credentialsFor('youtube'), refreshToken: 'refresh', clientId: 'client', clientSecret: 'secret', expiresAt: 0
+      }))
+    };
+    const exports = { completedOutput: vi.fn().mockResolvedValue(ok(file)) };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const service = createPublishingService(store, exports, vi.fn(), vi.fn());
+
+    await expect(service.upload(videoFor('youtube'))).resolves.toEqual({
+      ok: false, error: { code: 'EXPORT_RESULT_UNAVAILABLE', message: 'The exported video is not a valid MP4 file.' }
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(store.setCredential).not.toHaveBeenCalled();
+  });
+
   it('never echoes malformed OAuth response content over IPC', async () => {
     const sentinel = 'P0C_SENTINEL_OAUTH_SECRET';
     const networkFetch = globalThis.fetch;
