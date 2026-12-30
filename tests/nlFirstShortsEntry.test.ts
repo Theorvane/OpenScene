@@ -3,6 +3,8 @@ import { act, createElement, type ComponentType, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../src/renderer/src/ProjectCover', () => ({ ProjectCover: () => null }));
+
 const i18nPath = '../src/renderer/src/i18n';
 const { LANGUAGE_STORAGE_KEY, setLanguage, translate } = await import(i18nPath) as {
   LANGUAGE_STORAGE_KEY: string;
@@ -1030,6 +1032,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
 
   it('changes the display language from Settings without remounting the editor', async () => {
     await mountActualApp();
+    await selectSidebarProject('Project A');
     try {
       await clickButton('설정', container.querySelector('.desktop-sidebar__footer')!);
       expect(container.querySelector('#desktop-sidebar')?.hasAttribute('hidden')).toBe(true);

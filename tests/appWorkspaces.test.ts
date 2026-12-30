@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { APP_PAGE_BY_ID, APP_PAGE_IDS, APP_PAGES, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from '../src/renderer/src/appPages';
+import {
+  APP_PAGE_BY_ID,
+  APP_PAGE_IDS,
+  APP_PAGE_STORAGE_KEY,
+  APP_PAGES,
+  getDefaultAppPageId,
+  isProjectRequiredPageId,
+  isWorkspacePageId,
+  parseAppPagePreference
+} from '../src/renderer/src/appPages';
 import { APP_WORKSPACE_IDS, APP_WORKSPACES, getDefaultAppWorkspaceId } from '../src/renderer/src/appWorkspaces';
 
 describe('app workspaces', () => {
@@ -16,23 +25,41 @@ describe('app workspaces', () => {
     expect(workspaces.map((workspace) => workspace.statusLabel)).toEqual(['Local timeline']);
   });
 
-  it('returns a stable page model with Editing as the initial page and Settings outside workspaces', () => {
+  it('returns the fixed six-rail page model with Home / Projects as the initial page', () => {
     const pages = APP_PAGES;
 
-    // The menu page is gone: workspace tabs replaced it.
-    expect(APP_PAGE_IDS).toEqual(['projects', 'edit', 'settings']);
-    expect(getDefaultAppPageId()).toBe('edit');
+    expect(APP_PAGE_IDS).toEqual(['projects', 'source', 'create', 'edit', 'publish', 'settings']);
+    expect(getDefaultAppPageId()).toBe('projects');
     expect(pages.map((page) => page.id)).toEqual(APP_PAGE_IDS);
-    expect(pages.map((page) => page.label)).toEqual(['Projects', 'Editing', 'Settings']);
+    expect(pages.map((page) => page.label)).toEqual([
+      'Home / Projects',
+      'Source / Discover',
+      'Create',
+      'Edit',
+      'Publish',
+      'Settings'
+    ]);
+    expect(APP_PAGE_BY_ID.projects.panelId).toBe('app-page-panel-projects');
+    expect(APP_PAGE_BY_ID.source.panelId).toBe('app-page-panel-source');
+    expect(APP_PAGE_BY_ID.create.panelId).toBe('app-page-panel-create');
+    expect(APP_PAGE_BY_ID.publish.panelId).toBe('app-page-panel-publish');
     expect(APP_PAGE_BY_ID.settings.panelId).toBe('app-page-panel-settings');
     expect(isWorkspacePageId('projects')).toBe(false);
+    expect(isWorkspacePageId('source')).toBe(false);
+    expect(isWorkspacePageId('create')).toBe(false);
     expect(isWorkspacePageId('edit')).toBe(true);
+    expect(isWorkspacePageId('publish')).toBe(false);
     expect(isWorkspacePageId('settings')).toBe(false);
   });
 
-  it('allows the natural intake workspace before a project exists', () => {
-    expect(isProjectRequiredPageId('edit')).toBe(false);
-    expect(isProjectRequiredPageId('projects')).toBe(false);
-    expect(isProjectRequiredPageId('settings')).toBe(false);
+  it('keeps every rail project-less and validates restored page state safely', () => {
+    expect(APP_PAGE_STORAGE_KEY).toBe('openscene.active-page');
+    for (const pageId of APP_PAGE_IDS) {
+      expect(isProjectRequiredPageId(pageId)).toBe(false);
+      expect(parseAppPagePreference(pageId)).toBe(pageId);
+    }
+    expect(parseAppPagePreference(null)).toBe('projects');
+    expect(parseAppPagePreference('')).toBe('projects');
+    expect(parseAppPagePreference('unknown-page')).toBe('projects');
   });
 });
