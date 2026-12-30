@@ -53,7 +53,7 @@ describe('app page shell source contract', () => {
     expect(app).toContain('if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;');
     expect(app).toContain('const openProjectFolderFromHome = useCallback(async (): Promise<void> => {');
     expect(app).toContain('const opened = await editor.openProjectFolder(\'editing\');');
-    expect(app).toContain('if (projectPickerPending.current) return;');
+    expect(app).toContain('if (homeMutationLocked || projectPickerPending.current) return;');
     expect(app).toContain('const opened = await editor.openProject(targetProjectId);');
     expect(app).toContain('if (opened) {');
     expect(app).toContain("navigateToPage('edit');");

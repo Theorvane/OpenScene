@@ -1,11 +1,11 @@
-import { type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 
 import type { AgentChatHistoryEntry } from '../../shared/agentChat';
 import type { LocalProjectSnapshot, LocalProjectSummary } from '../../shared/timelineTypes';
 import { formatAgentChatTime, groupAgentChatHistory } from './agentChatHistoryView';
 import { formatTimestamp } from './format';
 import { ProjectCover } from './ProjectCover';
-import { Button } from '../components/ui';
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../components/ui';
 
 type ProjectsPageProps = {
   readonly project?: LocalProjectSnapshot | null;
@@ -14,10 +14,11 @@ type ProjectsPageProps = {
   readonly onOpenProject?: (projectId: string) => Promise<void>;
   readonly onOpenProjectFolder?: () => Promise<void>;
   readonly onOpenChat?: (entry: AgentChatHistoryEntry) => Promise<void>;
-  readonly onRemoveProject?: (projectId: string) => Promise<void>;
+  readonly onRemoveProject?: (projectId: string) => Promise<boolean>;
   readonly onDeleteChat?: (entry: AgentChatHistoryEntry) => Promise<void>;
   readonly errorText?: string | undefined;
   readonly isBusy?: boolean;
+  readonly hasUnsavedTimeline?: boolean;
 };
 
 function FolderPlusIcon(): ReactElement {
@@ -40,11 +41,44 @@ export function ProjectsPage({
   onRemoveProject,
   onDeleteChat,
   errorText,
-  isBusy = false
+  isBusy = false,
+  hasUnsavedTimeline = false
 }: ProjectsPageProps): ReactElement {
   const chatGroups = groupAgentChatHistory(chats, new Date());
+  const [removeTarget, setRemoveTarget] = useState<LocalProjectSummary | null>(null);
+  const [removePending, setRemovePending] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const busy = isBusy || removePending;
+  const removingExternal = removeTarget?.storage === 'external';
+  const unsavedOpenProject = removeTarget !== null && removeTarget.id === project?.id && hasUnsavedTimeline;
 
   const visibleProjects = projects;
+
+  const openRemoveDialog = (item: LocalProjectSummary, trigger: HTMLButtonElement): void => {
+    removeTrigger.current = trigger;
+    setRemoveError('');
+    setRemoveTarget(item);
+  };
+  const closeRemoveDialog = (): void => {
+    if (removePending) return;
+    setRemoveError('');
+    setRemoveTarget(null);
+  };
+  const confirmRemove = async (): Promise<void> => {
+    if (removeTarget === null || busy || onRemoveProject === undefined) return;
+    setRemovePending(true);
+    setRemoveError('');
+    try {
+      const removed = await onRemoveProject(removeTarget.id);
+      if (removed) setRemoveTarget(null);
+      else setRemoveError('Could not remove the project. Try again.');
+    } catch {
+      setRemoveError('Could not remove the project. Try again.');
+    } finally {
+      setRemovePending(false);
+    }
+  };
 
   return (
     <div className="projects-home">
@@ -78,7 +112,7 @@ export function ProjectsPage({
                     type="button"
                     className={`projects-home__project${isSelected ? ' projects-home__project--active' : ''}`}
                     onClick={() => void onOpenProject?.(item.id)}
-                    disabled={isBusy}
+                    disabled={busy}
                     aria-current={isSelected ? 'true' : undefined}
                   >
                     <ProjectCover projectId={item.id} updatedAt={item.updatedAt} />
@@ -98,8 +132,8 @@ export function ProjectsPage({
                         ? `Remove ${item.name} from this list (the folder stays on disk)`
                         : `Delete ${item.name} and its local project files`}
                       aria-label={`Remove ${item.name} from the project list`}
-                      disabled={isBusy}
-                      onClick={() => void onRemoveProject(item.id)}
+                      disabled={busy}
+                      onClick={event => openRemoveDialog(item, event.currentTarget)}
                     >
                       ✕
                     </button>
@@ -163,6 +197,29 @@ export function ProjectsPage({
           </div>
         )}
       </section>
+
+      <Dialog open={removeTarget !== null} onOpenChange={open => { if (!open) closeRemoveDialog(); }}>
+        <DialogContent closeLabel="Close project removal dialog" onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (removeTrigger.current?.isConnected) removeTrigger.current.focus();
+        }}>
+          <DialogTitle>{removingExternal ? 'Remove from list' : 'Delete project'}</DialogTitle>
+          <DialogDescription>
+            {removingExternal
+              ? 'Removes the project from this list. The folder and files stay on disk.'
+              : 'Deletes the project and its copied assets from app storage. This cannot be undone. Original external files stay on disk.'}
+            {unsavedOpenProject ? ' Unsaved edits in the open project will be lost.' : ''}
+          </DialogDescription>
+          {removeTarget !== null && <strong>{removeTarget.name}</strong>}
+          {removeError.length > 0 && <p role="alert">{removeError}</p>}
+          <DialogFooter>
+            <Button variant="ghost" type="button" disabled={removePending} onClick={closeRemoveDialog}>Cancel</Button>
+            <Button variant="destructive" type="button" disabled={busy} loading={removePending} onClick={() => void confirmRemove()}>
+              {removingExternal ? 'Remove from list' : 'Delete permanently'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

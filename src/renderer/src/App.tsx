@@ -99,7 +99,11 @@ export function App(): ReactElement {
   const [restoringVideo, setRestoringVideo] = useState(savedVideo !== null);
   const [editorView, setEditorView] = useState<EditorViewMode>(savedVideo?.view ?? 'shorts');
   const [productionMode, setProductionMode] = useState<ProductionMode | null>(null);
+  const [agentLocked, setAgentLocked] = useState(false);
   const projectId = editor.project?.id ?? null;
+  const activeProjectIdRef = useRef(projectId);
+  activeProjectIdRef.current = projectId;
+  const chatRestoreTokenRef = useRef(0);
   const [previewSelection, setPreviewSelection] = useState<{ projectId: string; source: boolean } | null>(null);
   const reopenProject = useRef(editor.openProject);
   reopenProject.current = editor.openProject;
@@ -278,7 +282,11 @@ export function App(): ReactElement {
     void refreshChatHistory();
   }, [activePageId, editor.projects, refreshChatHistory]);
 
+  const homeMutationLocked = editor.isBusy || agentLocked;
+
   const removeProject = useCallback(async (projectId: string): Promise<boolean> => {
+    if (editor.isBusy || agentLocked) return false;
+    chatRestoreTokenRef.current += 1;
     // Removing the open project has to clear the editor too, which
     // deleteCurrentProject already does; other rows only need the store call.
     if (editor.project?.id === projectId) {
@@ -292,9 +300,10 @@ export function App(): ReactElement {
       void refreshChatHistory();
       return true;
     }
-  }, [editor, refreshChatHistory]);
+  }, [agentLocked, editor, refreshChatHistory]);
 
   const deleteChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
+    if (editor.isBusy || agentLocked) return;
     if (!window.videoTool || typeof window.videoTool.agentChatHistoryDelete !== 'function') return;
     const response = await window.videoTool.agentChatHistoryDelete({
       projectId: entry.projectId,
@@ -304,26 +313,44 @@ export function App(): ReactElement {
     setChatHistory((current) => current.filter((item) =>
       item.projectId !== entry.projectId || item.conversationId !== entry.conversationId
     ));
-  }, []);
+  }, [agentLocked, editor.isBusy]);
 
   const openChatFromHistory = useCallback(async (entry: AgentChatHistoryEntry): Promise<void> => {
-    if (editor.project?.id !== entry.projectId) {
-      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+    if (editor.isBusy || agentLocked) return;
+    const requestToken = ++chatRestoreTokenRef.current;
+    setNavigationError('');
+    const needsProjectOpen = editor.project?.id !== entry.projectId;
+    const projectAtStart = editor.project?.id ?? null;
+    if (needsProjectOpen && editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+    if (requestToken !== chatRestoreTokenRef.current) return;
+    if (!window.videoTool || typeof window.videoTool.agentChatHistoryGet !== 'function') {
+      setNavigationError('Could not load the saved conversation.');
+      return;
+    }
+    const conversation = await window.videoTool.agentChatHistoryGet({
+      projectId: entry.projectId,
+      conversationId: entry.conversationId
+    });
+    if (requestToken !== chatRestoreTokenRef.current) return;
+    if (activeProjectIdRef.current !== projectAtStart && activeProjectIdRef.current !== entry.projectId) return;
+    if (!conversation.ok) {
+      setNavigationError(conversation.error.message.length > 0 ? conversation.error.message : 'Could not load the saved conversation.');
+      return;
+    }
+    if (conversation.value === null) {
+      setNavigationError('The saved conversation was not found.');
+      return;
+    }
+    if (needsProjectOpen) {
       const opened = await editor.openProject(entry.projectId);
-      if (!opened) return;
+      if (!opened || requestToken !== chatRestoreTokenRef.current) return;
     }
-    if (window.videoTool && typeof window.videoTool.agentChatHistoryGet === 'function') {
-      const conversation = await window.videoTool.agentChatHistoryGet({
-        projectId: entry.projectId,
-        conversationId: entry.conversationId
-      });
-      if (conversation.ok && conversation.value !== null) {
-        setChatRestoreRequest({ conversationId: conversation.value.id, messages: conversation.value.messages });
-      }
-    }
+    setChatRestoreRequest({ conversationId: conversation.value.id, messages: conversation.value.messages });
     setPreviewSelection(null);
+    setProductionMode(null);
+    setEditorView('shorts');
     navigateToPage('edit');
-  }, [editor, navigateToPage]);
+  }, [agentLocked, editor, navigateToPage]);
 
   const clearChatRestoreRequest = useCallback((): void => {
     setChatRestoreRequest(null);
@@ -383,6 +410,8 @@ export function App(): ReactElement {
    * rather than dropping it on a tab click.
    */
   const openProjectFromHome = useCallback(async (targetProjectId: string): Promise<void> => {
+    if (homeMutationLocked) return;
+    chatRestoreTokenRef.current += 1;
     if (editor.project?.id !== targetProjectId) {
       if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
       const opened = await editor.openProject(targetProjectId);
@@ -390,11 +419,12 @@ export function App(): ReactElement {
     }
     setPreviewSelection(null);
     navigateToPage('edit');
-  }, [editor, navigateToPage]);
+  }, [editor, homeMutationLocked, navigateToPage]);
 
   const openProjectFolderFromHome = useCallback(async (): Promise<void> => {
-    if (projectPickerPending.current) return;
+    if (homeMutationLocked || projectPickerPending.current) return;
     projectPickerPending.current = true;
+    chatRestoreTokenRef.current += 1;
     try {
       if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
       const opened = await editor.openProjectFolder('editing');
@@ -405,11 +435,12 @@ export function App(): ReactElement {
     } finally {
       projectPickerPending.current = false;
     }
-  }, [editor, navigateToPage]);
+  }, [editor, homeMutationLocked, navigateToPage]);
 
   const closeProjectTabById = useCallback(async (targetProjectId: string): Promise<void> => {
     const next = closeProjectTab(projectTabs, targetProjectId, editor.project?.id ?? null);
     if (editor.project?.id === targetProjectId && editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+    if (editor.project?.id === targetProjectId) chatRestoreTokenRef.current += 1;
     setProjectTabs(next.tabs);
     if (editor.project?.id !== targetProjectId) return;
     if (next.activeId === null) {
@@ -445,6 +476,7 @@ export function App(): ReactElement {
   const openEditTab = async (id: string): Promise<boolean> => {
     if (editor.hasUnsavedTimeline && projectId !== id && !await editor.saveTimeline()) return false;
     if (projectId !== id) {
+      chatRestoreTokenRef.current += 1;
       const navigation = editor.prepareProjectNavigation();
       if (!await navigation.openProject(id, () => editTabNavigation.current)) return false;
     }
@@ -470,6 +502,7 @@ export function App(): ReactElement {
         if (!await openEditTab(next.id)) return;
       } else {
         if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+        chatRestoreTokenRef.current += 1;
         editor.closeProject();
       }
     }
@@ -487,6 +520,7 @@ export function App(): ReactElement {
           onSelect={id => { void withEditTabNavigation(async () => { await openEditTab(id); }); }}
           onClose={id => { void withEditTabNavigation(() => closeEditTab(id)); }}
           onCreate={() => { void withEditTabNavigation(async () => {
+            chatRestoreTokenRef.current += 1;
             const id = await editor.createEditVersion();
             if (id !== null) setPreviewSelection({ projectId: id, source: false });
           }); }}
@@ -526,6 +560,7 @@ export function App(): ReactElement {
             editTabPending={editTabPending}
             onExportVideo={id => { void withEditTabNavigation(async () => {
               if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+              if (id !== projectId) chatRestoreTokenRef.current += 1;
               const navigation = editor.prepareProjectNavigation();
               if (id !== projectId && !await navigation.openProject(id, () => editTabNavigation.current)) return;
               setPreviewSelection({ projectId: id, source: false });
@@ -537,7 +572,7 @@ export function App(): ReactElement {
             onOpenVideoChat={tab => openVideoWorkspace(tab.projectId, productionMode === null ? editorView : 'timeline')}
             onSelect={id => { void openProjectFromHome(id); }} onOpen={() => { void openProjectFolderFromHome(); }}
             onOpenChat={() => { setProductionMode(null); setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
-            onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
+            onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; chatRestoreTokenRef.current += 1; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
           {editor.project && (
@@ -560,6 +595,7 @@ export function App(): ReactElement {
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}
+        onChatLockChange={setAgentLocked}
         onOpenSettingsSection={sectionId => {
           setSettingsSectionId(sectionId);
           setActivePage('settings');
@@ -585,7 +621,7 @@ export function App(): ReactElement {
           {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
-            {productionMode !== null && workspaceIsVisible && <ProductionStudio
+            {productionMode !== null && <ProductionStudio
               editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenGenerationSettings={() => {
                 setSettingsSectionId('video-generation'); navigateToPage('settings');
               }} />}
@@ -608,10 +644,11 @@ export function App(): ReactElement {
               onOpenProject={openProjectFromHome}
               onOpenProjectFolder={openProjectFolderFromHome}
               onOpenChat={openChatFromHistory}
-              onRemoveProject={async (projectId) => { await removeProject(projectId); }}
+              onRemoveProject={removeProject}
               onDeleteChat={deleteChatFromHistory}
               errorText={editor.statusMessage?.tone === 'danger' ? editor.statusMessage.text : undefined}
-              isBusy={editor.isBusy}
+              isBusy={homeMutationLocked}
+              hasUnsavedTimeline={editor.hasUnsavedTimeline}
             />
           </section>
           {UPCOMING_RAIL_PAGES.map((page) => (

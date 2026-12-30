@@ -46,6 +46,7 @@ type AppShellProps = {
   readonly editorTabs?: ReactNode;
   readonly hasActiveProject: boolean;
   readonly onPageChange: (pageId: AppPageId) => void;
+  readonly onChatLockChange?: (locked: boolean) => void;
   readonly onOpenSettingsSection?: (sectionId: SettingsSectionId) => void;
   readonly activeProjectContext: EditAgentProjectContext | null;
   readonly contentRevision?: number;
@@ -65,10 +66,13 @@ type AppShellProps = {
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, productionLayout = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, onOpenVideoResult, exportEditor, editorTabs, treeExportId, onTreeExportHandled }: AppShellProps): ReactElement {
+function AppShellContent({ activePage, children, sidebar, onPageChange, onChatLockChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, productionLayout = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, onOpenVideoResult, exportEditor, editorTabs, treeExportId, onTreeExportHandled }: AppShellProps): ReactElement {
   const { t } = useI18n();
   const { isBusy, pendingApproval, input, setInput } = useAgentChat();
   const navigationLocked = isBusy || pendingApproval !== null;
+  useEffect(() => {
+    onChatLockChange?.(navigationLocked);
+  }, [navigationLocked, onChatLockChange]);
   const pageIsEdit = activePage.id === 'edit';
   const pageIsSettings = activePage.id === 'settings';
   const [sidebarOpen, setSidebarOpen] = useState(true);

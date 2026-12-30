@@ -121,6 +121,36 @@ describe('fixed six-rail shell navigation', () => {
     expect([...host.querySelectorAll<HTMLButtonElement>('.app-rail__item')].some(button => button.disabled)).toBe(false);
   });
 
+  it('reports chat busy and pending-approval locks to the app while keeping rail navigation usable', async () => {
+    const onChatLockChange = vi.fn();
+    const render = async (): Promise<void> => {
+      await act(async () => root.render(createElement(AppShell, {
+        activePage: APP_PAGE_BY_ID.projects,
+        hasActiveProject: false,
+        onPageChange: vi.fn(),
+        onChatLockChange,
+        activeProjectContext: null
+      }, createElement('div', null, 'Content'))));
+    };
+    await render();
+    expect(onChatLockChange).toHaveBeenLastCalledWith(false);
+    onChatLockChange.mockClear();
+
+    state.isBusy = true;
+    await render();
+    expect(onChatLockChange).toHaveBeenLastCalledWith(true);
+    expect([...host.querySelectorAll<HTMLButtonElement>('.app-rail__item')].some(button => button.disabled)).toBe(false);
+    state.isBusy = false;
+    state.pendingApproval = null;
+    await render();
+    expect(onChatLockChange).toHaveBeenLastCalledWith(false);
+    onChatLockChange.mockClear();
+
+    state.pendingApproval = { proposalId: 'pending', toolCallId: 'tool' };
+    await render();
+    expect(onChatLockChange).toHaveBeenLastCalledWith(true);
+  });
+
   it('uses non-conflicting Alt+1-6 navigation shortcuts and ignores typing targets', async () => {
     const onPageChange = await renderShell({ pageId: 'projects' });
 
