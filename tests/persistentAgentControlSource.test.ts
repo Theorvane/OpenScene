@@ -71,9 +71,8 @@ describe('persistent agent control surface', () => {
     expect(context).toContain('catch (cause) {');
     expect(context).toContain('finally {');
     expect(context).toContain('setIsBusy(false);');
-    expect(appShell).toContain('const workspaceLocked = isBusy && pageIsEdit;');
-    expect(appShell).toContain('aria-busy={workspaceLocked}');
-    expect(appShell).toContain('inert={workspaceLocked}');
+    expect(appShell).toContain('aria-busy={isBusy}');
+    expect(appShell).toContain('inert={isBusy}');
 
     expect(styles).toContain('.agent-workspace-lock');
     expect(styles).toContain('.agent-workspace-lock__message');

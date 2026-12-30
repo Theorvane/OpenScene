@@ -23,10 +23,8 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatTimestamp(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short'
-  }).format(date);
+  }).format(new Date(value));
 }
