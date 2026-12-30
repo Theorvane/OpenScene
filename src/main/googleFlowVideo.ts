@@ -21,11 +21,10 @@ import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
 import { detectImageFormat } from './productionAssets';
 import type { ProjectStore } from './projectStore';
 import { extractVideoFrames } from './videoFrameAnalysis';
-import { GOOGLE_FLOW_IMAGE_TOOL_NAME, GOOGLE_FLOW_VIDEO_TOOL_NAME } from '../shared/productScope';
 
 export const GOOGLE_FLOW_STATUS_TOOL = 'getGoogleFlowStatus';
-export const GOOGLE_FLOW_VIDEO_TOOL = GOOGLE_FLOW_VIDEO_TOOL_NAME;
-export const GOOGLE_FLOW_IMAGE_TOOL = GOOGLE_FLOW_IMAGE_TOOL_NAME;
+export const GOOGLE_FLOW_VIDEO_TOOL = 'generateGoogleFlowVideo';
+export const GOOGLE_FLOW_IMAGE_TOOL = 'generateGoogleFlowImage';
 export const GOOGLE_FLOW_MODEL = 'veo-lite';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 

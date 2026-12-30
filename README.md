@@ -13,8 +13,8 @@
 <h2 align="center">Your footage. Your words. One edit.</h2>
 
 <p align="center">
-  An open-source desktop studio for creating, editing and publishing video with an editing assistant, a precise timeline, and a connected node canvas.<br />
-  Start with your own media or optional approved generation. Describe the change, review it, and keep refining the same project.
+  An open-source video editor with an editing assistant, a precise timeline, and a connected node canvas.<br />
+  Start with your own media. Describe the change, review it, and keep refining the same project.
 </p>
 
 <p align="center">내 영상으로 시작해, 말로 편집하고 타임라인과 노드로 다듬으세요.</p>
@@ -103,8 +103,7 @@ Adjust panels and shortcuts, and connect your preferred editing model in Setting
 Also included:
 
 - **Project and edit tree** — organize projects, switch edit versions, and keep each edit's conversation with its work.
-- **AI narration and optional generation** — [OpenAI and ElevenLabs APIs](docs/voice-generation.md) generate approved voice previews that you can save and place on the timeline. Google Flow images/video, Gemini reference images and cloud video are separate optional paid paths; each invocation requires fresh main-process approval, and separate API keys and provider charges apply.
-- **Publishing delivery** — save an exported MP4 or send an approved export to connected YouTube, Instagram Reels and TikTok inbox accounts. External public media hosting is off by default.
+- **AI narration** — [OpenAI and ElevenLabs APIs](docs/voice-generation.md) generate approved voice previews that you can save and place on the timeline. Separate API keys and provider charges apply.
 - **Local transcription** — whisper.cpp and FFmpeg turn source speech into editable captions.
 - **Connected model choices** — use your own provider account or a configured local model. Provider availability and charges depend on your connection.
 - **Skills and MCP** — discover registered editing capabilities and apply validated, atomic project edits. [Tool boundaries →](docs/hybrid-ai-editor-direction.md)
@@ -134,9 +133,9 @@ npm run build
 
 ## Your media stays yours
 
-Projects, imported media, transcripts and exports are stored locally. Connected model requests may send authorized project context, sampled frames and transcripts to your chosen provider. Optional generation sends only the approved prompt, script or selected reference frames to the chosen provider after fresh per-invocation approval; a local project does not make every provider request local.
+Projects, imported media, transcripts and exports are stored locally. Connected model requests may send authorized project context, sampled frames and transcripts to your chosen provider. A local project does not make every model request local.
 
-OpenScene is an active desktop creation, editing and publishing studio for macOS, Windows and Linux; mobile apps are deferred. Optional paid generation is available only through separately approved requests. MiniMax REA paid execution remains disabled (`paidExecutionAllowed: false`), and external public media hosting is off by default. Program Monitor is a best-effort preview; the saved FFmpeg MP4 is the supported final output.
+OpenScene edits supplied footage. Approved OpenAI/ElevenLabs narration is available as an optional paid API feature. Source-video generation, production boards and mobile apps are outside the active product scope. Program Monitor is a best-effort preview; the saved FFmpeg MP4 is the supported final output.
 
 ## Documentation & contributing
 

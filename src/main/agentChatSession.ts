@@ -149,7 +149,7 @@ export class AgentChatSessionManager {
       const snapshot = await this.graph.getState(config);
       const actualPending = findPendingProposal(snapshot);
 
-      if (!actualPending || actualPending.toolCallId !== input.toolCallId || actualPending.proposalId !== input.proposalId) {
+      if (!actualPending || actualPending.toolCallId !== input.toolCallId) {
         const messages = ((snapshot.values as { messages?: BaseMessage[] } | undefined)?.messages ?? []) as BaseMessage[];
         return {
           conversationId: input.conversationId,

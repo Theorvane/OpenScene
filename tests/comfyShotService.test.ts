@@ -19,8 +19,7 @@ describe('ComfyUI shot generation', () => {
       report(32);
       return clip;
     });
-    const renderCloudVideo = vi.fn();
-    const service = new ComfyShotService(projects, assets, async () => 'ffmpeg', childSaved, render, undefined, { render: renderCloudVideo } as never);
+    const service = new ComfyShotService(projects, assets, async () => 'ffmpeg', childSaved, render);
     try {
       try {
         execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true });
@@ -46,7 +45,6 @@ describe('ComfyUI shot generation', () => {
       expect((await projects.open(parent.id))?.assets).toEqual([]);
       expect(render.mock.calls[0]?.[1]).toEqual(title);
       expect(childSaved).toHaveBeenCalledWith(job.value.resultProjectId);
-      expect(renderCloudVideo).not.toHaveBeenCalled();
     } finally {
       await service.shutdown();
       await rm(directory, { recursive: true, force: true });

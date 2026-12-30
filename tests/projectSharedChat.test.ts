@@ -67,7 +67,7 @@ it('supplies a verified version tree and approves explicit parent/sibling editin
   expect(prompt).not.toContain(unrelated.id);
   expect(question.pendingApproval?.toolCallId).toBe('parent-edit');
   expect(runs).toBe(0);
-  await session.respondToApproval({ conversationId: 'family', proposalId: question.pendingApproval!.proposalId, toolCallId: 'parent-edit', decision: 'approve' });
+  await session.respondToApproval({ conversationId: 'family', toolCallId: 'parent-edit', decision: 'approve' });
   expect(runs).toBe(1);
  } finally { await rm(directory, { recursive: true, force: true }); }
 });

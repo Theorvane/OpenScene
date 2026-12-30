@@ -2,12 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { GOOGLE_FLOW_IMAGE_ASPECTS, GOOGLE_FLOW_IMAGE_MODEL_IDS, type GoogleFlowStatus } from '../shared/googleFlow';
+import { GOOGLE_FLOW_IMAGE_ASPECTS, GOOGLE_FLOW_IMAGE_MODEL_IDS } from '../shared/googleFlow';
 import { SHOT_REFERENCES } from '../shared/productionAssets';
 import type { ApiResponse } from '../shared/models';
 import type { MediaAsset, ResultAssetOrigin } from '../shared/timelineTypes';
 import type { AssetLibraryStore } from './assetLibraryStore';
-import { GoogleFlowError, type GenerationGuard, type GoogleFlowCliService } from './googleFlowCli';
+import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
 import { fail, ok } from './ipcResponses';
 import type { ProjectStore } from './projectStore';
 
@@ -32,31 +32,6 @@ const generateImageSchema = z.strictObject({
   referenceAssetIds: z.array(assetId).max(4).optional()
 });
 
-export type ProductionImageApprovalRequest = {
-  readonly projectId: string;
-  readonly provider: string;
-  readonly model: string;
-  readonly input: string;
-  readonly transmission: string;
-  readonly cost: string;
-};
-
-function promptSummary(prompt: string): string {
-  return prompt.length > 500 ? `${prompt.slice(0, 500)}…` : prompt;
-}
-
-function flowSessionKey(status: GoogleFlowStatus): string {
-  return JSON.stringify({
-    installed: status.installed,
-    authenticated: status.authenticated,
-    userEmail: status.userEmail ?? null,
-    profile: status.settings.profile,
-    browserVisibility: status.settings.browserVisibility,
-    projectId: status.settings.projectId ?? null,
-    maxCredits: status.settings.maxCredits ?? null
-  });
-}
-
 export function detectImageFormat(bytes: Buffer): { readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; readonly extension: '.png' | '.jpg' | '.webp' } | null {
   if (bytes.length >= 8 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
     return { mimeType: 'image/png', extension: '.png' };
@@ -75,8 +50,7 @@ export function createProductionAssetService(
   assets: AssetLibraryStore,
   referenceDirectory: string,
   getGeminiKey: () => Promise<string | undefined>,
-  googleFlow?: Pick<GoogleFlowCliService, 'getStatus' | 'generateImage'>,
-  confirmGeneration: (request: ProductionImageApprovalRequest) => Promise<boolean | GenerationGuard> = async () => false
+  googleFlow?: Pick<GoogleFlowCliService, 'generateImage'>
 ) {
   let generating = false;
   const shutdown = new AbortController();
@@ -125,38 +99,14 @@ export function createProductionAssetService(
       generating = true;
       let directory: string | undefined;
       try {
-        const project = await projects.open(input.projectId);
-        if (!project) return fail('PROJECT_NOT_FOUND', 'Open a project before generating an image.');
+        if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'Open a project before generating an image.');
 
         if (input.provider === 'google-flow') {
           if (!googleFlow) return fail('INVALID_INPUT', 'Google Flow image generation is unavailable.');
-          const flowBefore = await googleFlow.getStatus({ checkCredits: false }).catch(() => null);
-          if (!flowBefore?.installed || !flowBefore.authenticated || !flowBefore.userEmail?.trim()) {
-            return fail('INVALID_INPUT', 'Sign in to Google Flow in Settings → Video generation APIs and try again.');
-          }
-          const flowKey = flowSessionKey(flowBefore);
-          const account = `${flowBefore.userEmail} (profile ${flowBefore.settings.profile})`;
-          const destination = flowBefore.settings.projectId ?? 'Google Flow default project';
-          const referenceAssetIds = input.referenceAssetIds ?? [];
-          const referenceLabels = referenceAssetIds.map(refId => project.assets.find(asset => asset.id === refId)?.displayName ?? refId);
-          const confirmation = await confirmGeneration({
-            projectId: input.projectId,
-            provider: 'Google Flow',
-            model: input.model ?? 'nano2',
-            input: promptSummary(input.prompt),
-            transmission: `Sends the prompt${referenceLabels.length ? ` and selected reference image(s): ${referenceLabels.join(', ')}` : ''} through your signed-in Google Flow session as ${account}, destination project: ${destination}.`,
-            cost: '0 Flow credits (daily image quota); applicable credit cap: none for image generation. Other provider charges are unknown.'
-          });
-          const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
-          const approved = approvalGuard ? await approvalGuard() : confirmation;
-          if (!approved || shutdown.signal.aborted) {
-            return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
-          }
-          if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
           const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(5 * 60_000)]);
           directory = await mkdtemp(join(tmpdir(), 'openscene-flow-image-'));
           const referenceImagePaths: string[] = [];
-          for (const [index, refId] of referenceAssetIds.entries()) {
+          for (const [index, refId] of (input.referenceAssetIds ?? []).entries()) {
             const source = await assets.openPlaybackSource(input.projectId, refId);
             if (!source) return fail('INVALID_INPUT', 'Choose reference images from this project.');
             try {
@@ -173,27 +123,12 @@ export function createProductionAssetService(
               await source.file.close();
             }
           }
-          const flowAfter = await googleFlow.getStatus({ checkCredits: false }).catch(() => null);
-          if (!flowAfter || flowSessionKey(flowAfter) !== flowKey) {
-            return fail('INVALID_INPUT', 'The Google Flow connection changed before generation (account, profile, destination project, or credit-cap settings). Review the request again.');
-          }
-          if (signal.aborted) {
-            return fail('PERMISSION_DENIED', 'Image generation was cancelled before sending. No provider request was sent.');
-          }
-          if (approvalGuard && !await approvalGuard()) {
-            return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
-          }
           const generated = await googleFlow.generateImage({
             prompt: input.prompt,
             model: input.model ?? 'nano2',
             aspectRatio: input.aspectRatio ?? '16:9',
             ...(referenceImagePaths.length ? { referenceImagePaths } : {}),
-            outputDirectory: directory,
-            approval: {
-              settings: { ...flowBefore.settings },
-              userEmail: flowBefore.userEmail,
-              ...(approvalGuard?.workspaceIsCurrent ? { workspaceIsCurrent: approvalGuard.workspaceIsCurrent } : {})
-            }
+            outputDirectory: directory
           }, signal);
           const bytes = await readFile(generated.filePath);
           const format = detectImageFormat(bytes);
@@ -212,29 +147,6 @@ export function createProductionAssetService(
 
         const key = await getGeminiKey();
         if (!key) return fail('INVALID_INPUT', 'Connect Gemini API in AI provider accounts to generate an image.');
-        const confirmation = await confirmGeneration({
-          projectId: input.projectId,
-          provider: 'Gemini API',
-          model,
-          input: promptSummary(input.prompt),
-          transmission: 'Sends the prompt to Gemini using the connected Gemini API key.',
-          cost: 'Unknown — provider API charges may apply to the connected Gemini account.'
-        });
-        const approvalGuard = typeof confirmation === 'function' ? confirmation : null;
-        const approved = approvalGuard ? await approvalGuard() : confirmation;
-        if (!approved || shutdown.signal.aborted) {
-          return fail('PERMISSION_DENIED', 'Image generation was cancelled or not approved. No provider request was sent.');
-        }
-        if (!await projects.open(input.projectId)) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
-        if (approvalGuard && !await approvalGuard()) {
-          return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
-        }
-        if (await getGeminiKey() !== key) {
-          return fail('INVALID_INPUT', 'The Gemini connection changed before generation. Review the request again.');
-        }
-        if (shutdown.signal.aborted || approvalGuard?.workspaceIsCurrent?.() === false) {
-          return fail('PERMISSION_DENIED', 'The workspace is no longer active. No provider request was sent.');
-        }
         const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(180_000)]);
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST', redirect: 'error', signal,

@@ -1,9 +1,8 @@
 import { z } from 'zod';
-import { MINIMAX_REA_PAID_EXECUTION_ALLOWED } from './productScope';
 
 export const REA_GENERATION_POLICY = Object.freeze({
   provider: 'minimax-video-payg', baseUrl: 'https://api.minimax.io', model: 'MiniMax-H3',
-  resolution: '768P', generateAudio: false, paidExecutionAllowed: MINIMAX_REA_PAID_EXECUTION_ALLOWED,
+  resolution: '768P', generateAudio: false, paidExecutionAllowed: false,
   documentationCheckedAt: '2026-11-27',
   openApiSha256: '3aecabd65a846412637bb0f482a69885f902355fc5a514682201858986095171'
 } as const);

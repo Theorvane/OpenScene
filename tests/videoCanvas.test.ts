@@ -74,7 +74,7 @@ describe('connected video canvas', () => {
     }, 'a', 'b')).toBeNull();
   });
 
-  it('exposes approved child editing and excludes legacy job-based generation tools from Edit Agent', async () => {
+  it('exposes approved child editing and keeps media generation out of Edit Agent', async () => {
     const tools = await createAgentChatTools(new OpenVideoMcpServer());
     const names = tools.map((tool) => tool.name);
     expect(names).toContain('createProjectEdit');

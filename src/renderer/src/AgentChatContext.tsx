@@ -407,7 +407,6 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       unsubscribe = subscribeToTurnProgress(scope!.conversationId);
       const response = await window.videoTool.agentChatApprove({
         conversationId: scope!.conversationId,
-        proposalId: proposal.proposalId,
         toolCallId: proposal.toolCallId,
         decision,
         ...(feedback === undefined || feedback.trim().length === 0 ? {} : { feedback })
